@@ -49,4 +49,33 @@ describe('SidebarRolesNavigation & Catalog Verification', () => {
     );
     expect(rutaEspecialista).toBeDefined();
   });
+
+  it('contiene el grupo Costos con Matriz de Costos y Estimación de Costos en el catálogo admin', () => {
+    const adminMeta = SIDEBAR_ROLES_METADATA.find((s) => s.roleId === 'admin');
+    expect(adminMeta).toBeDefined();
+
+    const allAdminItems = adminMeta?.categories.flatMap((c) => c.items) || [];
+    expect(allAdminItems.find((item) => item.key === 'admin_costos')).toBeDefined();
+    expect(
+      allAdminItems.find((item) => item.route === '/admin/matriz-costos')?.key
+    ).toBe('admin_matrizCostos');
+    expect(
+      allAdminItems.find((item) => item.route === '/admin/estimacion-costos')?.key
+    ).toBe('admin_estimacionCostos');
+    expect(DEFAULT_SIDEBAR_LABELS.admin_costos).toBe('Costos');
+    expect(DEFAULT_SIDEBAR_LABELS.admin_estimacionCostos).toBe('Estimación de Costos');
+  });
+
+  it('contiene la ruta de Matriz de Resultados para especialistas UGEL en el catálogo', () => {
+    const especialistaMeta = SIDEBAR_ROLES_METADATA.find((s) => s.roleId === 'especialista');
+    expect(especialistaMeta).toBeDefined();
+
+    const allEspecialistaItems = especialistaMeta?.categories.flatMap((c) => c.items) || [];
+    const rutaMatriz = allEspecialistaItems.find(
+      (item) => item.route === '/admin/matriz-resultados'
+    );
+    expect(rutaMatriz).toBeDefined();
+    expect(rutaMatriz?.key).toBe('especialista_estudiantes_matriz');
+    expect(DEFAULT_SIDEBAR_LABELS.especialista_estudiantes_matriz).toBe('Matriz de Resultados');
+  });
 });

@@ -8,6 +8,11 @@ import { db } from '@/firebase/firebase.config';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
 import CustomSidebarRenderer from './CustomSidebarRenderer';
 import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosition';
+import {
+  useMatrizAccesoConfig,
+  canUserAccessMatriz,
+  getUserInstitutionLevels,
+} from '@/features/hooks/useMatrizAccesoConfig';
 
 import styles from './sidebar.module.css'
 import { MdAccountBalance, MdAccountCircle, MdDashboard, MdPeople, MdSettings, MdAssignment, MdAttachMoney } from 'react-icons/md';
@@ -16,6 +21,7 @@ import { IoIosArrowDown } from "react-icons/io";
 import { useRouter } from 'next/router';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { IoIosArrowBack, IoIosArrowForward } from 'react-icons/io';
+import { isDeveloperCostosUser } from '@/features/utils/devCostosAccess';
 
 interface Props {
   showSidebar: boolean
@@ -26,17 +32,16 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
   const { getLabel, customItems } = useSidebarLabels()
+  const { accesoRoles } = useMatrizAccesoConfig()
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [perfilesOpen, setPerfilesOpen] = useState<boolean>(false);
   const [requestCount, setRequestCount] = useState<number>(0);
 
   const userRol = currentUserData?.rol || currentUserData?.perfil?.rol;
   const isAdmin = Number(userRol) === 4;
-  const isDevUser =
-    currentUserData?.dni === '47163626' ||
-    currentUserData?.id === '47163626' ||
-    (currentUserData as any)?.documento === '47163626' ||
-    (typeof currentUserData?.email === 'string' && currentUserData.email.includes('47163626'));
+  const userNiveles = getUserInstitutionLevels(currentUserData);
+  const canSeeMatriz = canUserAccessMatriz(userRol, accesoRoles, userNiveles);
+  const isDevUser = isDeveloperCostosUser(currentUserData);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -64,8 +69,10 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
 
     const p = router.pathname;
 
-    // Perfiles logic
-    if (p.includes('/admin/especialista-regional')) {
+    // Costos (solo desarrollador)
+    if (p.includes('/admin/matriz-costos') || p.includes('/admin/estimacion-costos')) {
+      setOpenDropdown('costos');
+    } else if (p.includes('/admin/especialista-regional')) {
       setPerfilesOpen(true);
       setOpenDropdown('especialistas-regional');
     } else if (p.includes('/admin/especialistas')) {
@@ -216,17 +223,55 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
             )}
 
             {isAdmin && isDevUser && (
-              <Link
-                href="/admin/matriz-costos"
-                className={`${styles.dashboardMenuItem} ${router.pathname.includes('/admin/matriz-costos') ? styles.activeLink : ''}`}
-                title={getLabel('admin_matrizCostos', 'Matriz de Costos')}
-              >
-                <MdAttachMoney className={styles.dashboardIcon} />
-                <span className={styles.dashboardLink}>
-                  {getLabel('admin_matrizCostos', 'Matriz de Costos')}
-                </span>
-                <span className={styles.tooltip}>{getLabel('admin_matrizCostos', 'Matriz de Costos')}</span>
-              </Link>
+              <div className={styles.menuContainer}>
+                <ul className={styles.menuList}>
+                  <li className={`${styles.menuItem} ${openDropdown === 'costos' ? styles.itemOpen : ''}`}>
+                    <div
+                      className={styles.menuHeader}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleDropdown('costos');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleDropdown('costos');
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={openDropdown === 'costos'}
+                      title={getLabel('admin_costos', 'Costos')}
+                    >
+                      <MdAttachMoney className={styles.icon} />
+                      <span className={styles.link}>{getLabel('admin_costos', 'Costos')}</span>
+                      <IoIosArrowDown className={`${styles.arrowIcon} ${openDropdown === 'costos' ? styles.arrowRotate : ''}`} />
+                    </div>
+                    <ul className={`${styles.submenu} ${openDropdown === 'costos' ? styles.show : ''}`}>
+                      <li className={styles.flyoutHeader}>{getLabel('admin_costos', 'Costos')}</li>
+                      <li>
+                        <Link
+                          href="/admin/matriz-costos"
+                          className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-costos') ? styles.activeLink : ''}`}
+                          title={getLabel('admin_matrizCostos', 'Matriz de Costos')}
+                        >
+                          {getLabel('admin_matrizCostos', 'Matriz de Costos')}
+                        </Link>
+                      </li>
+                      <li>
+                        <Link
+                          href="/admin/estimacion-costos"
+                          className={`${styles.submenuLink} ${router.pathname.includes('/admin/estimacion-costos') ? styles.activeLink : ''}`}
+                          title={getLabel('admin_estimacionCostos', 'Estimación de Costos')}
+                        >
+                          {getLabel('admin_estimacionCostos', 'Estimación de Costos')}
+                        </Link>
+                      </li>
+                    </ul>
+                  </li>
+                </ul>
+              </div>
             )}
 
             <div className={styles.sectionHeader}>{getLabel('admin_perfiles', 'Perfiles')}</div>
@@ -459,15 +504,17 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                         {getLabel('admin_estudiantes_seguimiento', 'Seguimiento de Aprendizaje')}
                       </Link>
                     </li>
-                    <li>
-                      <Link
-                        href="/admin/matriz-resultados"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-resultados') ? styles.activeLink : ''}`}
-                        title={getLabel('admin_estudiantes_matriz', 'Matriz de Resultados')}
-                      >
-                        {getLabel('admin_estudiantes_matriz', 'Matriz de Resultados')}
-                      </Link>
-                    </li>
+                    {canSeeMatriz && (
+                      <li>
+                        <Link
+                          href="/admin/matriz-resultados"
+                          className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-resultados') ? styles.activeLink : ''}`}
+                          title={getLabel('admin_estudiantes_matriz', 'Matriz de Resultados')}
+                        >
+                          {getLabel('admin_estudiantes_matriz', 'Matriz de Resultados')}
+                        </Link>
+                      </li>
+                    )}
                     <CustomSidebarRenderer role="admin" parentId="admin_estudiantes" customItems={customItems} isSubmenu={true} />
                   </ul>
                 </li>

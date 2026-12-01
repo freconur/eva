@@ -302,3 +302,8 @@ deployment/
 *.deploy
 latest-db-export/
 latest-subset-export/
+
+# ==========================================================
+# DOCUMENTACIÓN PRIVADA DE FACTURACIÓN
+# ==========================================================
+docs/ANALISIS_FACTURACION_GCP_Y_COBRO_BANCARIO.md

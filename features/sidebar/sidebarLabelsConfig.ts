@@ -15,7 +15,9 @@ export interface SidebarLabels {
   admin_gestionUsuarios?: string;
   admin_configuracion?: string;
   admin_pizarra?: string;
+  admin_costos?: string;
   admin_matrizCostos?: string;
+  admin_estimacionCostos?: string;
   admin_perfiles?: string;
   // Perfiles - Especialista Regional
   admin_especialistaRegional?: string;
@@ -71,6 +73,7 @@ export interface SidebarLabels {
   especialista_docentes_usuarios?: string;
   especialista_estudiantes?: string;
   especialista_estudiantes_seguimiento?: string;
+  especialista_estudiantes_matriz?: string;
   especialista_autorreporte?: string;
 }
 
@@ -88,7 +91,9 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   admin_gestionUsuarios: 'Gestión de Usuarios',
   admin_configuracion: 'Configuración',
   admin_pizarra: 'Pizarra',
+  admin_costos: 'Costos',
   admin_matrizCostos: 'Matriz de Costos',
+  admin_estimacionCostos: 'Estimación de Costos',
   admin_perfiles: 'Perfiles',
   admin_especialistaRegional: 'Especialista Regional',
   admin_especialistaRegional_crearUsuario: 'Crear usuario',
@@ -139,6 +144,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   especialista_docentes_usuarios: 'Usuarios',
   especialista_estudiantes: 'Estudiantes',
   especialista_estudiantes_seguimiento: 'Seguimiento de aprendizaje',
+  especialista_estudiantes_matriz: 'Matriz de Resultados',
   especialista_autorreporte: 'Autorreporte',
 };
 
@@ -180,7 +186,9 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'admin_gestionUsuarios', labelOriginal: 'Gestión de Usuarios', description: 'Administración de usuarios y solicitudes', route: '/admin/gestion-usuarios' },
           { key: 'admin_configuracion', labelOriginal: 'Configuración', description: 'Branding, temas y personalización', route: '/admin/configuracion' },
           { key: 'admin_pizarra', labelOriginal: 'Pizarra', description: 'Espacio de pruebas y pizarra general', route: '/admin/pruebas' },
+          { key: 'admin_costos', labelOriginal: 'Costos', description: 'Grupo financiero y costos (dev)' },
           { key: 'admin_matrizCostos', labelOriginal: 'Matriz de Costos', description: 'Módulo financiero/costos (dev)', route: '/admin/matriz-costos' },
+          { key: 'admin_estimacionCostos', labelOriginal: 'Estimación de Costos', description: 'Simulador de costos cloud por volumen (dev)', route: '/admin/estimacion-costos' },
           { key: 'admin_perfiles', labelOriginal: 'Perfiles', description: 'Grupo acordeón de gestión por roles' },
         ],
       },
@@ -298,6 +306,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'especialista_autorreporte', labelOriginal: 'Autorreporte', description: 'Autorreporte del especialista', route: '/especialistas/autoreporte' },
           { key: 'especialista_estudiantes', labelOriginal: 'Estudiantes', description: 'Título del grupo de estudiantes' },
           { key: 'especialista_estudiantes_seguimiento', labelOriginal: 'Seguimiento de aprendizaje', description: 'Evaluaciones generales de estudiantes', route: '/especialistas/evaluaciones' },
+          { key: 'especialista_estudiantes_matriz', labelOriginal: 'Matriz de Resultados', description: 'Matriz consolidada de resultados de su UGEL', route: '/admin/matriz-resultados' },
         ],
       },
     ],

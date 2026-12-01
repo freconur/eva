@@ -63,6 +63,8 @@ interface PanelVisualizacionesMatrizProps {
   onReload?: () => void;
   baremo?: BaremoDecisiones;
   onSaveBaremo?: (newBaremo: BaremoDecisiones) => Promise<void>;
+  canConfigure?: boolean;
+  restrictedUgelId?: number | null;
 }
 
 type TabKey =
@@ -105,7 +107,11 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
   onReload,
   baremo,
   onSaveBaremo,
+  canConfigure = true,
+  restrictedUgelId = null,
 }) => {
+  const isSingleUgelView = restrictedUgelId !== null;
+  const showBaremoConfig = canConfigure && Boolean(onSaveBaremo);
   const effectiveEtapas = useMemo<EtapaMatrizConfig[]>(() => {
     if (etapas && etapas.length > 0) return etapas;
     return [
@@ -130,8 +136,16 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
     return 'ep1';
   });
 
-  // Filtro de UGEL común: 'all' o ugel.id
-  const [selectedUgel, setSelectedUgel] = useState<string>('all');
+  // Filtro de UGEL común: 'all' o ugel.id (fijado si es vista exclusiva de una UGEL)
+  const [selectedUgel, setSelectedUgel] = useState<string>(
+    restrictedUgelId !== null ? String(restrictedUgelId) : 'all'
+  );
+
+  useEffect(() => {
+    if (restrictedUgelId !== null) {
+      setSelectedUgel(String(restrictedUgelId));
+    }
+  }, [restrictedUgelId]);
 
   // Filtro de Pregunta específico para Apilado: 'all' o order
   const [apiladoPregunta, setApiladoPregunta] = useState<string>('all');
@@ -324,11 +338,14 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
     return `P${order < 10 ? '0' : ''}${order}`;
   };
 
-  // UGELs filtradas según el selector común
+  // UGELs filtradas según el selector común o restricción por UGEL
   const filteredUgeles = useMemo(() => {
+    if (restrictedUgelId !== null) {
+      return data.filter((u) => Number(u.id) === Number(restrictedUgelId));
+    }
     if (selectedUgel === 'all') return data;
     return data.filter((u) => String(u.id) === selectedUgel);
-  }, [data, selectedUgel]);
+  }, [data, selectedUgel, restrictedUgelId]);
 
   // Lista ordenada de preguntas
   const sortedPreguntas = useMemo(() => {
@@ -798,7 +815,7 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
       fill: false,
     };
 
-    const datasets = [...ugelDatasets, regionalDataset];
+    const datasets = isSingleUgelView ? ugelDatasets : [...ugelDatasets, regionalDataset];
 
     // Cálculo dinámico del máximo en el eje Y según las líneas mostradas
     let maxPointVal = 0;
@@ -909,19 +926,20 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
     });
   }, [effectiveEtapas, evaluacionesPorEtapa, evaluacionEdi, evaluacionEp1, evaluacionEp2]);
 
-  const ugelOptions: FilterOption[] = useMemo(
-    () => [
+  const ugelOptions: FilterOption[] = useMemo(() => {
+    const mapped = data.map((u) => ({
+      value: String(u.id),
+      label: u.nombre,
+    }));
+    if (isSingleUgelView) return mapped;
+    return [
       {
         value: 'all',
         label: `Todas las UGEL (${data.length})`,
       },
-      ...data.map((u) => ({
-        value: String(u.id),
-        label: u.nombre,
-      })),
-    ],
-    [data]
-  );
+      ...mapped,
+    ];
+  }, [data, isSingleUgelView]);
 
   const preguntaOptions: FilterOption[] = useMemo(
     () => [
@@ -1055,16 +1073,18 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
           minWidth={195}
         />
 
-        {/* Selector de UGEL Custom */}
-        <CustomFilterDropdown
-          label="UGEL:"
-          icon="📍"
-          value={selectedUgel}
-          options={ugelOptions}
-          onChange={(val) => setSelectedUgel(val)}
-          showSearch={data.length > 6}
-          minWidth={210}
-        />
+        {/* Selector de UGEL Custom (bloqueado a su UGEL para Especialista UGEL) */}
+        {!isSingleUgelView && (
+          <CustomFilterDropdown
+            label="UGEL:"
+            icon="📍"
+            value={selectedUgel}
+            options={ugelOptions}
+            onChange={(val) => setSelectedUgel(val)}
+            showSearch={data.length > 6}
+            minWidth={210}
+          />
+        )}
 
         {/* Selector de Pregunta Custom (Solo en Apilado) */}
         {activeTab === 'apilado' && (
@@ -1877,15 +1897,17 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={styles.infoHelpBtn}
-                    onClick={() => setIsConfigBaremoModalOpen(true)}
-                    title="Modificar los umbrales de porcentaje del baremo de alertas"
-                  >
-                    <MdTune className={styles.infoHelpIcon} />
-                    <span>Configurar Baremo</span>
-                  </button>
+                  {showBaremoConfig && (
+                    <button
+                      type="button"
+                      className={styles.infoHelpBtn}
+                      onClick={() => setIsConfigBaremoModalOpen(true)}
+                      title="Modificar los umbrales de porcentaje del baremo de alertas"
+                    >
+                      <MdTune className={styles.infoHelpIcon} />
+                      <span>Configurar Baremo</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.infoHelpBtn}
@@ -2233,15 +2255,17 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
                 <span className={styles.legendNotice}>
                   🔴 Priorizar intervención pedagógica en las primeras posiciones del ranking
                 </span>
-                <button
-                  type="button"
-                  className={styles.legendLinkBtn}
-                  onClick={() => setIsConfigBaremoModalOpen(true)}
-                  title="Configurar los umbrales de porcentaje de este baremo"
-                >
-                  <MdTune />
-                  <span>Ajustar baremo</span>
-                </button>
+                {showBaremoConfig && (
+                  <button
+                    type="button"
+                    className={styles.legendLinkBtn}
+                    onClick={() => setIsConfigBaremoModalOpen(true)}
+                    title="Configurar los umbrales de porcentaje de este baremo"
+                  >
+                    <MdTune />
+                    <span>Ajustar baremo</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.legendLinkBtn}
@@ -2284,17 +2308,19 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
         baremo={activeBaremo}
       />
 
-      {/* Modal de Configuración del Baremo de Alertas y Decisiones */}
-      <ConfigurarBaremoModal
-        isOpen={isConfigBaremoModalOpen}
-        onClose={() => setIsConfigBaremoModalOpen(false)}
-        baremo={activeBaremo}
-        onSave={async (newBaremo) => {
-          if (onSaveBaremo) {
-            await onSaveBaremo(newBaremo);
-          }
-        }}
-      />
+      {/* Modal de Configuración del Baremo de Alertas y Decisiones (solo Admin rol 4) */}
+      {showBaremoConfig && (
+        <ConfigurarBaremoModal
+          isOpen={isConfigBaremoModalOpen}
+          onClose={() => setIsConfigBaremoModalOpen(false)}
+          baremo={activeBaremo}
+          onSave={async (newBaremo) => {
+            if (onSaveBaremo) {
+              await onSaveBaremo(newBaremo);
+            }
+          }}
+        />
+      )}
 
       {/* Popover interactivo de detalles de pregunta para Heatmap y Burbujas */}
       {questionDetailPopover && (

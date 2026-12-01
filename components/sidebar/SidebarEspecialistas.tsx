@@ -6,6 +6,11 @@ import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
 import CustomSidebarRenderer from './CustomSidebarRenderer';
 import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosition';
+import {
+  useMatrizAccesoConfig,
+  canUserAccessMatriz,
+  getUserInstitutionLevels,
+} from '@/features/hooks/useMatrizAccesoConfig';
 import styles from './sidebar.module.css'
 import { MdAccountBalance, MdAccountCircle } from 'react-icons/md';
 import { FaUserGraduate, FaUserTie } from 'react-icons/fa';
@@ -21,6 +26,10 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
   const { getLabel, customItems } = useSidebarLabels()
+  const { accesoRoles } = useMatrizAccesoConfig()
+  const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 1;
+  const userNiveles = getUserInstitutionLevels(currentUserData);
+  const canSeeMatriz = canUserAccessMatriz(userRol, accesoRoles, userNiveles);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   useSidebarFlyoutPosition(sidebarRef, isSidebarCollapsed);
@@ -47,7 +56,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
       setOpenDropdown('docentes');
     } else if (p.includes('/admin/docentes/usuarios') || p.includes('/especialistas/autoreporte')) {
       setOpenDropdown('docentes-usuarios');
-    } else if (p.includes('/especialistas/evaluaciones')) {
+    } else if (p.includes('/especialistas/evaluaciones') || p.includes('/admin/matriz-resultados')) {
       setOpenDropdown('estudiantes');
     }
   }, [router.pathname, isSidebarCollapsed]);
@@ -240,6 +249,17 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                         {getLabel('especialista_estudiantes_seguimiento', 'Seguimiento de aprendizaje')}
                       </Link>
                     </li>
+                    {canSeeMatriz && (
+                      <li>
+                        <Link
+                          href="/admin/matriz-resultados"
+                          className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-resultados') ? styles.activeLink : ''}`}
+                          title={getLabel('especialista_estudiantes_matriz', 'Matriz de Resultados')}
+                        >
+                          {getLabel('especialista_estudiantes_matriz', 'Matriz de Resultados')}
+                        </Link>
+                      </li>
+                    )}
                     <CustomSidebarRenderer role="especialista" parentId="especialista_estudiantes" customItems={customItems} isSubmenu={true} />
                   </ul>
                 </li>

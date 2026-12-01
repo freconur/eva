@@ -62,6 +62,7 @@ interface TablaMatrizComparativaProps {
   onReload?: () => void;
   gradoName?: string;
   yearSelected?: number | string;
+  isSingleUgelView?: boolean;
 }
 
 export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
@@ -76,6 +77,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
   onReload,
   gradoName = '',
   yearSelected = new Date().getFullYear(),
+  isSingleUgelView = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [vistaPreguntas, setVistaPreguntas] = useState<'porcentaje' | 'aciertos'>('porcentaje');
@@ -278,7 +280,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
     setActivePopover({
       type: 'header',
       title: `Pregunta P${qNum} - ${getEtapaCode(etapa)}`,
-      subtitle: 'Consolidado Regional de Aciertos',
+      subtitle: isSingleUgelView ? 'Consolidado de Aciertos de la UGEL' : 'Consolidado Regional de Aciertos',
       correctas,
       total,
       porcentaje,
@@ -702,7 +704,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
       setIsExportingExcel(true);
       await exportarMatrizComparativaExcel({
         data,
-        totalGeneral: regionalSummary,
+        totalGeneral: isSingleUgelView ? null : regionalSummary,
         activeStages,
         colVisibility,
         visiblePreguntas,
@@ -823,25 +825,32 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
     >
       {/* Barra de herramientas */}
       <div className={styles.toolbar}>
-        <div className={styles.searchBox}>
-          <MdSearch className={styles.searchIcon} />
-          <input
-            type="text"
-            placeholder="Buscar UGEL por nombre..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={styles.searchInput}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              className={styles.clearSearchBtn}
-              onClick={() => setSearchTerm('')}
-            >
-              <MdClose />
-            </button>
-          )}
-        </div>
+        {isSingleUgelView ? (
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
+            <span>📍</span>
+            <span>Vista exclusiva: {data[0]?.nombre ? `UGEL ${data[0].nombre}` : 'Su UGEL'}</span>
+          </div>
+        ) : (
+          <div className={styles.searchBox}>
+            <MdSearch className={styles.searchIcon} />
+            <input
+              type="text"
+              placeholder="Buscar UGEL por nombre..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={styles.searchInput}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                className={styles.clearSearchBtn}
+                onClick={() => setSearchTerm('')}
+              >
+                <MdClose />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className={styles.toolActions}>
           {/* Alternar vista de preguntas: % o Cantidad de aciertos */}
@@ -1252,8 +1261,8 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
                 })}
             </tr>
 
-            {/* Fila Opcional: Promedio Regional */}
-            {regionalSummary && (
+            {/* Fila Opcional: Promedio Regional (oculta cuando se visualiza una única UGEL) */}
+            {!isSingleUgelView && regionalSummary && (
               <tr className={styles.summaryRow}>
                 <td colSpan={2} className={styles.summaryLabel}>
                   PROMEDIO REGIONAL

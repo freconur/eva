@@ -52,6 +52,7 @@ import {
   RadarEvaluacionesLegendPDF,
   exportarFichaEvolutivaEstudiantePDF,
   exportarFichaEvolutivaConsolidadoPDF,
+  asegurarQrPropsEstudiante,
   FichaEvolutivaEstudiantePDFDocument,
   FichaEvolutivaConsolidadoPDFDocument,
   EstudianteEvolutivoPDFProps,
@@ -698,6 +699,44 @@ describe('exportarFichaEvolutivaEstudiantePDF', () => {
       await expect(exportarFichaEvolutivaConsolidadoPDF([])).rejects.toThrow(
         'No hay estudiantes para exportar en el consolidado.'
       );
+    });
+
+    it('asegurarQrPropsEstudiante omite generar el QR cuando includeQrInPdf es false', async () => {
+      const result = await asegurarQrPropsEstudiante({
+        ...mockProps,
+        qrCodeDataUrl: 'data:image/png;base64,old',
+        qrVerificationUrl: 'https://old',
+        includeQrInPdf: false,
+      });
+
+      expect(result.qrCodeDataUrl).toBeUndefined();
+      expect(result.qrVerificationUrl).toBeUndefined();
+    });
+
+    it('oculta las fotos (y sus recuadros FOTO CARNET) y el QR cuando includePhotosInPdf e includeQrInPdf son false', () => {
+      render(
+        <FichaEvolutivaEstudiantePDFDocument
+          {...mockProps}
+          qrCodeDataUrl="data:image/png;base64,fake-qr"
+          includeQrInPdf={false}
+          includePhotosInPdf={false}
+        />
+      );
+
+      expect(screen.queryByText('FOTO CARNET')).not.toBeInTheDocument();
+      expect(screen.queryByText('COPIA DIGITAL')).not.toBeInTheDocument();
+    });
+
+    it('muestra los recuadros de foto y el bloque QR por defecto cuando includePhotosInPdf e includeQrInPdf están activos', () => {
+      render(
+        <FichaEvolutivaEstudiantePDFDocument
+          {...mockProps}
+          qrCodeDataUrl="data:image/png;base64,fake-qr"
+        />
+      );
+
+      expect(screen.getAllByText('FOTO CARNET')).toHaveLength(2);
+      expect(screen.getByText('COPIA DIGITAL')).toBeInTheDocument();
     });
   });
 });

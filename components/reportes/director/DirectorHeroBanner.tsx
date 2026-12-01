@@ -23,10 +23,12 @@ import { getMonthName } from '@/fuctions/dates';
 import { FiltrosState } from './DirectorFiltrosBar';
 import DirectorExportMenu from './DirectorExportMenu';
 import DirectorLayoutModeSwitch, { DirectorLayoutMode } from './DirectorLayoutModeSwitch';
+import DirectorBannerModeSwitch, { DirectorBannerMode } from './DirectorBannerModeSwitch';
 import { ReporteBannerVariant } from './useReportesBannerConfig';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 
 export type { ReporteBannerVariant } from './useReportesBannerConfig';
+export type { DirectorBannerMode } from './DirectorBannerModeSwitch';
 
 export interface EspecialistaHeroBannerStats {
   participaron: number;
@@ -46,7 +48,9 @@ export interface DirectorHeroBannerProps {
   monthSelected: number;
   yearSelected: number;
   colegio?: string;
-  onSwitchToCompact: () => void;
+  onSwitchToCompact?: () => void;
+  bannerMode?: DirectorBannerMode;
+  onToggleBannerMode?: (mode: DirectorBannerMode) => void;
   layoutMode?: DirectorLayoutMode;
   onChangeLayoutMode?: (mode: DirectorLayoutMode) => void;
   totalEstudiantesMatriculados?: number;
@@ -92,6 +96,8 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   yearSelected,
   colegio,
   onSwitchToCompact,
+  bannerMode = 'ejecutivo',
+  onToggleBannerMode,
   layoutMode,
   onChangeLayoutMode,
   totalEstudiantesMatriculados = 0,
@@ -346,7 +352,7 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   // =========================================================================
   if (variant === 'expanded') {
     return (
-      <div className="relative rounded-3xl bg-gradient-to-br from-[#05173c] via-[#0a2e6b] to-[#143694] text-white p-5 sm:p-7 lg:p-8 mb-6 shadow-xl border border-blue-800/40 transition-all duration-300 overflow-hidden">
+      <div className="relative z-[310] rounded-3xl bg-gradient-to-br from-[#05173c] via-[#0a2e6b] to-[#143694] text-white p-5 sm:p-7 lg:p-8 mb-6 shadow-xl border border-blue-800/40 transition-all duration-300">
         {/* Capa de efectos decorativos y fondo */}
         <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none" aria-hidden="true">
           {/* Imagen de Fondo Opcional */}
@@ -432,17 +438,19 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
                 />
               )}
 
-              {isUserAdmin && onSwitchToCompact && (
-                <button
-                  type="button"
-                  onClick={onSwitchToCompact}
-                  className="h-9 sm:h-[38px] px-2.5 sm:px-3 text-xs font-semibold text-white/90 hover:text-white bg-white/10 hover:bg-white/20 active:bg-white/25 rounded-xl border border-white/20 transition-all duration-150 shrink-0 inline-flex items-center gap-1.5 shadow-2xs backdrop-blur-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
-                  title="Cambiar a vista compacta tradicional"
-                  aria-label="Cambiar a vista compacta"
-                >
-                  <RiLayoutTopLine className="w-3.5 h-3.5 text-blue-200" />
-                  <span className="hidden sm:inline">Compacto</span>
-                </button>
+              {/* Conmutador de modo de visualización: Simple vs Ejecutivo */}
+              {(onToggleBannerMode || onSwitchToCompact) && (
+                <DirectorBannerModeSwitch
+                  mode={bannerMode}
+                  onChange={(newMode) => {
+                    if (onToggleBannerMode) {
+                      onToggleBannerMode(newMode);
+                    } else if (newMode === 'compacto' && onSwitchToCompact) {
+                      onSwitchToCompact();
+                    }
+                  }}
+                  variant="glass"
+                />
               )}
             </div>
           </div>
@@ -714,7 +722,7 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   // VARIANTE COMPACTA (Por Defecto): Horizontal de Alta Densidad
   // =========================================================================
   return (
-    <div className="relative rounded-2xl bg-gradient-to-r from-[#071e4a] via-[#0c367a] to-[#163297] text-white px-4 py-3 sm:px-5 sm:py-3.5 mb-6 shadow-lg border border-blue-900/40 transition-all duration-300 overflow-hidden">
+    <div className="relative z-[310] rounded-2xl bg-gradient-to-r from-[#071e4a] via-[#0c367a] to-[#163297] text-white px-4 py-3 sm:px-5 sm:py-3.5 mb-6 shadow-lg border border-blue-900/40 transition-all duration-300">
       {/* Capa de efectos decorativos y fondo */}
       <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none" aria-hidden="true">
         {/* Imagen de Fondo Opcional */}
@@ -808,18 +816,19 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
               />
             )}
 
-            {/* Botón para contraer a vista compacta */}
-            {isUserAdmin && onSwitchToCompact && (
-              <button
-                type="button"
-                onClick={onSwitchToCompact}
-                className="h-9 sm:h-[38px] px-2.5 sm:px-3 text-xs font-semibold text-white/90 hover:text-white bg-white/10 hover:bg-white/20 active:bg-white/25 rounded-xl border border-white/20 transition-all duration-150 shrink-0 inline-flex items-center gap-1.5 shadow-2xs backdrop-blur-md focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer"
-                title="Cambiar a vista compacta tradicional"
-                aria-label="Cambiar a vista compacta"
-              >
-                <RiLayoutTopLine className="w-3.5 h-3.5 text-blue-200" />
-                <span className="hidden sm:inline">Compacto</span>
-              </button>
+            {/* Conmutador de modo de visualización: Simple vs Ejecutivo */}
+            {(onToggleBannerMode || onSwitchToCompact) && (
+              <DirectorBannerModeSwitch
+                mode={bannerMode}
+                onChange={(newMode) => {
+                  if (onToggleBannerMode) {
+                    onToggleBannerMode(newMode);
+                  } else if (newMode === 'compacto' && onSwitchToCompact) {
+                    onSwitchToCompact();
+                  }
+                }}
+                variant="glass"
+              />
             )}
           </div>
         </div>

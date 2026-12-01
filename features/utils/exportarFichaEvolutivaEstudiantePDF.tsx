@@ -103,6 +103,8 @@ export interface EstudianteEvolutivoPDFProps {
     }
   >;
   textScale?: number | string;
+  includeQrInPdf?: boolean;
+  includePhotosInPdf?: boolean;
 }
 
 /**
@@ -823,6 +825,8 @@ const HeaderIdentificacionPDF: React.FC<{
   qrVerificationUrl?: string;
   catalogoActuaciones?: ActuacionCatalogoItem[];
   chartLayoutMode?: string;
+  includeQrInPdf?: boolean;
+  includePhotosInPdf?: boolean;
 }> = ({
   estudiante,
   evaluacionActual,
@@ -836,6 +840,8 @@ const HeaderIdentificacionPDF: React.FC<{
   qrCodeDataUrl,
   catalogoActuaciones,
   chartLayoutMode,
+  includeQrInPdf = true,
+  includePhotosInPdf = true,
 }) => {
   const gradoTexto = evaluacionActual?.grado
     ? getGradoTexto(evaluacionActual.grado)
@@ -1042,27 +1048,28 @@ const HeaderIdentificacionPDF: React.FC<{
       <View style={styles.headerRow}>
         {/* Bloque Izquierdo: Estudiante */}
         <View style={styles.headerSideBlock}>
-          {estudiante?.fotoUrl ? (
-            <View style={styles.photoCarnet}>
-              <Image src={estudiante.fotoUrl} style={styles.photoImage} />
-            </View>
-          ) : (
-            <View style={styles.photoCarnetPlaceholder}>
-              <Svg width={22} height={22} viewBox="0 0 24 24">
-                <Circle cx={12} cy={8} r={4} fill="#cbd5e1" />
-                <Path
-                  d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"
-                  fill="none"
-                  stroke="#cbd5e1"
-                  strokeWidth={2}
-                />
-              </Svg>
-              <Text style={styles.photoPlaceholderText}>FOTO CARNET</Text>
-              <Text style={[styles.photoPlaceholderText, { fontSize: 5.5, marginTop: 1 }]}>
-                2.5 × 3.0 cm
-              </Text>
-            </View>
-          )}
+          {includePhotosInPdf &&
+            (estudiante?.fotoUrl ? (
+              <View style={styles.photoCarnet}>
+                <Image src={estudiante.fotoUrl} style={styles.photoImage} />
+              </View>
+            ) : (
+              <View style={styles.photoCarnetPlaceholder}>
+                <Svg width={22} height={22} viewBox="0 0 24 24">
+                  <Circle cx={12} cy={8} r={4} fill="#cbd5e1" />
+                  <Path
+                    d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"
+                    fill="none"
+                    stroke="#cbd5e1"
+                    strokeWidth={2}
+                  />
+                </Svg>
+                <Text style={styles.photoPlaceholderText}>FOTO CARNET</Text>
+                <Text style={[styles.photoPlaceholderText, { fontSize: 5.5, marginTop: 1 }]}>
+                  2.5 × 3.0 cm
+                </Text>
+              </View>
+            ))}
           <View style={styles.personInfoCol}>
             {/* Fila 1: Estudiante y DNI juntos */}
             <View style={styles.personInlineRow}>
@@ -1182,27 +1189,28 @@ const HeaderIdentificacionPDF: React.FC<{
 
       {/* Bloque Derecho: Docente y Evaluación */}
       <View style={styles.headerSideBlock}>
-        {fotoDocenteUrl ? (
-          <View style={styles.photoCarnet}>
-            <Image src={fotoDocenteUrl} style={styles.photoImage} />
-          </View>
-        ) : (
-          <View style={styles.photoCarnetPlaceholder}>
-            <Svg width={22} height={22} viewBox="0 0 24 24">
-              <Circle cx={12} cy={8} r={4} fill="#cbd5e1" />
-              <Path
-                d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"
-                fill="none"
-                stroke="#cbd5e1"
-                strokeWidth={2}
-              />
-            </Svg>
-            <Text style={styles.photoPlaceholderText}>FOTO CARNET</Text>
-            <Text style={[styles.photoPlaceholderText, { fontSize: 5.5, marginTop: 1 }]}>
-              2.5 × 3.0 cm
-            </Text>
-          </View>
-        )}
+        {includePhotosInPdf &&
+          (fotoDocenteUrl ? (
+            <View style={styles.photoCarnet}>
+              <Image src={fotoDocenteUrl} style={styles.photoImage} />
+            </View>
+          ) : (
+            <View style={styles.photoCarnetPlaceholder}>
+              <Svg width={22} height={22} viewBox="0 0 24 24">
+                <Circle cx={12} cy={8} r={4} fill="#cbd5e1" />
+                <Path
+                  d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"
+                  fill="none"
+                  stroke="#cbd5e1"
+                  strokeWidth={2}
+                />
+              </Svg>
+              <Text style={styles.photoPlaceholderText}>FOTO CARNET</Text>
+              <Text style={[styles.photoPlaceholderText, { fontSize: 5.5, marginTop: 1 }]}>
+                2.5 × 3.0 cm
+              </Text>
+            </View>
+          ))}
         <View style={styles.personInfoCol}>
           <View style={styles.personTitleRow}>
             <Text style={styles.personLabel}>Docente:</Text>
@@ -1238,7 +1246,7 @@ const HeaderIdentificacionPDF: React.FC<{
         </View>
 
         {/* QR DE DESCARGA DIGITAL DIRECTA PARA EL PADRE DE FAMILIA */}
-        {qrCodeDataUrl ? (
+        {includeQrInPdf && qrCodeDataUrl ? (
           <View style={styles.qrContainer}>
             <Image src={qrCodeDataUrl} style={styles.qrImage} />
             <Text style={styles.qrTitle}>COPIA DIGITAL</Text>
@@ -3271,6 +3279,8 @@ export const FichaEvolutivaEstudiantePages: React.FC<
   textScale,
   qrCodeDataUrl,
   qrVerificationUrl,
+  includeQrInPdf = true,
+  includePhotosInPdf = true,
 }) => {
   // Factor de escala de tipografía efectivo para el PDF
   const effectiveTextScale = parsePdfTextScale(textScale);
@@ -3387,6 +3397,8 @@ export const FichaEvolutivaEstudiantePages: React.FC<
             qrVerificationUrl={qrVerificationUrl}
             catalogoActuaciones={orderedActuaciones}
             chartLayoutMode={chartLayoutMode}
+            includeQrInPdf={includeQrInPdf}
+            includePhotosInPdf={includePhotosInPdf}
           />
           {renderChartForSubset(primeraMitad)}
         </Page>
@@ -3407,6 +3419,8 @@ export const FichaEvolutivaEstudiantePages: React.FC<
             qrVerificationUrl={qrVerificationUrl}
             catalogoActuaciones={orderedActuaciones}
             chartLayoutMode={chartLayoutMode}
+            includeQrInPdf={includeQrInPdf}
+            includePhotosInPdf={includePhotosInPdf}
           />
           {renderChartForSubset(segundaMitad)}
         </Page>
@@ -3435,6 +3449,8 @@ export const FichaEvolutivaEstudiantePages: React.FC<
         qrVerificationUrl={qrVerificationUrl}
         catalogoActuaciones={orderedActuaciones}
         chartLayoutMode={chartLayoutMode}
+        includeQrInPdf={includeQrInPdf}
+        includePhotosInPdf={includePhotosInPdf}
       />
 
       {/* Gráfico Radar Vectorial de Actuaciones Pedagógicas */}
@@ -3545,6 +3561,14 @@ export const asegurarQrPropsEstudiante = async (
   props: EstudianteEvolutivoPDFProps,
   baseUrl?: string
 ): Promise<EstudianteEvolutivoPDFProps> => {
+  if (props.includeQrInPdf === false) {
+    return {
+      ...props,
+      qrCodeDataUrl: undefined,
+      qrVerificationUrl: undefined,
+    };
+  }
+
   const origin =
     baseUrl ||
     (typeof window !== 'undefined' && window.location.origin

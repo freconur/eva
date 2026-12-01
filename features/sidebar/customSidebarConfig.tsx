@@ -116,6 +116,13 @@ export const PLATFORM_ROUTES_CATALOG: CatalogRouteOption[] = [
     suggestedIcon: 'MdAttachMoney',
   },
   {
+    route: '/admin/estimacion-costos',
+    label: 'Estimación de Costos',
+    category: 'Administración',
+    description: 'Simulador de costos cloud por cantidad de estudiantes',
+    suggestedIcon: 'MdTrendingUp',
+  },
+  {
     route: '/admin/matriz-resultados',
     label: 'Matriz de Resultados',
     category: 'Administración',

@@ -11,6 +11,7 @@ import { app } from '@/firebase/firebase.config';
 import DirectorLayoutModeSwitch, {
   DirectorLayoutMode,
 } from '@/components/reportes/director/DirectorLayoutModeSwitch';
+import DirectorBannerModeSwitch from '@/components/reportes/director/DirectorBannerModeSwitch';
 
 interface HeaderControlesReporteProps {
   evaluacion: Evaluaciones;
@@ -284,17 +285,13 @@ const HeaderControlesReporte: React.FC<HeaderControlesReporteProps> = ({
             />
           )}
 
-          {/* Solo en modo compacto se ofrece el botón para volver a abrir el banner ejecutivo */}
+          {/* Solo en modo compacto se ofrece el switch para alternar modo de visualización */}
           {bannerMode === 'compacto' && onToggleBannerMode && (
-            <button
-              type="button"
-              onClick={() => onToggleBannerMode('ejecutivo')}
-              className="h-[38px] flex items-center gap-1.5 px-3 text-xs font-semibold rounded-xl bg-blue-600 text-white shadow-xs hover:bg-blue-700 transition-all cursor-pointer"
-              title="Cambiar a vista ejecutiva con Hero Banner"
-            >
-              <RiSparklingLine className="w-3.5 h-3.5" />
-              <span>Ejecutivo</span>
-            </button>
+            <DirectorBannerModeSwitch
+              mode={bannerMode}
+              onChange={onToggleBannerMode}
+              variant="light"
+            />
           )}
 
           {hasAnyAction && (

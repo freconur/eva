@@ -4,6 +4,7 @@ import {
   MdBubbleChart,
   MdTrendingUp,
   MdAssignment,
+  MdTimeline,
 } from 'react-icons/md';
 import { RiBuilding4Line, RiGraduationCapLine } from 'react-icons/ri';
 import styles from '@/components/reportes/director/DirectorTabsNav.module.css';
@@ -14,7 +15,8 @@ export type AdminTabKey =
   | 'docentes'
   | 'brechas'
   | 'tendencia'
-  | 'preguntas';
+  | 'preguntas'
+  | 'evolucion';
 
 export interface AdminTabsNavProps {
   activeTab: AdminTabKey;
@@ -24,6 +26,7 @@ export interface AdminTabsNavProps {
   totalDocentes?: number;
   totalPreguntas?: number;
   hideBrechas?: boolean;
+  hideEvolucion?: boolean;
   hiddenTabs?: AdminTabKey[];
 }
 
@@ -43,6 +46,7 @@ export const AdminTabsNav: React.FC<AdminTabsNavProps> = ({
   totalDocentes,
   totalPreguntas,
   hideBrechas = false,
+  hideEvolucion = false,
   hiddenTabs = [],
 }) => {
   const tabs: TabItemConfig[] = [
@@ -94,10 +98,20 @@ export const AdminTabsNav: React.FC<AdminTabsNavProps> = ({
           ? `${totalPreguntas} ítems`
           : undefined,
     },
+    {
+      id: 'evolucion',
+      label: 'Evolución de Estudiantes',
+      icon: <MdTimeline className={`${styles.tabIcon} text-violet-600`} />,
+      badge:
+        directoresStats && directoresStats.participo > 0
+          ? `${directoresStats.participo} I.E.`
+          : 'Por I.E.',
+    },
   ];
 
   const visibleTabs = tabs.filter((t) => {
     if (t.id === 'brechas' && hideBrechas) return false;
+    if (t.id === 'evolucion' && hideEvolucion) return false;
     if (hiddenTabs.includes(t.id)) return false;
     return true;
   });

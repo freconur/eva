@@ -73,6 +73,7 @@ import {
 } from 'react-icons/md';
 import { IoClose } from 'react-icons/io5';
 import { toast } from 'react-toastify';
+import { isDeveloperCostosUser } from '@/features/utils/devCostosAccess';
 
 const DEFAULT_CONFIG: MatrizConfig = {
   developerName: 'Desarrollador Principal',
@@ -156,21 +157,7 @@ export default function MatrizCostosPage() {
 
   // Verificación de permiso estricto (Rol 4 Administrador AND DNI 47163626)
   const isDevUser = useMemo(() => {
-    if (!currentUserData || Object.keys(currentUserData).length === 0) return false;
-    const userRol = currentUserData?.rol || currentUserData?.perfil?.rol;
-    const isAdmin = Number(userRol) === 4;
-    const dni = String(currentUserData?.dni || '').trim();
-    const id = String(currentUserData?.id || '').trim();
-    const docNum = String((currentUserData as any)?.documento || '').trim();
-    const email = String(currentUserData?.email || '').trim();
-
-    const isMatch =
-      dni === '47163626' ||
-      id === '47163626' ||
-      docNum === '47163626' ||
-      email.includes('47163626');
-
-    return isAdmin && isMatch;
+    return isDeveloperCostosUser(currentUserData);
   }, [currentUserData]);
 
   // Cargar configuración desde Firestore

@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Dispatch, SetStateAction } from 'react';
 import { getFirestore, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { toast } from 'react-toastify';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import { gradosDeColegio } from '@/fuctions/regiones';
 
 export type DirectorTabKey =
   | 'grilla'
@@ -38,11 +39,118 @@ export const DEFAULT_DIRECTOR_TAB_VISIBILITY: Record<DirectorTabKey, boolean> = 
   evolucion: true,
 };
 
+export type EvolucionExportRole = 'docente' | 'director' | 'especialista';
+
+export type EvolucionExportPermissions = Record<EvolucionExportRole, boolean>;
+
+export const DEFAULT_EVOLUCION_VISIBILITY_BY_ROLE: EvolucionExportPermissions = {
+  docente: true,
+  director: true,
+  especialista: true,
+};
+
+export const DEFAULT_EVOLUCION_EXPORT_BY_ROLE: EvolucionExportPermissions = {
+  docente: true,
+  director: true,
+  especialista: true,
+};
+
+export const DEFAULT_EVOLUCION_QR_BY_ROLE: EvolucionExportPermissions = {
+  docente: true,
+  director: true,
+  especialista: true,
+};
+
+export const DEFAULT_EVOLUCION_PHOTOS_BY_ROLE: EvolucionExportPermissions = {
+  docente: true,
+  director: true,
+  especialista: true,
+};
+
+export type EvolucionNivelId = 0 | 1 | 2;
+export type EvolucionNivelesConfig = Record<EvolucionNivelId, boolean>;
+export type EvolucionNivelesByRole = Record<EvolucionExportRole, EvolucionNivelesConfig>;
+
+export const NIVELES_INSTITUCION_EVOLUCION: Array<{ id: EvolucionNivelId; label: string }> = [
+  { id: 0, label: 'Inicial' },
+  { id: 1, label: 'Primaria' },
+  { id: 2, label: 'Secundaria' },
+];
+
+export const DEFAULT_EVOLUCION_ESPECIALISTA_NIVELES: EvolucionNivelesConfig = {
+  0: true,
+  1: true,
+  2: true,
+};
+
+export const DEFAULT_EVOLUCION_NIVELES_BY_ROLE: EvolucionNivelesByRole = {
+  docente: { ...DEFAULT_EVOLUCION_ESPECIALISTA_NIVELES },
+  director: { ...DEFAULT_EVOLUCION_ESPECIALISTA_NIVELES },
+  especialista: { ...DEFAULT_EVOLUCION_ESPECIALISTA_NIVELES },
+};
+
+const normalizeEvolucionNivelesConfig = (raw: any): EvolucionNivelesConfig => ({
+  0: raw?.[0] !== undefined ? Boolean(raw[0]) : raw?.['0'] !== undefined ? Boolean(raw['0']) : true,
+  1: raw?.[1] !== undefined ? Boolean(raw[1]) : raw?.['1'] !== undefined ? Boolean(raw['1']) : true,
+  2: raw?.[2] !== undefined ? Boolean(raw[2]) : raw?.['2'] !== undefined ? Boolean(raw['2']) : true,
+});
+
+export const resolveEvaluacionNivel = (evaluacion: any): EvolucionNivelId | null => {
+  if (!evaluacion) return null;
+  const rawNivel = Array.isArray(evaluacion.nivel) ? evaluacion.nivel[0] : evaluacion.nivel;
+  if (rawNivel !== undefined && rawNivel !== null && String(rawNivel).trim() !== '') {
+    const parsed = Number(rawNivel);
+    if (parsed === 0 || parsed === 1 || parsed === 2) return parsed;
+  }
+  if (evaluacion.grado !== undefined && evaluacion.grado !== null) {
+    const found = gradosDeColegio.find((g) => g.id === Number(evaluacion.grado));
+    if (found && (found.nivel === 0 || found.nivel === 1 || found.nivel === 2)) {
+      return found.nivel as EvolucionNivelId;
+    }
+  }
+  return null;
+};
+
+export const isEvolucionVisibleForRole = (
+  evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
+  role: EvolucionExportRole,
+  evolucionNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>,
+  evaluacion?: any
+): boolean => {
+  if (evolucionVisibilityByRole?.[role] === false) return false;
+  const roleNivelesRaw = evolucionNivelesByRole?.[role];
+  if (!evaluacion && !roleNivelesRaw) return true;
+  const nivelesConfig = normalizeEvolucionNivelesConfig(roleNivelesRaw);
+  const nivelEvaluacion = resolveEvaluacionNivel(evaluacion);
+  if (nivelEvaluacion !== null) {
+    return nivelesConfig[nivelEvaluacion] !== false;
+  }
+  return NIVELES_INSTITUCION_EVOLUCION.some((n) => nivelesConfig[n.id]);
+};
+
+export const isEvolucionVisibleForEspecialista = (
+  evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
+  evolucionEspecialistaNiveles: Partial<EvolucionNivelesConfig> | undefined,
+  evaluacion: any
+): boolean =>
+  isEvolucionVisibleForRole(
+    evolucionVisibilityByRole,
+    'especialista',
+    { especialista: evolucionEspecialistaNiveles },
+    evaluacion
+  );
+
 export interface DirectorTabsConfig {
   tabs?: Partial<Record<DirectorTabKey, string>>;
   tabOrder?: DirectorTabKey[];
   categorias?: Record<string, string>;
   tabVisibility?: Partial<Record<DirectorTabKey, boolean>>;
+  evolucionVisibilityByRole?: Partial<EvolucionExportPermissions>;
+  evolucionNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>;
+  evolucionEspecialistaNiveles?: Partial<EvolucionNivelesConfig>;
+  evolucionExportByRole?: Partial<EvolucionExportPermissions>;
+  evolucionQrByRole?: Partial<EvolucionExportPermissions>;
+  evolucionPhotosByRole?: Partial<EvolucionExportPermissions>;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -59,6 +167,21 @@ export const useDirectorTabsConfig = () => {
   const [tabLabels, setTabLabels] = useState<Record<DirectorTabKey, string>>(DEFAULT_DIRECTOR_TAB_LABELS);
   const [tabOrder, setTabOrder] = useState<DirectorTabKey[]>(DEFAULT_DIRECTOR_TAB_ORDER);
   const [tabVisibility, setTabVisibility] = useState<Record<DirectorTabKey, boolean>>(DEFAULT_DIRECTOR_TAB_VISIBILITY);
+  const [evolucionVisibilityByRole, setEvolucionVisibilityByRole] = useState<EvolucionExportPermissions>(
+    DEFAULT_EVOLUCION_VISIBILITY_BY_ROLE
+  );
+  const [evolucionNivelesByRole, setEvolucionNivelesByRole] = useState<EvolucionNivelesByRole>(
+    DEFAULT_EVOLUCION_NIVELES_BY_ROLE
+  );
+  const [evolucionExportByRole, setEvolucionExportByRole] = useState<EvolucionExportPermissions>(
+    DEFAULT_EVOLUCION_EXPORT_BY_ROLE
+  );
+  const [evolucionQrByRole, setEvolucionQrByRole] = useState<EvolucionExportPermissions>(
+    DEFAULT_EVOLUCION_QR_BY_ROLE
+  );
+  const [evolucionPhotosByRole, setEvolucionPhotosByRole] = useState<EvolucionExportPermissions>(
+    DEFAULT_EVOLUCION_PHOTOS_BY_ROLE
+  );
   const [categoriaLabels, setCategoriaLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -107,6 +230,39 @@ export const useDirectorTabsConfig = () => {
             setTabVisibility({
               ...DEFAULT_DIRECTOR_TAB_VISIBILITY,
               ...data.tabVisibility,
+            });
+          }
+          if (data?.evolucionVisibilityByRole) {
+            setEvolucionVisibilityByRole({
+              ...DEFAULT_EVOLUCION_VISIBILITY_BY_ROLE,
+              ...data.evolucionVisibilityByRole,
+            });
+          }
+          if (data?.evolucionNivelesByRole || data?.evolucionEspecialistaNiveles) {
+            setEvolucionNivelesByRole({
+              docente: normalizeEvolucionNivelesConfig(data?.evolucionNivelesByRole?.docente),
+              director: normalizeEvolucionNivelesConfig(data?.evolucionNivelesByRole?.director),
+              especialista: normalizeEvolucionNivelesConfig(
+                data?.evolucionNivelesByRole?.especialista ?? data?.evolucionEspecialistaNiveles
+              ),
+            });
+          }
+          if (data?.evolucionExportByRole) {
+            setEvolucionExportByRole({
+              ...DEFAULT_EVOLUCION_EXPORT_BY_ROLE,
+              ...data.evolucionExportByRole,
+            });
+          }
+          if (data?.evolucionQrByRole) {
+            setEvolucionQrByRole({
+              ...DEFAULT_EVOLUCION_QR_BY_ROLE,
+              ...data.evolucionQrByRole,
+            });
+          }
+          if (data?.evolucionPhotosByRole) {
+            setEvolucionPhotosByRole({
+              ...DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
+              ...data.evolucionPhotosByRole,
             });
           }
           if (data?.categorias) {
@@ -303,10 +459,196 @@ export const useDirectorTabsConfig = () => {
     [currentUserData, tabLabels]
   );
 
+  /**
+   * Helper compartido para persistir un permiso por rol de Evolución de Estudiantes en Firestore
+   */
+  const saveEvolucionRoleSetting = useCallback(
+    async (
+      field:
+        | 'evolucionVisibilityByRole'
+        | 'evolucionExportByRole'
+        | 'evolucionQrByRole'
+        | 'evolucionPhotosByRole',
+      role: EvolucionExportRole,
+      enabled: boolean,
+      setter: Dispatch<SetStateAction<EvolucionExportPermissions>>,
+      subjectLabel: string
+    ): Promise<boolean> => {
+      setIsSaving(true);
+      setter((prev) => ({
+        ...prev,
+        [role]: enabled,
+      }));
+
+      try {
+        const db = getFirestore();
+        const configDocRef = doc(db, 'configuraciones', 'reporte_director_tabs');
+
+        await setDoc(
+          configDocRef,
+          {
+            [field]: {
+              [role]: enabled,
+            },
+            updatedAt: new Date().toISOString(),
+            updatedBy: currentUserData?.dni || 'admin',
+          },
+          { merge: true }
+        );
+
+        const roleLabels: Record<EvolucionExportRole, string> = {
+          docente: 'Docentes',
+          director: 'Directores',
+          especialista: 'Especialistas',
+        };
+        toast.success(
+          `${subjectLabel} para ${roleLabels[role]} ${enabled ? 'habilitado' : 'deshabilitado'} correctamente.`
+        );
+        return true;
+      } catch (error: any) {
+        console.error(`Error al guardar ${field} en Evolución:`, error);
+        toast.error(`Error al guardar en base de datos: ${error.message || 'Error desconocido'}`);
+        setter((prev) => ({
+          ...prev,
+          [role]: !enabled,
+        }));
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [currentUserData]
+  );
+
+  const saveEvolucionVisibilityByRole = useCallback(
+    (role: EvolucionExportRole, enabled: boolean) =>
+      saveEvolucionRoleSetting(
+        'evolucionVisibilityByRole',
+        role,
+        enabled,
+        setEvolucionVisibilityByRole,
+        'Visibilidad de pestaña Evolución'
+      ),
+    [saveEvolucionRoleSetting]
+  );
+
+  const saveEvolucionExportByRole = useCallback(
+    (role: EvolucionExportRole, enabled: boolean) =>
+      saveEvolucionRoleSetting(
+        'evolucionExportByRole',
+        role,
+        enabled,
+        setEvolucionExportByRole,
+        'Descarga PDF e impresión'
+      ),
+    [saveEvolucionRoleSetting]
+  );
+
+  const saveEvolucionQrByRole = useCallback(
+    (role: EvolucionExportRole, enabled: boolean) =>
+      saveEvolucionRoleSetting(
+        'evolucionQrByRole',
+        role,
+        enabled,
+        setEvolucionQrByRole,
+        'Código QR en PDF'
+      ),
+    [saveEvolucionRoleSetting]
+  );
+
+  const saveEvolucionPhotosByRole = useCallback(
+    (role: EvolucionExportRole, enabled: boolean) =>
+      saveEvolucionRoleSetting(
+        'evolucionPhotosByRole',
+        role,
+        enabled,
+        setEvolucionPhotosByRole,
+        'Fotos de docente y estudiante en PDF'
+      ),
+    [saveEvolucionRoleSetting]
+  );
+
+  const saveEvolucionNivelByRole = useCallback(
+    async (
+      role: EvolucionExportRole,
+      nivelId: EvolucionNivelId,
+      enabled: boolean
+    ): Promise<boolean> => {
+      setIsSaving(true);
+      setEvolucionNivelesByRole((prev) => ({
+        ...prev,
+        [role]: {
+          ...prev[role],
+          [nivelId]: enabled,
+        },
+      }));
+
+      try {
+        const db = getFirestore();
+        const configDocRef = doc(db, 'configuraciones', 'reporte_director_tabs');
+
+        const payload: Record<string, any> = {
+          evolucionNivelesByRole: {
+            [role]: {
+              [nivelId]: enabled,
+            },
+          },
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUserData?.dni || 'admin',
+        };
+        if (role === 'especialista') {
+          payload.evolucionEspecialistaNiveles = {
+            [nivelId]: enabled,
+          };
+        }
+
+        await setDoc(configDocRef, payload, { merge: true });
+
+        const roleLabels: Record<EvolucionExportRole, string> = {
+          docente: 'Docentes',
+          director: 'Directores',
+          especialista: 'Especialistas',
+        };
+        const nivelLabel =
+          NIVELES_INSTITUCION_EVOLUCION.find((n) => n.id === nivelId)?.label || `Nivel ${nivelId}`;
+        toast.success(
+          `Evolución de Estudiantes para ${roleLabels[role]} en ${nivelLabel} ${enabled ? 'habilitada' : 'deshabilitada'}.`
+        );
+        return true;
+      } catch (error: any) {
+        console.error('Error al guardar nivel de Evolución por rol:', error);
+        toast.error(`Error al guardar en base de datos: ${error.message || 'Error desconocido'}`);
+        setEvolucionNivelesByRole((prev) => ({
+          ...prev,
+          [role]: {
+            ...prev[role],
+            [nivelId]: !enabled,
+          },
+        }));
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [currentUserData]
+  );
+
+  const saveEvolucionEspecialistaNivel = useCallback(
+    (nivelId: EvolucionNivelId, enabled: boolean) =>
+      saveEvolucionNivelByRole('especialista', nivelId, enabled),
+    [saveEvolucionNivelByRole]
+  );
+
   return {
     tabLabels,
     tabOrder,
     tabVisibility,
+    evolucionVisibilityByRole,
+    evolucionNivelesByRole,
+    evolucionEspecialistaNiveles: evolucionNivelesByRole.especialista,
+    evolucionExportByRole,
+    evolucionQrByRole,
+    evolucionPhotosByRole,
     categoriaLabels,
     loading,
     isSaving,
@@ -315,6 +657,12 @@ export const useDirectorTabsConfig = () => {
     saveTabOrder,
     saveCategoriaLabel,
     saveTabVisibility,
+    saveEvolucionVisibilityByRole,
+    saveEvolucionNivelByRole,
+    saveEvolucionEspecialistaNivel,
+    saveEvolucionExportByRole,
+    saveEvolucionQrByRole,
+    saveEvolucionPhotosByRole,
   };
 };
 

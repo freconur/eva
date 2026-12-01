@@ -87,6 +87,9 @@ interface DocenteEvolucionEstudiantesTabProps {
   isDemoMode?: boolean;
   availableSections?: { id: string; name: string }[];
   preguntasRespuestas?: PreguntasRespuestas[];
+  allowExportAndPrint?: boolean;
+  includeQrInPdf?: boolean;
+  includePhotosInPdf?: boolean;
 }
 
 export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiantesTabProps> = ({
@@ -103,6 +106,9 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
   isDemoMode = false,
   availableSections = [],
   preguntasRespuestas = [],
+  allowExportAndPrint = true,
+  includeQrInPdf = true,
+  includePhotosInPdf = true,
 }) => {
   const {
     estudiantesEvolutivos,
@@ -399,7 +405,9 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
         apellidos: estudiante.apellidos,
         seccion: estudiante.seccion,
         genero: estudiante.genero,
-        fotoUrl: (estudiante as any).fotoUrl || (estudiante as any).foto || undefined,
+        fotoUrl: includePhotosInPdf
+          ? (estudiante as any).fotoUrl || (estudiante as any).foto || undefined
+          : undefined,
         puntaje: estudiante.puntajeFinal ?? estudiante.puntajeInicial,
         maxPuntaje: (estudiante.historial && estudiante.historial.length > 0)
           ? estudiante.historial[estudiante.historial.length - 1].maxPuntaje
@@ -414,7 +422,9 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
         mesDelExamen: evaluacion.mesDelExamen,
       },
       nombreDocente,
-      fotoDocenteUrl: fotoDocenteUrl || (evaluacion as any).fotoDocenteUrl || undefined,
+      fotoDocenteUrl: includePhotosInPdf
+        ? fotoDocenteUrl || (evaluacion as any).fotoDocenteUrl || undefined
+        : undefined,
       nombreColegio,
       historialEtapas: etapasPDF,
       deltaPuntaje: estudiante.deltaPuntaje,
@@ -431,12 +441,14 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
       orderDirection: radarOrderDirection,
       textScale: radarTextScale,
       cardAdjustments: effectiveAdjustments,
+      includeQrInPdf,
+      includePhotosInPdf,
     };
   };
 
   // Manejo de exportación individual en PDF con carga dinámica de @react-pdf/renderer (100% vectorial nítido)
   const handleExportPDF = async (estudiante: EstudianteEvolutivo) => {
-    if (exportingDni || isExportingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll) return;
     try {
       setExportingDni(estudiante.dni);
       const { exportarFichaEvolutivaEstudiantePDF } = await import(
@@ -452,7 +464,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
 
   // Manejo de exportación consolidada de todos los estudiantes en un único PDF
   const handleExportAllPDF = async () => {
-    if (exportingDni || isExportingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll) return;
     const studentsToExport = filteredStudents.length > 0 ? filteredStudents : estudiantesEvolutivos;
     if (studentsToExport.length === 0) return;
 
@@ -477,7 +489,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
 
   // Manejo de impresión directa individual (abre diálogo nativo de impresora)
   const handlePrintPDF = async (estudiante: EstudianteEvolutivo) => {
-    if (exportingDni || isExportingAll || printingDni || isPrintingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll || printingDni || isPrintingAll) return;
     try {
       setPrintingDni(estudiante.dni);
       const { imprimirFichaEvolutivaEstudiantePDF } = await import(
@@ -493,7 +505,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
 
   // Manejo de impresión consolidada directa de todos los estudiantes
   const handlePrintAllPDF = async () => {
-    if (exportingDni || isExportingAll || printingDni || isPrintingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll || printingDni || isPrintingAll) return;
     const studentsToExport = filteredStudents.length > 0 ? filteredStudents : estudiantesEvolutivos;
     if (studentsToExport.length === 0) return;
 
@@ -1146,7 +1158,9 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                   </button>
 
                   {/* Dropdown de Impresión directa: Ficha individual o Consolidado a impresora */}
-                  <div className="relative inline-block" ref={cardPrintDropdownRef}>
+                  {allowExportAndPrint && (
+                    <>
+                    <div className="relative inline-block" ref={cardPrintDropdownRef}>
                     <button
                       type="button"
                       data-testid="print-card-dropdown-trigger"
@@ -1315,6 +1329,8 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                       </div>
                     )}
                   </div>
+                  </>
+                  )}
                 </div>
               </div>
 
@@ -1755,30 +1771,34 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                             <MdOpenInFull className="w-3 h-3 text-blue-600" />
                             <span>Ficha</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleExportPDF(est);
-                            }}
-                            disabled={exportingDni === est.dni || printingDni === est.dni}
-                            className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
-                            title="Descargar Ficha PDF del estudiante"
-                          >
-                            <MdFileDownload className={`w-4 h-4 ${exportingDni === est.dni ? 'animate-bounce text-blue-600' : ''}`} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handlePrintPDF(est);
-                            }}
-                            disabled={exportingDni === est.dni || printingDni === est.dni}
-                            className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
-                            title="Imprimir Ficha del estudiante"
-                          >
-                            <MdPrint className={`w-4 h-4 ${printingDni === est.dni ? 'animate-bounce text-blue-600' : ''}`} />
-                          </button>
+                          {allowExportAndPrint && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleExportPDF(est);
+                                }}
+                                disabled={exportingDni === est.dni || printingDni === est.dni}
+                                className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                                title="Descargar Ficha PDF del estudiante"
+                              >
+                                <MdFileDownload className={`w-4 h-4 ${exportingDni === est.dni ? 'animate-bounce text-blue-600' : ''}`} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlePrintPDF(est);
+                                }}
+                                disabled={exportingDni === est.dni || printingDni === est.dni}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                                title="Imprimir Ficha del estudiante"
+                              >
+                                <MdPrint className={`w-4 h-4 ${printingDni === est.dni ? 'animate-bounce text-blue-600' : ''}`} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1875,6 +1895,8 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
               )}
 
               {/* Dropdown de impresión directa dentro del Modal */}
+              {allowExportAndPrint && (
+                <>
               <div className="relative inline-block" ref={modalPrintDropdownRef}>
                 <button
                   type="button"
@@ -2040,6 +2062,8 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                   </div>
                 )}
               </div>
+              </>
+              )}
 
               <button
                 type="button"

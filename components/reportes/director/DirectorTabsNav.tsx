@@ -359,7 +359,7 @@ export const DirectorTabsNav: React.FC<DirectorTabsNavProps> = ({
     });
 
     return items.filter((tab) => {
-      if (tabVisibility && tabVisibility[tab.id] === false) return false;
+      if (tab.id !== 'evolucion' && tabVisibility && tabVisibility[tab.id] === false) return false;
       if (hideBrechas && tab.id === 'brechas') return false;
       if (hiddenTabs && hiddenTabs.includes(tab.id)) return false;
       return true;

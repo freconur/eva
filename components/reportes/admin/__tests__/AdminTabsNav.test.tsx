@@ -26,6 +26,7 @@ describe('AdminTabsNav Component', () => {
     expect(screen.getByText('Brechas de Aprendizaje')).toBeInTheDocument();
     expect(screen.getByText('Tendencias Históricas')).toBeInTheDocument();
     expect(screen.getByText('Análisis por Pregunta')).toBeInTheDocument();
+    expect(screen.getByText('Evolución de Estudiantes')).toBeInTheDocument();
 
     // Verify badges
     expect(screen.getByText('1,250 est.')).toBeInTheDocument();
@@ -34,6 +35,7 @@ describe('AdminTabsNav Component', () => {
     expect(screen.getByText('UGEL')).toBeInTheDocument();
     expect(screen.getByText('Histórico')).toBeInTheDocument();
     expect(screen.getByText('20 ítems')).toBeInTheDocument();
+    expect(screen.getByText('45 I.E.')).toBeInTheDocument();
   });
 
   it('indicates the active tab via aria-selected', () => {

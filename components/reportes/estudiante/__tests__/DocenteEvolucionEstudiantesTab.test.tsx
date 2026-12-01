@@ -514,4 +514,71 @@ describe('DocenteEvolucionEstudiantesTab Component', () => {
       expect(exportarFichaEvolutivaConsolidadoPDF).toHaveBeenCalled();
     });
   });
+
+  it('oculta los botones de Descargar PDF e Imprimir en tabla, tarjeta y modal cuando allowExportAndPrint es false', () => {
+    render(
+      <DocenteEvolucionEstudiantesTab
+        evaluacion={mockEvaluacion}
+        dniDocente="12345678"
+        currentEstudiantes={[]}
+        yearSelected={2026}
+        monthSelected={6}
+        allowExportAndPrint={false}
+      />
+    );
+
+    // En la vista de tabla no deben aparecer los botones de descarga ni impresión por fila
+    expect(screen.queryByTitle('Descargar Ficha PDF del estudiante')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Imprimir Ficha del estudiante')).not.toBeInTheDocument();
+
+    // Cambiar a la vista de ficha detallada (tarjeta)
+    const splitViewBtn = screen.getByTitle('Vista de Ficha Detallada individual con gráfico');
+    fireEvent.click(splitViewBtn);
+
+    expect(screen.queryByTitle('Opciones de descarga de fichas en PDF')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('print-card-dropdown-trigger')).not.toBeInTheDocument();
+
+    // Abrir el modal de pantalla completa
+    const fullscreenBtn = screen.getByTitle('Ver ficha completa y gráficos en pantalla completa');
+    fireEvent.click(fullscreenBtn);
+
+    expect(screen.queryByTitle('Opciones de descarga en PDF')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('print-modal-dropdown-trigger')).not.toBeInTheDocument();
+  });
+
+  it('envía includeQrInPdf e includePhotosInPdf al exportar PDF según las props configuradas', async () => {
+    const { exportarFichaEvolutivaEstudiantePDF } = await import(
+      '@/features/utils/exportarFichaEvolutivaEstudiantePDF'
+    );
+    (exportarFichaEvolutivaEstudiantePDF as jest.Mock).mockClear();
+
+    render(
+      <DocenteEvolucionEstudiantesTab
+        evaluacion={mockEvaluacion}
+        dniDocente="12345678"
+        fotoDocenteUrl="https://example.com/docente.jpg"
+        currentEstudiantes={[]}
+        yearSelected={2026}
+        monthSelected={6}
+        includeQrInPdf={false}
+        includePhotosInPdf={false}
+      />
+    );
+
+    const downloadButtons = screen.getAllByTitle('Descargar Ficha PDF del estudiante');
+    fireEvent.click(downloadButtons[0]);
+
+    await waitFor(() => {
+      expect(exportarFichaEvolutivaEstudiantePDF).toHaveBeenCalledWith(
+        expect.objectContaining({
+          includeQrInPdf: false,
+          includePhotosInPdf: false,
+          fotoDocenteUrl: undefined,
+          estudiante: expect.objectContaining({
+            fotoUrl: undefined,
+          }),
+        })
+      );
+    });
+  });
 });

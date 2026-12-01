@@ -8,19 +8,49 @@ import {
   RiRocketLine,
   RiLineChartLine,
 } from 'react-icons/ri';
-import { MdDonutLarge } from 'react-icons/md';
+import { MdDonutLarge, MdTableChart } from 'react-icons/md';
 import ConfigurarNivelesActuacionModal from '@/modals/ConfigurarNivelesActuacion';
+import ConfigurarEvolucionEstudiantesModal from '@/modals/ConfigurarEvolucionEstudiantes';
+import ConfigurarMatrizAccesoModal, {
+  MATRIZ_ACCESO_ROLE_OPTIONS,
+} from '@/modals/ConfigurarMatrizAcceso';
 import { useDirectorTabsConfig } from '@/components/reportes/director/useDirectorTabsConfig';
+import { useMatrizAccesoConfig } from '@/features/hooks/useMatrizAccesoConfig';
 
 const ConfiguracionPage = () => {
   const [showNivelesModal, setShowNivelesModal] = useState(false);
-  const { tabVisibility, saveTabVisibility, isSaving } = useDirectorTabsConfig();
+  const [showEvolucionModal, setShowEvolucionModal] = useState(false);
+  const [showMatrizAccesoModal, setShowMatrizAccesoModal] = useState(false);
+  const {
+    evolucionVisibilityByRole,
+    evolucionNivelesByRole,
+    evolucionExportByRole,
+    evolucionQrByRole,
+    evolucionPhotosByRole,
+    saveEvolucionVisibilityByRole,
+    saveEvolucionNivelByRole,
+    saveEvolucionExportByRole,
+    saveEvolucionQrByRole,
+    saveEvolucionPhotosByRole,
+    isSaving,
+  } = useDirectorTabsConfig();
+  const {
+    accesoRoles: matrizAccesoRoles,
+    loading: loadingMatrizAcceso,
+    isSaving: isSavingMatrizAcceso,
+    saveAccesoRol: saveMatrizAccesoRol,
+    saveAccesoNivelRol: saveMatrizAccesoNivelRol,
+  } = useMatrizAccesoConfig();
 
-  const isEvolucionActive = tabVisibility.evolucion !== false;
-
-  const handleToggleEvolucion = async () => {
-    await saveTabVisibility('evolucion', !isEvolucionActive);
-  };
+  const activeMatrizRolesCount = MATRIZ_ACCESO_ROLE_OPTIONS.filter(
+    (opt) => matrizAccesoRoles[opt.key]
+  ).length;
+  const activeEvolucionVisibilityRolesCount = (['docente', 'director', 'especialista'] as const).filter(
+    (role) => evolucionVisibilityByRole?.[role] !== false
+  ).length;
+  const activeEvolucionExportRolesCount = (['docente', 'director', 'especialista'] as const).filter(
+    (role) => evolucionExportByRole?.[role] !== false
+  ).length;
 
   return (
     <div className="p-6 max-w-7xl mx-auto min-h-screen">
@@ -28,6 +58,34 @@ const ConfiguracionPage = () => {
         <ConfigurarNivelesActuacionModal
           showModal={showNivelesModal}
           handleClose={() => setShowNivelesModal(false)}
+        />
+      )}
+      {showEvolucionModal && (
+        <ConfigurarEvolucionEstudiantesModal
+          showModal={showEvolucionModal}
+          handleClose={() => setShowEvolucionModal(false)}
+          evolucionVisibilityByRole={evolucionVisibilityByRole}
+          evolucionNivelesByRole={evolucionNivelesByRole}
+          evolucionExportByRole={evolucionExportByRole}
+          evolucionQrByRole={evolucionQrByRole}
+          evolucionPhotosByRole={evolucionPhotosByRole}
+          isSaving={isSaving}
+          onToggleVisibilityRole={saveEvolucionVisibilityByRole}
+          onToggleNivelRole={saveEvolucionNivelByRole}
+          onToggleExportRole={saveEvolucionExportByRole}
+          onToggleQrRole={saveEvolucionQrByRole}
+          onTogglePhotosRole={saveEvolucionPhotosByRole}
+        />
+      )}
+      {showMatrizAccesoModal && (
+        <ConfigurarMatrizAccesoModal
+          showModal={showMatrizAccesoModal}
+          handleClose={() => setShowMatrizAccesoModal(false)}
+          accesoRoles={matrizAccesoRoles}
+          loading={loadingMatrizAcceso}
+          isSaving={isSavingMatrizAcceso}
+          onToggleAccesoRol={saveMatrizAccesoRol}
+          onToggleAccesoNivelRol={saveMatrizAccesoNivelRol}
         />
       )}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8 pb-4 border-b border-slate-200">
@@ -120,48 +178,85 @@ const ConfiguracionPage = () => {
               </div>
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${
-                  isEvolucionActive
+                  activeEvolucionVisibilityRolesCount > 0
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-slate-100 text-slate-500 border-slate-200'
                 }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    isEvolucionActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    activeEvolucionVisibilityRolesCount > 0
+                      ? 'bg-emerald-500 animate-pulse'
+                      : 'bg-slate-400'
                   }`}
                 />
-                {isEvolucionActive ? 'Pestaña Activa' : 'Pestaña Oculta'}
+                {activeEvolucionVisibilityRolesCount > 0
+                  ? `${activeEvolucionVisibilityRolesCount} de 3 activos`
+                  : 'Oculto para todos'}
               </span>
             </div>
             <h2 className="text-lg font-bold text-slate-800 mb-1">
               Evolución de Estudiantes
             </h2>
             <p className="text-slate-500 text-sm mb-4">
-              Controla la visibilidad global de la pestaña de Evolución de Estudiantes y el gráfico Diana Polar en los reportes de docentes y directores.
+              Controla la visibilidad global de la pestaña de Evolución de Estudiantes y los permisos por rol para docentes, directores y especialistas.
             </p>
           </div>
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-600">
-              {isEvolucionActive ? 'Visible en reportes' : 'Oculto para todos'}
-            </span>
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              role="switch"
-              aria-checked={isEvolucionActive}
-              disabled={isSaving}
-              onClick={handleToggleEvolucion}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-600 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
-                isEvolucionActive ? 'bg-indigo-600' : 'bg-slate-300'
-              }`}
-              title={isEvolucionActive ? 'Desactivar pestaña' : 'Activar pestaña'}
+              onClick={() => setShowEvolucionModal(true)}
+              className="text-left text-sm font-semibold text-indigo-600 hover:text-indigo-700 transition-colors cursor-pointer"
             >
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                  isEvolucionActive ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
+              Configurar permisos y visibilidad →
             </button>
+            <span className="text-xs font-medium text-slate-500 shrink-0">
+              PDF: {activeEvolucionExportRolesCount}/3 roles
+            </span>
+          </div>
+        </div>
+
+        {/* Card: Acceso a Matriz de Resultados */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group w-full flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div className="w-12 h-12 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:bg-cyan-600 group-hover:text-white transition-all duration-300">
+                <MdTableChart className="text-2xl" />
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${
+                  activeMatrizRolesCount > 0
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    activeMatrizRolesCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                  }`}
+                />
+                {activeMatrizRolesCount} de {MATRIZ_ACCESO_ROLE_OPTIONS.length} activos
+              </span>
+            </div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">
+              Acceso a Matriz de Resultados
+            </h2>
+            <p className="text-slate-500 text-sm mb-4">
+              Habilita la opción de Matriz de Resultados en el sidebar y controla el acceso por rol. La pestaña Configuración sigue siendo exclusiva del Administrador (Rol 4).
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMatrizAccesoModal(true)}
+              className="text-left text-sm font-semibold text-cyan-600 hover:text-cyan-700 transition-colors cursor-pointer"
+            >
+              Configurar acceso por rol →
+            </button>
+            <span className="text-xs font-medium text-slate-500 shrink-0">
+              Solo lectura
+            </span>
           </div>
         </div>
       </div>

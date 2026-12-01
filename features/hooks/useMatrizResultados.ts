@@ -96,7 +96,14 @@ const CONFIG_DOC_ID = 'matriz_resultados';
 // Cuando está en true, EDI solo se muestra para 1° y 2° de primaria; 3° a 6° quedan ocultos/pendientes.
 export const BLOQUEAR_EDI_3RO_A_6TO = false;
 
-export const useMatrizResultados = () => {
+export interface UseMatrizResultadosOptions {
+  restrictedUgelId?: number | null;
+  allowedGradoIds?: number[] | null;
+}
+
+export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
+  const restrictedUgelId = options?.restrictedUgelId ?? null;
+  const allowedGradoIds = options?.allowedGradoIds ?? null;
   const router = useRouter();
   const { categorias: contextCategorias } = useGlobalContext();
 
@@ -260,21 +267,63 @@ export const useMatrizResultados = () => {
     fetchConfig();
   }, []);
 
-  // Sincronizar URL si cambian los queries grado o categoria
+  // Sincronizar URL si cambian los queries grado o categoria (respetando grados permitidos)
   useEffect(() => {
     const urlGrado = router.query.grado ? Number(router.query.grado) : null;
-    if (urlGrado && urlGrado !== selectedGrado) {
+    if (
+      urlGrado &&
+      urlGrado !== selectedGrado &&
+      (allowedGradoIds === null || allowedGradoIds.includes(urlGrado))
+    ) {
       setSelectedGrado(urlGrado);
     }
     const urlCat = router.query.categoria ? Number(router.query.categoria) : null;
     if (urlCat && urlCat !== selectedCategoria) {
       setSelectedCategoria(urlCat);
     }
-  }, [router.query.grado, router.query.categoria]);
+  }, [router.query.grado, router.query.categoria, allowedGradoIds]);
+
+  // Ajusta automáticamente el grado seleccionado si el usuario está restringido por nivel educativo
+  useEffect(() => {
+    if (allowedGradoIds === null || allowedGradoIds.length === 0) return;
+    if (!allowedGradoIds.includes(selectedGrado)) {
+      const configuredKeys = Object.keys(effectiveConfigGrados);
+      const matchingKey = configuredKeys.find((k) => {
+        const gId = Number(k.split('_')[0]);
+        return allowedGradoIds.includes(gId);
+      });
+      const nextGrado = matchingKey
+        ? Number(matchingKey.split('_')[0])
+        : allowedGradoIds[0];
+
+      setSelectedGrado(nextGrado);
+
+      const matchingCatKey = configuredKeys.find((k) => k.startsWith(`${nextGrado}_`));
+      if (matchingCatKey) {
+        const cId = Number(matchingCatKey.split('_')[1]);
+        if (!isNaN(cId)) {
+          setSelectedCategoria(cId);
+          return;
+        }
+      }
+      const availableCats = getCategoriasParaGrado(nextGrado, contextCategorias, evaluacionesDisponibles);
+      if (availableCats.length > 0 && !availableCats.some((c) => Number(c.id) === Number(selectedCategoria))) {
+        setSelectedCategoria(Number(availableCats[0].id));
+      }
+    }
+  }, [
+    allowedGradoIds,
+    selectedGrado,
+    effectiveConfigGrados,
+    contextCategorias,
+    evaluacionesDisponibles,
+    selectedCategoria,
+  ]);
 
   // Cambiar grado y actualizar URL
   const handleSelectGrado = useCallback(
     (grado: number) => {
+      if (allowedGradoIds !== null && !allowedGradoIds.includes(grado)) return;
       setSelectedGrado(grado);
       const availableCats = getCategoriasParaGrado(grado, contextCategorias, evaluacionesDisponibles);
       let nextCat = selectedCategoria;
@@ -291,7 +340,7 @@ export const useMatrizResultados = () => {
         { shallow: true }
       );
     },
-    [router, selectedCategoria, contextCategorias, evaluacionesDisponibles]
+    [router, selectedCategoria, contextCategorias, evaluacionesDisponibles, allowedGradoIds]
   );
 
   // Cambiar categoría y actualizar URL
@@ -389,7 +438,8 @@ export const useMatrizResultados = () => {
   const fetchSingleEvalData = async (
     evalId?: string,
     defaultYear: number = currentYear,
-    defaultMonth: number = currentMonth
+    defaultMonth: number = currentMonth,
+    scopeUgelId: number | null = restrictedUgelId
   ): Promise<SingleEvalDataResult> => {
     if (!evalId) {
       return { evaluacion: null, preguntas: [], ugelDataMap: new Map() };
@@ -594,10 +644,14 @@ export const useMatrizResultados = () => {
         return res;
       };
 
-      // Mapear por cada UGEL (1 a 14)
+      // Mapear por UGEL (todas las 14 o restringida a la UGEL del especialista)
       const ugelDataMap = new Map<number, any>();
+      const targetRegiones =
+        scopeUgelId !== null
+          ? regiones.filter((reg) => reg.id === scopeUgelId)
+          : regiones;
 
-      regiones.forEach((reg) => {
+      targetRegiones.forEach((reg) => {
         const ugelId = reg.id;
         const regSaved = regionStatsMap.get(ugelId);
 
@@ -759,6 +813,12 @@ export const useMatrizResultados = () => {
 
   // 4. Calcular la matriz comparativa multi-evaluación dinámica (EDI, EP1, EP2, EP3, EP4...)
   const computeComparativeMatrix = useCallback(async () => {
+    if (allowedGradoIds !== null && !allowedGradoIds.includes(selectedGrado)) {
+      setMatrizRows([]);
+      setPreguntasUnificadas([]);
+      setLoadingMatriz(false);
+      return;
+    }
     setLoadingMatriz(true);
     try {
       const cfgKey = `${selectedGrado}_${selectedCategoria}`;
@@ -775,7 +835,7 @@ export const useMatrizResultados = () => {
             selectedGrado >= 3 &&
             selectedGrado <= 6;
           const evalId = isBlockedEdi ? undefined : etapa.evaluacionId;
-          const res = await fetchSingleEvalData(evalId, yearSelected);
+          const res = await fetchSingleEvalData(evalId, yearSelected, currentMonth, restrictedUgelId);
           return { etapa, ...res };
         })
       );
@@ -849,8 +909,13 @@ export const useMatrizResultados = () => {
       const cleanKey = (s: string) =>
         (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 
-      // Construir filas comparativas para las 14 UGELs
-      const rows: UgelMatrizComparativaRow[] = regiones.map((reg, index) => {
+      // Construir filas comparativas (14 UGELs o solo la UGEL del especialista)
+      const scopedRegiones =
+        restrictedUgelId !== null
+          ? regiones.filter((reg) => reg.id === restrictedUgelId)
+          : regiones;
+
+      const rows: UgelMatrizComparativaRow[] = scopedRegiones.map((reg, index) => {
         const ugelId = reg.id;
 
         // R.C, Puntaje, TotalEstudiantes dinámicos para todas las etapas configuradas
@@ -915,7 +980,7 @@ export const useMatrizResultados = () => {
     } finally {
       setLoadingMatriz(false);
     }
-  }, [effectiveConfigGrados, selectedGrado, selectedCategoria, yearSelected]);
+  }, [effectiveConfigGrados, selectedGrado, selectedCategoria, yearSelected, restrictedUgelId, allowedGradoIds]);
 
   // Recalcular al cambiar el grado seleccionado o la configuración
   useEffect(() => {

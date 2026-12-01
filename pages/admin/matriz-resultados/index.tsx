@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import {
@@ -14,6 +14,7 @@ import {
   MdCheck,
   MdCategory,
   MdAutoAwesome,
+  MdLockOutline,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import PrivateRouteAdmin from '@/components/layouts/PrivateRoutesAdmin';
@@ -23,9 +24,17 @@ import PanelConfiguracionMatriz from '@/components/reportes/PanelConfiguracionMa
 import ConfigurarMatrizModal from '@/components/modals/ConfigurarMatrizModal';
 import DiagnosticoIAModal from '@/components/modals/DiagnosticoIAModal';
 import { useMatrizResultados } from '@/features/hooks/useMatrizResultados';
+import {
+  useMatrizAccesoConfig,
+  canUserAccessMatriz,
+  isAdminMatrizRole,
+  getMatrizScopeUgelId,
+  getUserInstitutionLevels,
+  getAllowedMatrizGradoIds,
+} from '@/features/hooks/useMatrizAccesoConfig';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { getCategoriasParaGrado, categoriaTransform } from '@/fuctions/categorias';
-import { gradosDeColegio, getGradoTexto } from '@/fuctions/regiones';
+import { gradosDeColegio, getGradoTexto, regionTexto } from '@/fuctions/regiones';
 import styles from './matrizResultados.module.css';
 
 // Años dinámicos: inicia siempre en 2026 y añade años subsiguientes según el año actual
@@ -147,6 +156,22 @@ const CustomSelect: React.FC<CustomSelectProps> = ({
 };
 
 const MatrizResultadosPage = () => {
+  const { categorias: contextCategorias, currentUserData } = useGlobalContext();
+  const { accesoRoles, loading: loadingAcceso } = useMatrizAccesoConfig();
+
+  const rawRol = currentUserData?.rol ?? currentUserData?.perfil?.rol;
+  const hasUserLoaded = Boolean(currentUserData?.dni && rawRol !== undefined);
+  const isAdminMatriz = isAdminMatrizRole(rawRol);
+  const restrictedUgelId = getMatrizScopeUgelId(rawRol, currentUserData?.region);
+  const isSingleUgelScope = restrictedUgelId !== null;
+  const ugelScopeName = isSingleUgelScope ? regionTexto(restrictedUgelId) : undefined;
+  const userNiveles = useMemo(() => getUserInstitutionLevels(currentUserData), [currentUserData]);
+  const hasAccess = canUserAccessMatriz(rawRol, accesoRoles, userNiveles);
+  const allowedGradoIds = useMemo(
+    () => (hasUserLoaded ? getAllowedMatrizGradoIds(rawRol, accesoRoles, userNiveles) : null),
+    [hasUserLoaded, rawRol, accesoRoles, userNiveles]
+  );
+
   const {
     evaluacionesDisponibles,
     loadingEvaluaciones,
@@ -170,12 +195,27 @@ const MatrizResultadosPage = () => {
     baremoDecisiones,
     saveBaremoDecisiones,
     reloadMatriz,
-  } = useMatrizResultados();
+  } = useMatrizResultados({ restrictedUgelId, allowedGradoIds });
 
-  const { categorias: contextCategorias } = useGlobalContext();
   const [isConfigModalOpen, setIsConfigModalOpen] = useState<boolean>(false);
   const [isIaModalOpen, setIsIaModalOpen] = useState<boolean>(false);
-  const [mainViewMode, setMainViewMode] = useState<'configuracion' | 'tabla' | 'graficos'>('configuracion');
+  const [mainViewMode, setMainViewMode] = useState<'configuracion' | 'tabla' | 'graficos'>(
+    isAdminMatriz ? 'configuracion' : 'tabla'
+  );
+  const [hasInitializedView, setHasInitializedView] = useState(false);
+
+  // Inicializa la pestaña por defecto tras cargar el rol y evita que roles != 4 accedan a Configuración
+  useEffect(() => {
+    if (!hasUserLoaded) return;
+    if (!hasInitializedView) {
+      setMainViewMode(isAdminMatriz ? 'configuracion' : 'tabla');
+      setHasInitializedView(true);
+      return;
+    }
+    if (!isAdminMatriz && mainViewMode === 'configuracion') {
+      setMainViewMode('tabla');
+    }
+  }, [hasUserLoaded, hasInitializedView, isAdminMatriz, mainViewMode]);
 
   const categoriasDisponibles = getCategoriasParaGrado(
     selectedGrado,
@@ -186,7 +226,12 @@ const MatrizResultadosPage = () => {
   const nombreGrado = getGradoTexto(selectedGrado);
   const nombreCategoria = categoriaTransform(selectedCategoria, contextCategorias);
 
-  const gradoOptions: CustomSelectOption[] = gradosDeColegio.map((g) => {
+  const gradosPermitidos = useMemo(() => {
+    if (allowedGradoIds === null) return gradosDeColegio;
+    return gradosDeColegio.filter((g) => allowedGradoIds.includes(g.id));
+  }, [allowedGradoIds]);
+
+  const gradoOptions: CustomSelectOption[] = gradosPermitidos.map((g) => {
     const tieneConfig = Object.keys(configGrados).some(
       (k) => k === String(g.id) || k.startsWith(`${g.id}_`)
     );
@@ -213,6 +258,39 @@ const MatrizResultadosPage = () => {
     hasConfigBadge: false,
   }));
 
+  if (!hasUserLoaded || loadingAcceso) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-slate-600">
+          <RiLoader4Line className="text-3xl animate-spin text-blue-600" />
+          <p className="text-sm font-medium">Verificando permisos de acceso...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasAccess) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center">
+          <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <MdLockOutline className="text-3xl" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-800 mb-2">Acceso Restringido</h1>
+          <p className="text-sm text-slate-500 mb-6">
+            No cuentas con permisos habilitados para visualizar la Matriz de Resultados. Solicita acceso al administrador del sistema.
+          </p>
+          <Link
+            href="/mi-cuenta"
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
+          >
+            Volver a Mi Cuenta
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <Head>
@@ -223,7 +301,10 @@ const MatrizResultadosPage = () => {
         {/* Encabezado / Breadcrumb */}
         <header className={styles.header}>
           <nav className={styles.breadcrumb}>
-            <Link href="/admin/evaluaciones" className={styles.breadcrumbItem}>
+            <Link
+              href={Number(rawRol) === 1 ? '/especialistas/evaluaciones' : '/admin/evaluaciones'}
+              className={styles.breadcrumbItem}
+            >
               Estudiantes
             </Link>
             <MdChevronRight className={styles.breadcrumbSeparator} />
@@ -237,7 +318,9 @@ const MatrizResultadosPage = () => {
               </div>
               <div className={styles.titleTextGroup}>
                 <h1 className={styles.pageTitle}>
-                  Matriz de Resultados por UGEL - {nombreGrado.toUpperCase()} ({nombreCategoria.toUpperCase()})
+                  {isSingleUgelScope
+                    ? `Matriz de Resultados UGEL ${ugelScopeName ? ugelScopeName.toUpperCase() : ''} - ${nombreGrado.toUpperCase()} (${nombreCategoria.toUpperCase()})`
+                    : `Matriz de Resultados por UGEL - ${nombreGrado.toUpperCase()} (${nombreCategoria.toUpperCase()})`}
                 </h1>
                 <p className={styles.pageSubtitle}>
                   Monitoreo y progreso longitudinal de resultados por ítems pedagógicos a través de EDI ➔ EP1 ➔ EP2
@@ -258,15 +341,17 @@ const MatrizResultadosPage = () => {
               </button>
               */}
 
-              <button
-                type="button"
-                onClick={() => setMainViewMode('configuracion')}
-                className={styles.configBtn}
-                title="Configurar qué evaluación corresponde a cada etapa para este grado y categoría"
-              >
-                <MdSettings style={{ fontSize: '1.2rem' }} />
-                <span>Configurar Evaluaciones</span>
-              </button>
+              {isAdminMatriz && (
+                <button
+                  type="button"
+                  onClick={() => setMainViewMode('configuracion')}
+                  className={styles.configBtn}
+                  title="Configurar qué evaluación corresponde a cada etapa para este grado y categoría"
+                >
+                  <MdSettings style={{ fontSize: '1.2rem' }} />
+                  <span>Configurar Evaluaciones</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -378,18 +463,20 @@ const MatrizResultadosPage = () => {
           </div>
         </section>
 
-        {/* Selector de Modo de Visualización: Configuración vs Tabla Comparativa vs Gráficos */}
+        {/* Selector de Modo de Visualización: Configuración (solo rol 4) vs Tabla Comparativa vs Gráficos */}
         <div className={styles.mainViewSwitcher}>
-          <button
-            type="button"
-            className={`${styles.viewSwitcherBtn} ${
-              mainViewMode === 'configuracion' ? styles.viewSwitcherBtnActive : ''
-            }`}
-            onClick={() => setMainViewMode('configuracion')}
-          >
-            <MdSettings />
-            <span>Configuración</span>
-          </button>
+          {isAdminMatriz && (
+            <button
+              type="button"
+              className={`${styles.viewSwitcherBtn} ${
+                mainViewMode === 'configuracion' ? styles.viewSwitcherBtnActive : ''
+              }`}
+              onClick={() => setMainViewMode('configuracion')}
+            >
+              <MdSettings />
+              <span>Configuración</span>
+            </button>
+          )}
           <button
             type="button"
             className={`${styles.viewSwitcherBtn} ${
@@ -413,8 +500,8 @@ const MatrizResultadosPage = () => {
           </button>
         </div>
 
-        {/* Vista 1: Configuración de Etapas de Evaluación (Inicia por defecto) */}
-        {mainViewMode === 'configuracion' && (
+        {/* Vista 1: Configuración de Etapas de Evaluación (exclusiva para Administrador rol 4) */}
+        {isAdminMatriz && mainViewMode === 'configuracion' && (
           <PanelConfiguracionMatriz
             evaluaciones={evaluacionesDisponibles}
             configGrados={configGrados}
@@ -442,6 +529,7 @@ const MatrizResultadosPage = () => {
             onReload={reloadMatriz}
             gradoName={`${nombreGrado} - ${nombreCategoria.toUpperCase()}`}
             yearSelected={yearSelected}
+            isSingleUgelView={isSingleUgelScope}
           />
         )}
 
@@ -459,21 +547,25 @@ const MatrizResultadosPage = () => {
             gradoName={`${nombreGrado} - ${nombreCategoria.toUpperCase()}`}
             onReload={reloadMatriz}
             baremo={baremoDecisiones}
-            onSaveBaremo={saveBaremoDecisiones}
+            onSaveBaremo={isAdminMatriz ? saveBaremoDecisiones : undefined}
+            canConfigure={isAdminMatriz}
+            restrictedUgelId={restrictedUgelId}
           />
         )}
       </div>
 
-      {/* Modal de Configuración Persistente por Grado y Categoría */}
-      <ConfigurarMatrizModal
-        isOpen={isConfigModalOpen}
-        onClose={() => setIsConfigModalOpen(false)}
-        evaluaciones={evaluacionesDisponibles}
-        configGrados={configGrados}
-        onSaveConfig={saveGradoConfig}
-        initialGradoId={selectedGrado}
-        initialCategoriaId={selectedCategoria}
-      />
+      {/* Modal de Configuración Persistente por Grado y Categoría (solo rol 4) */}
+      {isAdminMatriz && (
+        <ConfigurarMatrizModal
+          isOpen={isConfigModalOpen}
+          onClose={() => setIsConfigModalOpen(false)}
+          evaluaciones={evaluacionesDisponibles}
+          configGrados={configGrados}
+          onSaveConfig={saveGradoConfig}
+          initialGradoId={selectedGrado}
+          initialCategoriaId={selectedCategoria}
+        />
+      )}
 
       {/* Modal de Diagnóstico Pedagógico e Informe Oficial con IA */}
       <DiagnosticoIAModal

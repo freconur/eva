@@ -20,7 +20,7 @@ import { RiBuilding4Line, RiGraduationCapLine } from 'react-icons/ri';
 import styles from './Reporte.module.css';
 import PrivateRouteEspecialista from '@/components/layouts/PrivateRoutesEspecialista';
 import AcordeonGraficosTendencia from '@/components/reportes/AcordeonGraficosTendencia';
-import AcordeonReportePregunta from '@/components/reportes/AcordeonReportePregunta';
+import ReporteEvaluacionPorPregunta from '@/components/reportes/ReporteEvaluacionPorPregunta';
 import LazyReportSection from '@/components/reportes/LazyReportSection';
 import PieChartComponent from '@/components/reportes/PieChartComponent';
 import BarChartDirectores from '@/components/reportes/BarChartDirectores';
@@ -47,11 +47,17 @@ import {
   MdBubbleChart,
   MdTrendingUp,
   MdAssignment,
+  MdTimeline,
   MdKeyboardArrowUp,
 } from 'react-icons/md';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
 import UgelBrechasTab from '@/components/reportes/director/UgelBrechasTab';
 import AdminTendenciasTab from '@/components/reportes/admin/AdminTendenciasTab';
+import EspecialistaEvolucionEstudiantesTab from '@/components/reportes/admin/EspecialistaEvolucionEstudiantesTab';
+import {
+  useDirectorTabsConfig,
+  isEvolucionVisibleForRole,
+} from '@/components/reportes/director/useDirectorTabsConfig';
 import { regionTexto } from '@/fuctions/regiones';
 
 ChartJS.register(
@@ -369,6 +375,26 @@ const Reporte = () => {
     currentUserData?.rol === 4 ||
     (currentUserData as any)?.perfil?.rol === 4
   );
+  const isPureAdmin = Boolean(
+    (currentUserData?.rol === 4 || (currentUserData as any)?.perfil?.rol === 4) && !isAuditing
+  );
+
+  const {
+    evolucionVisibilityByRole,
+    evolucionNivelesByRole,
+    evolucionExportByRole,
+    evolucionQrByRole,
+    evolucionPhotosByRole,
+  } = useDirectorTabsConfig();
+
+  const isEvolucionHidden =
+    !isPureAdmin &&
+    !isEvolucionVisibleForRole(
+      evolucionVisibilityByRole,
+      'especialista',
+      evolucionNivelesByRole,
+      evaluacion
+    );
 
   const userRegion = currentUserData?.region ?? (currentUserData as any)?.perfil?.region;
 
@@ -428,12 +454,15 @@ const Reporte = () => {
     return isEvaluacionEnMatriz(evaluacion?.id, matrizConfigGrados);
   }, [evaluacion?.id, matrizConfigGrados]);
 
-  // Si la pestaña de Brechas no está habilitada para esta evaluación, redireccionar a Panel General
+  // Si la pestaña de Brechas o Evolución no está habilitada, redireccionar a Panel General
   useEffect(() => {
     if (!isEvaluacionConfigurada && activeTab === 'brechas') {
       setActiveTab('general');
     }
-  }, [isEvaluacionConfigurada, activeTab]);
+    if (isEvolucionHidden && activeTab === 'evolucion') {
+      setActiveTab('general');
+    }
+  }, [isEvaluacionConfigurada, isEvolucionHidden, activeTab]);
 
   // Carga diferida (Lazy loading) de preguntas en Modo Pestañas
   useEffect(() => {
@@ -446,15 +475,32 @@ const Reporte = () => {
     }
   }, [activeTab, dataReportePreguntas.length, loadingReportePreguntas, fetchReportePreguntas]);
 
-  // Secciones visibles según si Brechas está habilitada
+  // Secciones visibles según si Brechas y Evolución están habilitadas
   const visibleSections = useMemo<AdminTabKey[]>(() => {
     const list: AdminTabKey[] = ['general', 'directores', 'docentes'];
     if (isEvaluacionConfigurada) {
       list.push('brechas');
     }
     list.push('tendencia', 'preguntas');
+    if (!isEvolucionHidden) {
+      list.push('evolucion');
+    }
     return list;
-  }, [isEvaluacionConfigurada]);
+  }, [isEvaluacionConfigurada, isEvolucionHidden]);
+
+  const docentesMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (Array.isArray(fullDocentesData)) {
+      fullDocentesData.forEach((docItem: any) => {
+        const dni = String(docItem?.dniDocente || docItem?.dni || '').trim();
+        const fullName = `${docItem?.nombres || ''} ${docItem?.apellidos || ''}`.trim();
+        if (dni && fullName) {
+          map.set(dni, fullName);
+        }
+      });
+    }
+    return map;
+  }, [fullDocentesData]);
 
   // Scroll Spy en modo Cascada: sincronizar activeTab según la sección actualmente visible
   useEffect(() => {
@@ -865,6 +911,19 @@ const Reporte = () => {
             </span>
           ),
         };
+      case 'evolucion':
+        return {
+          label: 'Evolución de Estudiantes por I.E.',
+          icon: MdTimeline,
+          iconColor: 'text-violet-600',
+          iconBg: 'bg-violet-50 border-violet-200/80',
+          description: 'Consulta longitudinal por institución educativa y director participante.',
+          badge: (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700 border border-violet-200/60">
+              {directoresStats.participo} I.E. participantes
+            </span>
+          ),
+        };
     }
   };
 
@@ -1002,29 +1061,44 @@ const Reporte = () => {
   const renderPreguntasContent = (isDirectView: boolean = false) => (
     <div>
       {elementosVisibles.includes('reporte_preguntas') && (
-        <AcordeonReportePregunta
+        <ReporteEvaluacionPorPregunta
+          dataEstadisticasOrdenadas={dataReportePreguntas}
           preguntasMap={preguntasMap}
           iterarPregunta={iterarPregunta}
-          obtenerRespuestaPorId={obtenerRespuestaPorId}
-          iterateData={iterateData}
-          options={options}
           filtros={filtros}
           distritosDisponibles={distritosDisponibles}
           handleChangeFiltros={handleChangeFiltros}
           handleRestablecerFiltros={handleRestablecerFiltros}
           handleFiltrar={handleFiltrarPreguntas}
-          yearSelected={yearSelected}
-          dataReportePreguntas={dataReportePreguntas}
-          loadingReportePreguntas={loadingReportePreguntas}
-          questionColumns={questionColumns}
-          setQuestionColumns={setQuestionColumns}
-          globalStyles={styles}
+          loading={loadingReportePreguntas}
+          columns={questionColumns}
+          onColumnsChange={setQuestionColumns}
           mostrarDistrito={(evaluacion as any)?.realtimeEnabled === true}
           hideUgelSelect={!isAdmin}
-          isDirectView={isDirectView}
         />
       )}
     </div>
+  );
+
+  const renderEvolucionContent = () => (
+    <EspecialistaEvolucionEstudiantesTab
+      evaluacion={evaluacion}
+      matrizConfigGrados={matrizConfigGrados}
+      evaluacionesDb={evaluacionesDb}
+      directoresData={dataDirectoresBar || []}
+      loadingDirectores={loadingDirectoresBar || loadingDetalleDirectores}
+      isRealtimePendiente={Boolean((evaluacion as any)?.realtimeEnabled && !detalleDirectoresCargado)}
+      onLoadRealtimeDetalle={fetchRealtimeDirectoresDetalle}
+      yearSelected={yearSelected}
+      monthSelected={monthSelected}
+      preguntasRespuestas={preguntasRespuestas}
+      docentesMap={docentesMap}
+      canChangeRegion={isAdmin}
+      userRegion={userRegion}
+      allowExportAndPrint={isPureAdmin || evolucionExportByRole?.especialista !== false}
+      includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
+      includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}
+    />
   );
 
   const renderCascadeView = () => {
@@ -1103,6 +1177,7 @@ const Reporte = () => {
                     {renderPreguntasContent(true)}
                   </LazyReportSection>
                 )}
+                {tabId === 'evolucion' && renderEvolucionContent()}
               </div>
             </section>
           );
@@ -1138,6 +1213,8 @@ const Reporte = () => {
                 (userRegion ? `UGEL ${regionTexto(userRegion) || userRegion}` : 'UGEL Regional')
               )}
               onSwitchToCompact={() => handleToggleBannerMode('compacto')}
+              bannerMode={bannerMode}
+              onToggleBannerMode={handleToggleBannerMode}
               layoutMode={layoutMode}
               onChangeLayoutMode={handleToggleLayoutMode}
               especialistaStats={especialistaStats}
@@ -1196,6 +1273,7 @@ const Reporte = () => {
               totalDocentes={fullDocentesData?.length || 0}
               totalPreguntas={preguntasRespuestas.length}
               hideBrechas={!isEvaluacionConfigurada}
+              hideEvolucion={isEvolucionHidden}
             />
           </div>
 
@@ -1230,6 +1308,11 @@ const Reporte = () => {
               {activeTab === 'preguntas' && (
                 <div key="preguntas" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
                   {renderPreguntasContent(true)}
+                </div>
+              )}
+              {activeTab === 'evolucion' && (
+                <div key="evolucion" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                  {renderEvolucionContent()}
                 </div>
               )}
             </div>

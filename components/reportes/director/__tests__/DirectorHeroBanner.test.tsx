@@ -228,5 +228,50 @@ describe('DirectorHeroBanner Component', () => {
     expect(screen.queryByRole('button', { name: /Grande/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Fondo/i })).not.toBeInTheDocument();
   });
+
+  it('muestra el conmutador de modo Simple y Ejecutivo tanto para directores como para cualquier rol', () => {
+    const handleToggleBannerMode = jest.fn();
+    render(
+      <DirectorHeroBanner
+        evaluacion={mockEvaluacion}
+        monthSelected={3}
+        yearSelected={2026}
+        variant="compact"
+        isAdmin={false}
+        role="director"
+        bannerMode="ejecutivo"
+        onToggleBannerMode={handleToggleBannerMode}
+      />
+    );
+
+    // Debe mostrar ambos botones de modo
+    const btnSimple = screen.getByTitle('Modo tradicional compacto');
+    const btnEjecutivo = screen.getByTitle('Modo ejecutivo con banner y métricas clave');
+
+    expect(btnSimple).toBeInTheDocument();
+    expect(btnEjecutivo).toBeInTheDocument();
+    expect(btnEjecutivo).toHaveAttribute('aria-pressed', 'true');
+    expect(btnSimple).toHaveAttribute('aria-pressed', 'false');
+
+    // Al hacer clic en Simple, debe llamar a onToggleBannerMode con 'compacto'
+    fireEvent.click(btnSimple);
+    expect(handleToggleBannerMode).toHaveBeenCalledWith('compacto');
+  });
+
+  it('el contenedor principal no tiene overflow-hidden para no cortar el dropdown de exportar', () => {
+    const { container } = render(
+      <DirectorHeroBanner
+        evaluacion={mockEvaluacion}
+        monthSelected={3}
+        yearSelected={2026}
+        variant="compact"
+        onSwitchToCompact={jest.fn()}
+      />
+    );
+
+    const rootBanner = container.firstChild as HTMLElement;
+    expect(rootBanner.className).not.toContain('overflow-hidden');
+    expect(rootBanner.className).toContain('z-[310]');
+  });
 });
 

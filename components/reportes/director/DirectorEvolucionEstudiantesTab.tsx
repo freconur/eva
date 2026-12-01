@@ -164,6 +164,9 @@ export interface DirectorEvolucionEstudiantesTabProps {
   docentesMap?: Map<string, string>;
   docentesDeDirectores?: any[];
   preguntasRespuestas?: PreguntasRespuestas[];
+  allowExportAndPrint?: boolean;
+  includeQrInPdf?: boolean;
+  includePhotosInPdf?: boolean;
 }
 
 export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudiantesTabProps> = ({
@@ -181,6 +184,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   docentesMap = new Map(),
   docentesDeDirectores = [],
   preguntasRespuestas = [],
+  allowExportAndPrint = true,
+  includeQrInPdf = true,
+  includePhotosInPdf = true,
 }) => {
   // Hook evolutivo extendido con soporte para consultas globales del Director por dniDirector
   const {
@@ -1184,7 +1190,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
         apellidos: estudiante.apellidos,
         seccion: estudiante.seccion,
         genero: estudiante.genero,
-        fotoUrl: estudiante.fotoUrl || estudiante.foto,
+        fotoUrl: includePhotosInPdf ? estudiante.fotoUrl || estudiante.foto : undefined,
         puntaje: estudiante.puntajeFinal,
         maxPuntaje: 20,
         nivel: estudiante.nivelFinal || estudiante.nivelInicial,
@@ -1197,7 +1203,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
         mesDelExamen: evaluacion.mesDelExamen,
       },
       nombreDocente: docName,
-      fotoDocenteUrl: docFoto,
+      fotoDocenteUrl: includePhotosInPdf ? docFoto : undefined,
       nombreColegio,
       historialEtapas: etapasPDF,
       deltaPuntaje: estudiante.deltaPuntaje,
@@ -1214,12 +1220,14 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       orderDirection: radarOrderDirection,
       textScale: radarTextScale,
       cardAdjustments: effectiveAdjustments,
+      includeQrInPdf,
+      includePhotosInPdf,
     };
   };
 
   // 6. Manejo de Descarga en PDF
   const handleExportPDF = async (estudiante: EstudianteEvolutivo) => {
-    if (exportingDni || isExportingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll) return;
     try {
       setExportingDni(estudiante.dni);
       const { exportarFichaEvolutivaEstudiantePDF } = await import(
@@ -1234,7 +1242,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   };
 
   const handleExportBatchPDF = async (targetStudents: EstudianteEvolutivo[], labelBatch: string) => {
-    if (exportingDni || isExportingAll || targetStudents.length === 0) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll || targetStudents.length === 0) return;
     try {
       setIsExportingAll(true);
       const { exportarFichaEvolutivaConsolidadoPDF } = await import(
@@ -1252,7 +1260,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
 
   // 7. Manejo de Impresión Directa con QR
   const handlePrintPDF = async (estudiante: EstudianteEvolutivo) => {
-    if (exportingDni || isExportingAll || printingDni || isPrintingAll) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll || printingDni || isPrintingAll) return;
     try {
       setPrintingDni(estudiante.dni);
       const { imprimirFichaEvolutivaEstudiantePDF } = await import(
@@ -1267,7 +1275,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   };
 
   const handlePrintBatchPDF = async (targetStudents: EstudianteEvolutivo[]) => {
-    if (exportingDni || isExportingAll || printingDni || isPrintingAll || targetStudents.length === 0) return;
+    if (!allowExportAndPrint || exportingDni || isExportingAll || printingDni || isPrintingAll || targetStudents.length === 0) return;
     try {
       setIsPrintingAll(true);
       const { imprimirFichaEvolutivaConsolidadoPDF } = await import(
@@ -2351,6 +2359,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               )}
 
               {/* Dropdown Impresión con QR - Solo icono y flecha */}
+              {allowExportAndPrint && (
+                <>
               <div className="relative inline-block" ref={modalPrintDropdownRef}>
                 <button
                   type="button"
@@ -2447,6 +2457,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                   </div>
                 )}
               </div>
+              </>
+              )}
 
               {/* Botón Cerrar (ESC) */}
               <button

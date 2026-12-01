@@ -30,7 +30,7 @@ import { currentMonth, getMonthName } from '@/fuctions/dates';
 import { converSeccion, getGradoTexto } from '@/fuctions/regiones';
 import { exportEstudiantesToExcel } from '@/features/utils/excelExport';
 import { useGenerarPDFReporte } from '@/features/hooks/useGenerarPDFReporte';
-import ReporteEvaluacionPorPregunta from './reporteEvaluacionPorPregunta';
+import ReporteEvaluacionPorPregunta from '@/components/reportes/ReporteEvaluacionPorPregunta';
 import { TablaPreguntas } from '@/components/tabla-preguntas';
 import { calculoNivel, calculoPreguntasCorrectas } from '@/features/utils/calculoNivel';
 import { getFirestore, collection, query, where, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
@@ -59,11 +59,13 @@ import useReportesBannerConfig from '@/components/reportes/director/useReportesB
 import DirectorLayoutModeSwitch, {
   DirectorLayoutMode,
 } from '@/components/reportes/director/DirectorLayoutModeSwitch';
+import DirectorBannerModeSwitch from '@/components/reportes/director/DirectorBannerModeSwitch';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
 import {
   useDirectorTabsConfig,
   DEFAULT_DIRECTOR_TAB_ORDER,
   DEFAULT_DIRECTOR_TAB_LABELS,
+  isEvolucionVisibleForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import DirectorFiltrosBar, {
   ColumnasVisiblesState,
@@ -256,7 +258,27 @@ const Reportes = () => {
   };
 
   // Configuración de títulos y orden de pestañas
-  const { tabLabels, tabOrder, tabVisibility } = useDirectorTabsConfig();
+  const {
+    tabLabels,
+    tabOrder,
+    tabVisibility,
+    evolucionVisibilityByRole,
+    evolucionNivelesByRole,
+    evolucionExportByRole,
+    evolucionQrByRole,
+    evolucionPhotosByRole,
+  } = useDirectorTabsConfig();
+
+  const isEvolucionVisible = isEvolucionVisibleForRole(
+    evolucionVisibilityByRole,
+    'docente',
+    evolucionNivelesByRole,
+    evaluacion
+  );
+  const hiddenNavTabs = useMemo<DirectorTabKey[]>(
+    () => (isEvolucionVisible ? [] : ['evolucion']),
+    [isEvolucionVisible]
+  );
 
   // Control de scroll programático para modo cascada
   const isProgrammaticScroll = useRef(false);
@@ -335,24 +357,25 @@ const Reportes = () => {
     return isEvaluacionEnMatriz(evaluacion.id, matrizConfigGrados);
   }, [evaluacion?.id, matrizConfigGrados]);
 
-  // Si Brechas o Evolución no están habilitadas para esta evaluación, redireccionar a Grilla
+  // Si Brechas o Evolución no están habilitadas para esta evaluación o rol, redireccionar a Grilla
   useEffect(() => {
     if (isConfigLoaded && !isEtapaConfigurada && activeTab === 'brechas') {
       setActiveTab('grilla');
     }
-    if (tabVisibility && tabVisibility['evolucion'] === false && activeTab === 'evolucion') {
+    if (!isEvolucionVisible && activeTab === 'evolucion') {
       setActiveTab('grilla');
     }
-  }, [isConfigLoaded, isEtapaConfigurada, tabVisibility, activeTab]);
+  }, [isConfigLoaded, isEtapaConfigurada, isEvolucionVisible, activeTab]);
 
-  // Pestañas visibles según visibilidad global y si Brechas está habilitada
+  // Pestañas visibles según visibilidad global, rol y si Brechas está habilitada
   const visibleTabOrder = useMemo(() => {
     return tabOrder.filter((id) => {
+      if (id === 'evolucion') return isEvolucionVisible;
       if (tabVisibility && tabVisibility[id] === false) return false;
       if (id === 'brechas') return isEtapaConfigurada;
       return true;
     });
-  }, [tabOrder, isEtapaConfigurada, tabVisibility]);
+  }, [tabOrder, isEtapaConfigurada, tabVisibility, isEvolucionVisible]);
 
   // Modo solo lectura si la evaluación está inactiva o cerrada
   const isSoloLectura = Boolean(evaluacion && (!evaluacion.active || evaluacion.cerrada));
@@ -1292,6 +1315,9 @@ const Reportes = () => {
       isDemoMode={isDemoMode}
       availableSections={availableSections}
       preguntasRespuestas={preguntasRespuestas}
+      allowExportAndPrint={evolucionExportByRole?.docente !== false}
+      includeQrInPdf={evolucionQrByRole?.docente !== false}
+      includePhotosInPdf={evolucionPhotosByRole?.docente !== false}
     />
   );
 
@@ -1556,6 +1582,8 @@ const Reportes = () => {
                 layoutMode={layoutMode}
                 onChangeLayoutMode={handleToggleLayoutMode}
                 onSwitchToCompact={() => handleToggleBannerMode('compacto')}
+                bannerMode={bannerMode}
+                onToggleBannerMode={handleToggleBannerMode}
                 hasAnyDirectorAction={hasAnyDocenteAction}
                 loadingExport={loading}
                 loadingPDF={loadingPDF}
@@ -1628,31 +1656,12 @@ const Reportes = () => {
                     variant="light"
                   />
 
-                  <div
-                    className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200/90 shadow-2xs h-[42px]"
-                    role="group"
-                    aria-label="Modo de visualización"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleBannerMode('compacto')}
-                      className="h-full px-3 sm:px-3.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-xs cursor-pointer"
-                      title="Modo tradicional compacto"
-                      aria-pressed={true}
-                    >
-                      Compacto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleBannerMode('ejecutivo')}
-                      className="h-full flex items-center gap-1.5 px-3 sm:px-3.5 text-xs font-semibold rounded-lg text-slate-500 hover:text-blue-700 hover:bg-blue-50/50 transition-all duration-150 cursor-pointer"
-                      title="Modo ejecutivo con banner y métricas clave"
-                      aria-pressed={false}
-                    >
-                      <RiSparklingLine className="w-3.5 h-3.5" />
-                      <span>Ejecutivo</span>
-                    </button>
-                  </div>
+                  {/* Conmutador de modo de visualización: Simple vs Ejecutivo */}
+                  <DirectorBannerModeSwitch
+                    mode={bannerMode}
+                    onChange={handleToggleBannerMode}
+                    variant="light"
+                  />
 
                   {hasAnyDocenteAction && (
                     <DirectorExportMenu
@@ -1688,6 +1697,7 @@ const Reportes = () => {
                 totalPreguntas={preguntasRespuestas.length}
                 isAuditing={false}
                 hideBrechas={isConfigLoaded && !isEtapaConfigurada}
+                hiddenTabs={hiddenNavTabs}
               />
             </div>
 
