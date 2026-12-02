@@ -26,6 +26,7 @@ export interface ConfigurarEvolucionEstudiantesModalProps {
   evolucionVisibilityByRole?: EvolucionExportPermissions;
   evolucionNivelesByRole?: EvolucionNivelesByRole;
   evolucionExportByRole: EvolucionExportPermissions;
+  evolucionExportNivelesByRole?: EvolucionNivelesByRole;
   evolucionQrByRole?: EvolucionExportPermissions;
   evolucionPhotosByRole?: EvolucionExportPermissions;
   isSaving?: boolean;
@@ -36,6 +37,11 @@ export interface ConfigurarEvolucionEstudiantesModalProps {
     enabled: boolean
   ) => Promise<boolean> | void;
   onToggleExportRole: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
+  onToggleExportNivelRole?: (
+    role: EvolucionExportRole,
+    nivelId: EvolucionNivelId,
+    enabled: boolean
+  ) => Promise<boolean> | void;
   onToggleQrRole?: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
   onTogglePhotosRole?: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
 }
@@ -85,12 +91,14 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
   evolucionVisibilityByRole = DEFAULT_EVOLUCION_VISIBILITY_BY_ROLE,
   evolucionNivelesByRole = DEFAULT_EVOLUCION_NIVELES_BY_ROLE,
   evolucionExportByRole,
+  evolucionExportNivelesByRole = DEFAULT_EVOLUCION_NIVELES_BY_ROLE,
   evolucionQrByRole = DEFAULT_EVOLUCION_QR_BY_ROLE,
   evolucionPhotosByRole = DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
   isSaving = false,
   onToggleVisibilityRole,
   onToggleNivelRole,
   onToggleExportRole,
+  onToggleExportNivelRole,
   onToggleQrRole,
   onTogglePhotosRole,
 }) => {
@@ -313,96 +321,122 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
             </div>
           </div>
 
-          {/* Switches de nivel de institución por rol */}
-          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Niveles de institución habilitados por rol
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Define en qué niveles de evaluación cada rol visualiza la pestaña Evolución de Estudiantes.
-              </p>
-            </div>
+          {/* Secciones de niveles de institución por rol (Visibilidad y Descarga PDF / Imprimir) */}
+          {[
+            {
+              id: 'visibility_niveles',
+              title: 'Niveles de institución para ver la pestaña (por rol)',
+              description:
+                'Define en qué niveles de evaluación cada rol visualiza la pestaña Evolución de Estudiantes.',
+              disabledBadge: 'Pestaña oculta',
+              ariaActionPrefix: 'Habilitar Evolución de Estudiantes',
+              roleEnabledMap: evolucionVisibilityByRole,
+              nivelesByRole: evolucionNivelesByRole,
+              onToggleNivel: onToggleNivelRole,
+            },
+            {
+              id: 'export_niveles',
+              title: 'Niveles de institución para Descargar PDF e Imprimir (por rol)',
+              description:
+                'Define en qué niveles de evaluación cada rol puede descargar en PDF e imprimir la ficha.',
+              disabledBadge: 'PDF e impresión ocultos',
+              ariaActionPrefix: 'Habilitar descarga PDF e impresión',
+              roleEnabledMap: evolucionExportByRole,
+              nivelesByRole: evolucionExportNivelesByRole,
+              onToggleNivel: onToggleExportNivelRole,
+            },
+          ].map((section) => (
+            <div
+              key={section.id}
+              className="mt-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+            >
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {section.title}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{section.description}</p>
+              </div>
 
-            <div className="rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-200/80 overflow-hidden">
-              {ROLE_COLUMNS.map((col) => {
-                const isRoleVisible = evolucionVisibilityByRole?.[col.role] !== false;
-                const roleNiveles = evolucionNivelesByRole?.[col.role];
-                const enabledCount = NIVELES_INSTITUCION_EVOLUCION.filter(
-                  (n) => roleNiveles?.[n.id] !== false
-                ).length;
+              <div className="rounded-xl border border-slate-200/90 bg-white divide-y divide-slate-200/80 overflow-hidden">
+                {ROLE_COLUMNS.map((col) => {
+                  const isParentEnabled = section.roleEnabledMap?.[col.role] !== false;
+                  const roleNiveles = section.nivelesByRole?.[col.role];
+                  const enabledCount = NIVELES_INSTITUCION_EVOLUCION.filter(
+                    (n) => roleNiveles?.[n.id] !== false
+                  ).length;
 
-                return (
-                  <div
-                    key={col.role}
-                    className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-opacity ${
-                      isRoleVisible ? '' : 'bg-slate-50/80 opacity-60'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-semibold text-slate-800">{col.title}</span>
-                        {!isRoleVisible ? (
-                          <span className="text-xs font-medium text-slate-500">
-                            Pestaña oculta
-                          </span>
-                        ) : enabledCount === 0 ? (
-                          <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                            Sin niveles activos
-                          </span>
-                        ) : (
-                          <span className="text-xs font-medium text-slate-500">
-                            {enabledCount}/{NIVELES_INSTITUCION_EVOLUCION.length} activos
-                          </span>
-                        )}
+                  return (
+                    <div
+                      key={col.role}
+                      className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-opacity ${
+                        isParentEnabled ? '' : 'bg-slate-50/80 opacity-60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-slate-800">{col.title}</span>
+                          {!isParentEnabled ? (
+                            <span className="text-xs font-medium text-slate-500">
+                              {section.disabledBadge}
+                            </span>
+                          ) : enabledCount === 0 ? (
+                            <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                              Sin niveles activos
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-500">
+                              {enabledCount}/{NIVELES_INSTITUCION_EVOLUCION.length} activos
+                            </span>
+                          )}
+                        </div>
+                        <span className="block text-xs text-slate-500">{col.subtitle}</span>
                       </div>
-                      <span className="block text-xs text-slate-500">{col.subtitle}</span>
-                    </div>
 
-                    <div className="grid grid-cols-3 gap-2 shrink-0">
-                      {NIVELES_INSTITUCION_EVOLUCION.map((nivel) => {
-                        const isNivelEnabled = roleNiveles?.[nivel.id] !== false;
-                        const isDisabled = !isRoleVisible || isSaving;
+                      <div className="grid grid-cols-3 gap-2 shrink-0">
+                        {NIVELES_INSTITUCION_EVOLUCION.map((nivel) => {
+                          const isNivelEnabled = roleNiveles?.[nivel.id] !== false;
+                          const isDisabled = !isParentEnabled || isSaving;
 
-                        return (
-                          <button
-                            key={nivel.id}
-                            type="button"
-                            role="switch"
-                            aria-checked={isNivelEnabled}
-                            aria-label={`Habilitar Evolución de Estudiantes para ${col.title} en ${nivel.label}`}
-                            disabled={isDisabled}
-                            onClick={() =>
-                              onToggleNivelRole?.(col.role, nivel.id, !isNivelEnabled)
-                            }
-                            className={`flex items-center justify-between gap-2 min-h-[38px] px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1 ${
-                              isNivelEnabled && isRoleVisible
-                                ? 'bg-indigo-50/40 border-indigo-200 text-slate-800 shadow-2xs'
-                                : 'bg-slate-50 border-slate-200 text-slate-500'
-                            }`}
-                          >
-                            <span className="text-xs font-semibold">{nivel.label}</span>
-                            <span
-                              aria-hidden="true"
-                              className={`relative inline-flex h-4 w-7 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                                isNivelEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+                          return (
+                            <button
+                              key={nivel.id}
+                              type="button"
+                              role="switch"
+                              aria-checked={isNivelEnabled}
+                              aria-label={`${section.ariaActionPrefix} para ${col.title} en ${nivel.label}`}
+                              disabled={isDisabled}
+                              onClick={() =>
+                                section.onToggleNivel?.(col.role, nivel.id, !isNivelEnabled)
+                              }
+                              className={`flex items-center justify-between gap-2 min-h-[38px] px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1 ${
+                                isNivelEnabled && isParentEnabled
+                                  ? 'bg-indigo-50/40 border-indigo-200 text-slate-800 shadow-2xs'
+                                  : 'bg-slate-50 border-slate-200 text-slate-500'
                               }`}
                             >
+                              <span className="text-xs font-semibold">{nivel.label}</span>
                               <span
-                                className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                                  isNivelEnabled ? 'translate-x-3' : 'translate-x-0'
+                                aria-hidden="true"
+                                className={`relative inline-flex h-4 w-7 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                                  isNivelEnabled ? 'bg-indigo-600' : 'bg-slate-300'
                                 }`}
-                              />
-                            </span>
-                          </button>
-                        );
-                      })}
+                              >
+                                <span
+                                  className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                    isNivelEnabled ? 'translate-x-3' : 'translate-x-0'
+                                  }`}
+                                />
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ))}
         </div>
 
         {/* Pie */}

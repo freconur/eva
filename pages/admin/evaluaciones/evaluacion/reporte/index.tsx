@@ -41,7 +41,7 @@ import tabsStyles from '@/components/reportes/director/DirectorTabsNav.module.cs
 
 // Hook
 import { useReporteAdmin } from '@/features/hooks/useReporteAdmin';
-import { doc, getDoc, getFirestore } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, getFirestore, query, where } from 'firebase/firestore';
 import {
   MdBarChart,
   MdBubbleChart,
@@ -57,6 +57,7 @@ import EspecialistaEvolucionEstudiantesTab from '@/components/reportes/admin/Esp
 import {
   useDirectorTabsConfig,
   isEvolucionVisibleForRole,
+  isEvolucionExportAllowedForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import { regionTexto } from '@/fuctions/regiones';
 
@@ -174,7 +175,7 @@ const Reporte = () => {
     preguntasRespuestas,
     loaderReporteDirector,
     evaluacion,
-    evaluaciones: evaluacionesDb = [],
+    evaluaciones: contextEvaluaciones = [],
     dataGraficoTendenciaNiveles,
     dataGraficoUgelStacked,
     loaderDataGraficoUgelStacked,
@@ -383,6 +384,7 @@ const Reporte = () => {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
     evolucionExportByRole,
+    evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
   } = useDirectorTabsConfig();
@@ -393,6 +395,14 @@ const Reporte = () => {
       evolucionVisibilityByRole,
       'especialista',
       evolucionNivelesByRole,
+      evaluacion
+    );
+  const allowEvolucionExportAndPrint =
+    isPureAdmin ||
+    isEvolucionExportAllowedForRole(
+      evolucionExportByRole,
+      'especialista',
+      evolucionExportNivelesByRole,
       evaluacion
     );
 
@@ -426,6 +436,38 @@ const Reporte = () => {
     totalDocentes: fullDocentesData?.length || 0,
     totalAlertas: 0,
   }), [directoresStats, porcentajeCobertura, totalEstudiantesEvaluados, fullDocentesData]);
+
+  const [fetchedEvaluacionesDb, setFetchedEvaluacionesDb] = useState<any[]>([]);
+
+  const evaluacionesDb = useMemo(() => {
+    return contextEvaluaciones && contextEvaluaciones.length > 0
+      ? contextEvaluaciones
+      : fetchedEvaluacionesDb;
+  }, [contextEvaluaciones, fetchedEvaluacionesDb]);
+
+  useEffect(() => {
+    if (contextEvaluaciones && contextEvaluaciones.length > 0) return;
+    let isMounted = true;
+    const loadEvaluaciones = async () => {
+      try {
+        const db = getFirestore();
+        const q = query(collection(db, 'evaluaciones'), where('tipoDeEvaluacion', '==', '1'));
+        const snap = await getDocs(q);
+        if (!isMounted) return;
+        const list: any[] = [];
+        snap.forEach((d) => {
+          list.push({ id: d.id, ...d.data() });
+        });
+        setFetchedEvaluacionesDb(list);
+      } catch (err) {
+        console.error('Error al cargar evaluaciones para reporte de especialista:', err);
+      }
+    };
+    loadEvaluaciones();
+    return () => {
+      isMounted = false;
+    };
+  }, [contextEvaluaciones]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1095,7 +1137,7 @@ const Reporte = () => {
       docentesMap={docentesMap}
       canChangeRegion={isAdmin}
       userRegion={userRegion}
-      allowExportAndPrint={isPureAdmin || evolucionExportByRole?.especialista !== false}
+      allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
       includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}
     />

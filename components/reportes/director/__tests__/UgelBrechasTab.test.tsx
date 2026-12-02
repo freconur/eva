@@ -232,4 +232,42 @@ describe('UgelBrechasTab Component con SegmentedFilterBar', () => {
     // Vuelve al estado inicial "Todas las instituciones"
     expect(screen.getByRole('button', { name: /Todas las instituciones/i })).toBeInTheDocument();
   });
+
+  it('detecta automáticamente etapas nuevas de la matriz como EP3 en el selector de evaluaciones', async () => {
+    const firestore = require('firebase/firestore');
+    firestore.getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        grados: {
+          '2_1': {
+            etapas: [
+              { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica / de Inicio', evaluacionId: 'eval-edi-1' },
+              { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval-ep1-1' },
+              { id: 'ep2', codigo: 'EP2', nombre: 'Evaluación Progresiva 2', evaluacionId: 'eval-ep2-1' },
+              { id: 'ep3', codigo: 'EP3', nombre: 'Evaluación Progresiva 3', evaluacionId: 'eval-ep3-1' },
+            ],
+          },
+        },
+      }),
+    });
+
+    await act(async () => {
+      render(
+        <UgelBrechasTab
+          {...defaultProps}
+          evaluacionesDb={[
+            ...(defaultProps.evaluacionesDb || []),
+            { id: 'eval-ep3-1', nombre: 'Progresiva 3', grado: 2, categoria: 1, mesDelExamen: 10 },
+          ]}
+        />
+      );
+    });
+
+    const evalBtn = screen.getByRole('button', { name: /EP1 · Progresiva 1/i });
+    await act(async () => {
+      fireEvent.click(evalBtn);
+    });
+
+    expect(screen.getByRole('option', { name: /EP3 · Progresiva 3/i })).toBeInTheDocument();
+  });
 });

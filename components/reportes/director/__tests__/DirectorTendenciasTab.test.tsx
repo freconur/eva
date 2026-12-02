@@ -532,4 +532,31 @@ describe('DirectorTendenciasTab Component', () => {
     });
     expect(screen.getByRole('button', { name: /Valores Off/i })).toHaveAttribute('aria-pressed', 'false');
   });
+
+  it('reconoce automáticamente una cuarta etapa (EP3) configurada en la matriz de resultados', async () => {
+    const firestore = require('firebase/firestore');
+    firestore.getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        grados: {
+          '2_1': {
+            etapas: [
+              { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica / de Inicio', evaluacionId: 'eval-edi-1' },
+              { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval-ep1-1' },
+              { id: 'ep2', codigo: 'EP2', nombre: 'Evaluación Progresiva 2', evaluacionId: 'eval-ep2-1' },
+              { id: 'ep3', codigo: 'EP3', nombre: 'Evaluación Progresiva 3', evaluacionId: 'eval-ep3-1' },
+            ],
+          },
+        },
+      }),
+    });
+
+    await React.act(async () => {
+      render(<DirectorTendenciasTab {...defaultProps} />);
+    });
+
+    expect(screen.getByText('EDI ➔ EP1 ➔ EP2 ➔ EP3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /EP3 \(Progresiva 3\)/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Todas las etapas \(4 evaluaciones\)/i)).toBeInTheDocument();
+  });
 });

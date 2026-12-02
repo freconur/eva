@@ -64,6 +64,7 @@ import {
   DEFAULT_DIRECTOR_TAB_ORDER,
   DEFAULT_DIRECTOR_TAB_LABELS,
   isEvolucionVisibleForRole,
+  isEvolucionExportAllowedForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import {
   MdTableChart,
@@ -268,14 +269,28 @@ const Reporte = () => {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
     evolucionExportByRole,
+    evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
   } = useDirectorTabsConfig();
 
-  const isEvolucionVisible = isEvolucionVisibleForRole(
-    evolucionVisibilityByRole,
+  // Solo permitir override en entorno de desarrollo (next dev); en builds de producción siempre respeta la configuración del admin en Firestore
+  const isLocalEvolucionOverride =
+    process.env.NODE_ENV === 'development' &&
+    process.env.NEXT_PUBLIC_LOCAL_SHOW_DIRECTOR_EVOLUCION === 'true';
+
+  const isEvolucionVisible =
+    isLocalEvolucionOverride ||
+    isEvolucionVisibleForRole(
+      evolucionVisibilityByRole,
+      'director',
+      evolucionNivelesByRole,
+      evaluacion
+    );
+  const allowEvolucionExportAndPrint = isEvolucionExportAllowedForRole(
+    evolucionExportByRole,
     'director',
-    evolucionNivelesByRole,
+    evolucionExportNivelesByRole,
     evaluacion
   );
   const hiddenNavTabs = useMemo<DirectorTabKey[]>(
@@ -1426,7 +1441,7 @@ const Reporte = () => {
       docentesMap={docentesMap}
       docentesDeDirectores={docentesDeDirectores}
       preguntasRespuestas={preguntasRespuestas}
-      allowExportAndPrint={evolucionExportByRole?.director !== false}
+      allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={evolucionQrByRole?.director !== false}
       includePhotosInPdf={evolucionPhotosByRole?.director !== false}
     />

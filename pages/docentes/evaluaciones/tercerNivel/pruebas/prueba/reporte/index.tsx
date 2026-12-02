@@ -66,6 +66,7 @@ import {
   DEFAULT_DIRECTOR_TAB_ORDER,
   DEFAULT_DIRECTOR_TAB_LABELS,
   isEvolucionVisibleForRole,
+  isEvolucionExportAllowedForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import DirectorFiltrosBar, {
   ColumnasVisiblesState,
@@ -265,6 +266,7 @@ const Reportes = () => {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
     evolucionExportByRole,
+    evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
   } = useDirectorTabsConfig();
@@ -273,6 +275,12 @@ const Reportes = () => {
     evolucionVisibilityByRole,
     'docente',
     evolucionNivelesByRole,
+    evaluacion
+  );
+  const allowEvolucionExportAndPrint = isEvolucionExportAllowedForRole(
+    evolucionExportByRole,
+    'docente',
+    evolucionExportNivelesByRole,
     evaluacion
   );
   const hiddenNavTabs = useMemo<DirectorTabKey[]>(
@@ -1315,7 +1323,7 @@ const Reportes = () => {
       isDemoMode={isDemoMode}
       availableSections={availableSections}
       preguntasRespuestas={preguntasRespuestas}
-      allowExportAndPrint={evolucionExportByRole?.docente !== false}
+      allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={evolucionQrByRole?.docente !== false}
       includePhotosInPdf={evolucionPhotosByRole?.docente !== false}
     />

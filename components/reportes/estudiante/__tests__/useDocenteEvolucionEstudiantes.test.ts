@@ -1,5 +1,9 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { useDocenteEvolucionEstudiantes } from '../useDocenteEvolucionEstudiantes';
+import {
+  useDocenteEvolucionEstudiantes,
+  parseGradoNumber,
+  matchesEvaluacionGrado,
+} from '../useDocenteEvolucionEstudiantes';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
 import { Evaluaciones } from '@/features/types/types';
 
@@ -58,7 +62,7 @@ jest.mock('firebase/firestore', () => ({
             dni: '78697318',
             nombresApellidos: 'AMANQUI ARIZACA, LUIS FERNANDO FAUSTINO',
             seccion: 'g',
-            grado: '6',
+            grado: '3',
             puntaje: 418,
             nivel: 'En Inicio',
             totalPreguntas: 28,
@@ -306,5 +310,240 @@ describe('useDocenteEvolucionEstudiantes Hook', () => {
     expect(isEvaluacionEnMatriz('eval-ep2', matriz)).toBe(true);
     expect(isEvaluacionEnMatriz('eval-ep3', matriz)).toBe(true);
     expect(isEvaluacionEnMatriz('eval-inexistente', matriz)).toBe(false);
+  });
+
+  it('filtra estrictamente estudiantes de otro grado en modo Director aunque compartan docente y sección', async () => {
+    const { clearEvolucionModuleCache } = require('../useDocenteEvolucionEstudiantes');
+    clearEvolucionModuleCache();
+
+    expect(parseGradoNumber('1')).toBe(1);
+    expect(parseGradoNumber('6to')).toBe(6);
+    expect(matchesEvaluacionGrado('1', 1)).toBe(true);
+    expect(matchesEvaluacionGrado('6', 1)).toBe(false);
+
+    const evalGrado1: Evaluaciones = {
+      ...mockEvaluacion,
+      id: 'eval-grado-1',
+      grado: 1,
+    };
+
+    const currentEstudiantesMixtos: any[] = [
+      {
+        id: '1001',
+        dni: '1001',
+        nombresApellidos: 'ALUMNO PRIMERO B UNO',
+        grado: '1',
+        seccion: '2',
+        dniDocente: '99887766',
+        puntaje: 16,
+        nivel: 'Satisfactorio',
+      },
+      {
+        id: '1002',
+        dni: '1002',
+        nombresApellidos: 'ALUMNO PRIMERO B DOS',
+        grado: 1,
+        seccion: '2',
+        dniDocente: '99887766',
+        puntaje: 14,
+        nivel: 'En Proceso',
+      },
+      {
+        id: '6001',
+        dni: '6001',
+        nombresApellidos: 'ALUMNO SEXTO B COLADO',
+        grado: '6',
+        seccion: '2',
+        dniDocente: '99887766',
+        puntaje: 20,
+        nivel: 'Satisfactorio',
+      },
+    ];
+
+    const { result } = renderHook(() =>
+      useDocenteEvolucionEstudiantes({
+        evaluacion: evalGrado1,
+        dniDirector: '55443322',
+        currentEstudiantes: currentEstudiantesMixtos,
+        yearSelected: 2026,
+        monthSelected: 6,
+        isDemoMode: false,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    const dnis = result.current.estudiantesEvolutivos.map((e) => e.dni);
+    expect(dnis).toEqual(['1002', '1001']);
+    expect(dnis).not.toContain('6001');
+  });
+
+  it('en modo Director prioriza el grado oficial de estudiantes-docentes si estudiantes-evaluados guardó el grado de la prueba', async () => {
+    const { clearEvolucionModuleCache } = require('../useDocenteEvolucionEstudiantes');
+    clearEvolucionModuleCache();
+    const { getDocs } = require('firebase/firestore');
+
+    // Simular respuesta del padrón usuarios/99887766/estudiantes-docentes donde 6002 realmente es de 6° grado
+    getDocs.mockResolvedValueOnce({
+      empty: false,
+      forEach: (cb: any) => {
+        cb({
+          id: '1001',
+          data: () => ({
+            dni: '1001',
+            nombresApellidos: 'ALUMNO PRIMERO REAL',
+            grado: '1',
+            seccion: '2',
+            dniDocente: '99887766',
+          }),
+        });
+        cb({
+          id: '6002',
+          data: () => ({
+            dni: '6002',
+            nombresApellidos: 'ALUMNO SEXTO EN PADRON',
+            grado: '6',
+            seccion: '2',
+            dniDocente: '99887766',
+          }),
+        });
+      },
+    });
+
+    const evalGrado1: Evaluaciones = {
+      ...mockEvaluacion,
+      id: 'eval-grado-1-roster',
+      grado: 1,
+      añoDelExamen: '2026',
+    };
+
+    const currentEstudiantesConGradoSobreescrito: any[] = [
+      {
+        id: '1001',
+        dni: '1001',
+        nombresApellidos: 'ALUMNO PRIMERO REAL',
+        grado: '1',
+        seccion: '2',
+        dniDocente: '99887766',
+        puntaje: 16,
+        nivel: 'Satisfactorio',
+      },
+      {
+        id: '6002',
+        dni: '6002',
+        nombresApellidos: 'ALUMNO SEXTO EN PADRON',
+        // Simula que en estudiantes-evaluados quedó grabado grado: '1' por el select bloqueado del formulario
+        grado: '1',
+        seccion: '2',
+        dniDocente: '99887766',
+        puntaje: 19,
+        nivel: 'Satisfactorio',
+      },
+    ];
+
+    const { result } = renderHook(() =>
+      useDocenteEvolucionEstudiantes({
+        evaluacion: evalGrado1,
+        dniDirector: '55443322',
+        currentEstudiantes: currentEstudiantesConGradoSobreescrito,
+        yearSelected: 2026,
+        monthSelected: 6,
+        isDemoMode: false,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    const dnis = result.current.estudiantesEvolutivos.map((e) => e.dni);
+    expect(dnis).toEqual(['1001']);
+    expect(dnis).not.toContain('6002');
+  });
+
+  it('normaliza DNIs con cero inicial y usa docentesDeDirectores + yearSelected actual aunque añoDelExamen sea previo', async () => {
+    const { clearEvolucionModuleCache, getDniLookupVariants } = require('../useDocenteEvolucionEstudiantes');
+    clearEvolucionModuleCache();
+    const { getDocs } = require('firebase/firestore');
+
+    expect(getDniLookupVariants('02413743')).toEqual(['02413743', '2413743']);
+    expect(getDniLookupVariants('2413743')).toEqual(['2413743', '02413743']);
+
+    // Simular padrón del docente (DNI con cero inicial '09876543') recuperado vía docentesDeDirectores
+    getDocs.mockResolvedValueOnce({
+      empty: false,
+      forEach: (cb: any) => {
+        cb({
+          id: '01112222',
+          data: () => ({
+            dni: '01112222',
+            nombresApellidos: 'ALUMNO UNO CON CERO',
+            grado: '1',
+            seccion: '2',
+          }),
+        });
+        cb({
+          id: '06667777',
+          data: () => ({
+            dni: '06667777',
+            nombresApellidos: 'ALUMNO SEXTO CON CERO',
+            grado: '6',
+            seccion: '2',
+          }),
+        });
+      },
+    });
+
+    const evalConAnioPrevio: Evaluaciones = {
+      ...mockEvaluacion,
+      id: 'eval-grado-1-zero-dni',
+      grado: 1,
+      añoDelExamen: '2025',
+    };
+
+    const currentEstudiantesSinCero: any[] = [
+      {
+        id: '1112222',
+        dni: '1112222',
+        nombresApellidos: 'ALUMNO UNO CON CERO',
+        grado: '1',
+        seccion: '2',
+        dniDocente: '9876543',
+        puntaje: 15,
+        nivel: 'En Proceso',
+      },
+      {
+        id: '6667777',
+        dni: '6667777',
+        nombresApellidos: 'ALUMNO SEXTO CON CERO',
+        grado: '1',
+        seccion: '2',
+        dniDocente: '9876543',
+        puntaje: 19,
+        nivel: 'Satisfactorio',
+      },
+    ];
+
+    const { result } = renderHook(() =>
+      useDocenteEvolucionEstudiantes({
+        evaluacion: evalConAnioPrevio,
+        dniDirector: '02413743',
+        currentEstudiantes: currentEstudiantesSinCero,
+        docentesDeDirectores: [{ dni: '09876543', nombres: 'NORMA', apellidos: 'MAMANI' }],
+        yearSelected: new Date().getFullYear(),
+        monthSelected: 6,
+        isDemoMode: false,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    const dnis = result.current.estudiantesEvolutivos.map((e) => e.dni);
+    expect(dnis).toEqual(['1112222']);
+    expect(dnis).not.toContain('6667777');
   });
 });

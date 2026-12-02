@@ -44,7 +44,14 @@ import { regiones, regionTexto } from '@/fuctions/regiones';
 import { getCategoriasParaGrado } from '@/fuctions/categorias';
 import { formatCategoriaLabel } from '@/components/reportes/director/DirectorCategoriaTabs';
 import { useDirectorTabsConfig } from '@/components/reportes/director/useDirectorTabsConfig';
-import { useEvaluacionesMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
+import {
+  EtapaKey,
+  useEvaluacionesMatriz,
+  isEvaluacionEnMatriz,
+  formatEtapaTendenciasLabel,
+  getEtapaPalette,
+} from '@/components/reportes/director/useEvaluacionesMatriz';
+import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
 import AcordeonGraficosTendencia from '@/components/reportes/AcordeonGraficosTendencia';
 
 // Registrar componentes de Chart.js
@@ -79,7 +86,7 @@ export interface EtapaDataBundle {
   byUgel: Record<number, EtapaUgelStats>;
 }
 
-export type EtapaKey = 'edi' | 'ep1' | 'ep2';
+export type { EtapaKey };
 
 export interface AdminTendenciasTabProps {
   evaluacion?: Evaluaciones;
@@ -185,21 +192,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
   // 2.4 Mostrar etiquetas con los valores siempre visibles sobre puntos y barras
   const [mostrarEtiquetasValores, setMostrarEtiquetasValores] = useState<boolean>(true);
 
-  // 3. Selector interactivo de etapas a visualizar/comparar (EDI, EP1, EP2)
+  // 3. Selector interactivo de etapas a visualizar/comparar (dinámico desde la matriz)
   const [selectedEtapas, setSelectedEtapas] = useState<Array<EtapaKey>>(['edi', 'ep1', 'ep2']);
-
-  const toggleEtapa = useCallback((key: EtapaKey) => {
-    setSelectedEtapas((prev) => {
-      if (prev.includes(key)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((k) => k !== key);
-      } else {
-        const order: EtapaKey[] = ['edi', 'ep1', 'ep2'];
-        const next = [...prev, key];
-        return order.filter((k) => next.includes(k));
-      }
-    });
-  }, []);
 
   // 4. Grado y Área Pedagógica de la evaluación
   const currentGrado =
@@ -214,7 +208,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     return 1;
   });
 
-  // Integración de la matriz curricular para identificar EDI, EP1, EP2
+  // Integración de la matriz curricular para etapas dinámicas
   const {
     matrizConfigGrados,
     loadingConfig,
@@ -237,7 +231,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
           asgn &&
           (asgn.ediId === evaluacion.id ||
             asgn.ep1Id === evaluacion.id ||
-            asgn.ep2Id === evaluacion.id)
+            asgn.ep2Id === evaluacion.id ||
+            getEtapasFromConfig(asgn).some((et) => et.evaluacionId === evaluacion.id))
         ) {
           const parts = key.split('_');
           if (parts.length === 2 && !isNaN(Number(parts[1]))) {
@@ -262,40 +257,54 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     matrizConfigGrados[`${currentGrado}_${selectedCategoriaId}`] ||
     matrizConfigGrados[String(currentGrado)];
 
-  const ediId: string | undefined = selectedCategoryAssignment?.ediId;
-  const ep1Id: string | undefined = selectedCategoryAssignment?.ep1Id;
-  const ep2Id: string | undefined = selectedCategoryAssignment?.ep2Id;
+  const etapasDeCategoria = useMemo(() => {
+    return getEtapasFromConfig(selectedCategoryAssignment);
+  }, [selectedCategoryAssignment]);
+
+  const etapasKeysSig = useMemo(
+    () => etapasDeCategoria.map((e) => e.id).join(','),
+    [etapasDeCategoria]
+  );
+
+  // Sincronizar etapas seleccionadas cuando cambie la matriz
+  useEffect(() => {
+    const keys = etapasDeCategoria.map((e) => e.id);
+    if (keys.length > 0) {
+      setSelectedEtapas(keys);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etapasKeysSig]);
+
+  const toggleEtapa = useCallback(
+    (key: EtapaKey) => {
+      const order = etapasDeCategoria.map((e) => e.id);
+      setSelectedEtapas((prev) => {
+        if (prev.includes(key)) {
+          if (prev.length <= 1) return prev;
+          return prev.filter((k) => k !== key);
+        }
+        const next = [...prev, key];
+        const ordered = order.filter((k) => next.includes(k));
+        return ordered.length > 0 ? ordered : next;
+      });
+    },
+    [etapasDeCategoria]
+  );
 
   // Detección inteligente: ¿Esta evaluación forma parte de la matriz longitudinal de etapas?
   const isEtapaConfigurada = useMemo(() => {
     if (!evaluacion?.id) return false;
-
-    if (
-      (ediId && evaluacion.id === ediId) ||
-      (ep1Id && evaluacion.id === ep1Id) ||
-      (ep2Id && evaluacion.id === ep2Id)
-    ) {
+    if (etapasDeCategoria.some((et) => et.evaluacionId === evaluacion.id)) {
       return true;
     }
-
-    return Object.values(matrizConfigGrados).some((asgn: any) => {
-      return Boolean(
-        asgn &&
-          (asgn.ediId === evaluacion.id ||
-            asgn.ep1Id === evaluacion.id ||
-            asgn.ep2Id === evaluacion.id)
-      );
-    });
-  }, [evaluacion?.id, ediId, ep1Id, ep2Id, matrizConfigGrados]);
+    return isEvaluacionEnMatriz(evaluacion.id, matrizConfigGrados);
+  }, [evaluacion?.id, etapasDeCategoria, matrizConfigGrados]);
 
   // Identificador de la etapa de la evaluación actualmente abierta
   const currentEtapaKey = useMemo<EtapaKey | undefined>(() => {
     if (!evaluacion?.id) return undefined;
-    if (evaluacion.id === ediId) return 'edi';
-    if (evaluacion.id === ep1Id) return 'ep1';
-    if (evaluacion.id === ep2Id) return 'ep2';
-    return undefined;
-  }, [evaluacion?.id, ediId, ep1Id, ep2Id]);
+    return etapasDeCategoria.find((et) => et.evaluacionId === evaluacion.id)?.id;
+  }, [evaluacion?.id, etapasDeCategoria]);
 
   // Título pedagógico del área (RADAMATE / RADALECTOR / Área X)
   const categoriasDisponibles = useMemo(() => {
@@ -618,13 +627,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     [evaluacionesDb, yearSelected, monthSelected, parseDocNiveles]
   );
 
-  // Carga asíncrona de las 3 etapas (EDI, EP1, EP2)
+  // Carga asíncrona de todas las etapas configuradas en matriz
   useEffect(() => {
     if (!isEtapaConfigurada) return;
 
-    const idsParaConsultar = [ediId, ep1Id, ep2Id].filter(
-      (id): id is string => !!id && !etapasCache[id]
-    );
+    const idsParaConsultar = etapasDeCategoria
+      .map((et) => (et.evaluacionId || '').trim())
+      .filter((id): id is string => Boolean(id) && !etapasCache[id]);
 
     if (idsParaConsultar.length === 0) return;
 
@@ -657,18 +666,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [ediId, ep1Id, ep2Id, isEtapaConfigurada, etapasCache, fetchSingleEvalBundle]);
+  }, [etapasDeCategoria, isEtapaConfigurada, etapasCache, fetchSingleEvalBundle]);
 
-  // Lista estructurada de las 3 etapas según el ámbito seleccionado ('all' o ugelId)
+  // Lista estructurada de etapas dinámicas según el ámbito seleccionado ('all' o ugelId)
   const etapasLista = useMemo(() => {
-    const etapasDef: Array<{ key: 'edi' | 'ep1' | 'ep2'; label: string; id?: string }> = [
-      { key: 'edi', label: 'EDI (Diagnóstica)', id: ediId },
-      { key: 'ep1', label: 'EP1 (Progresiva 1)', id: ep1Id },
-      { key: 'ep2', label: 'EP2 (Progresiva 2)', id: ep2Id },
-    ];
-
-    return etapasDef.map((def) => {
-      const bundle = def.id ? etapasCache[def.id] : undefined;
+    return etapasDeCategoria.map((et, idx) => {
+      const idTarget = (et.evaluacionId || '').trim() || undefined;
+      const bundle = idTarget ? etapasCache[idTarget] : undefined;
       const data: EtapaUgelStats =
         bundle !== undefined
           ? selectedUgelId === 'all'
@@ -683,11 +687,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       const prev = data.previo || 0;
 
       return {
-        key: def.key,
-        label: def.label,
-        id: def.id,
-        isConfigured: !!def.id,
-        isCurrent: def.id === evaluacion?.id,
+        key: et.id,
+        codigo: (et.codigo || et.id || '').toUpperCase(),
+        label: formatEtapaTendenciasLabel(et),
+        id: idTarget,
+        palette: getEtapaPalette(et.id, idx),
+        isConfigured: Boolean(idTarget),
+        isCurrent: Boolean(idTarget && idTarget === evaluacion?.id),
         hasData: Boolean(data.hasData),
         promedio: data.promedio || 0,
         totalEstudiantes: total,
@@ -701,7 +707,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         pctPrevio: data.pctPrevio,
       };
     });
-  }, [ediId, ep1Id, ep2Id, etapasCache, evaluacion?.id, selectedUgelId]);
+  }, [etapasDeCategoria, etapasCache, evaluacion?.id, selectedUgelId]);
 
   // Lista filtrada según las etapas activas en el selector interactivo
   const etapasListaVisible = useMemo(() => {
@@ -742,18 +748,12 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         {
           label: selectedUgelId === 'all' ? 'Promedio Global Regional' : `Promedio ${currentUgelName}`,
           data: etapasListaVisible.map((e) => (e.hasData ? e.promedio : null)),
-          backgroundColor: etapasListaVisible.map((e) => {
-            if (!e.hasData) return 'rgba(203, 213, 225, 0.4)';
-            if (e.key === 'edi') return 'rgba(59, 130, 246, 0.85)';
-            if (e.key === 'ep1') return 'rgba(245, 158, 11, 0.85)';
-            return 'rgba(16, 185, 129, 0.85)';
-          }),
-          borderColor: etapasListaVisible.map((e) => {
-            if (!e.hasData) return '#94a3b8';
-            if (e.key === 'edi') return '#2563eb';
-            if (e.key === 'ep1') return '#d97706';
-            return '#059669';
-          }),
+          backgroundColor: etapasListaVisible.map((e) =>
+            e.hasData ? e.palette.barBg : 'rgba(203, 213, 225, 0.4)'
+          ),
+          borderColor: etapasListaVisible.map((e) =>
+            e.hasData ? e.palette.barBorder : '#94a3b8'
+          ),
           borderWidth: 2,
           borderRadius: 8,
           borderSkipped: false,
@@ -794,16 +794,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     const labels = ['Previo al Inicio', 'En Inicio', 'En Proceso', 'Satisfactorio'];
 
     const datasets = etapasListaVisible.map((etapa) => {
-      let colorBorder = '#2563eb';
-      let colorBg = isBar ? 'rgba(59, 130, 246, 0.85)' : 'rgba(37, 99, 235, 0.1)';
-
-      if (etapa.key === 'ep1') {
-        colorBorder = '#d97706';
-        colorBg = isBar ? 'rgba(245, 158, 11, 0.85)' : 'rgba(217, 119, 6, 0.1)';
-      } else if (etapa.key === 'ep2') {
-        colorBorder = '#059669';
-        colorBg = isBar ? 'rgba(16, 185, 129, 0.85)' : 'rgba(5, 150, 105, 0.1)';
-      }
+      const colorBorder = etapa.palette.lineBorder;
+      const colorBg = isBar ? etapa.palette.barBg : etapa.palette.lineBg;
 
       const dataValues = etapa.hasData
         ? isPct
@@ -1311,7 +1303,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
                     Tendencia Longitudinal por Etapas · {radarTitle}
                   </h3>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
-                    EDI ➔ EP1 ➔ EP2
+                    {etapasLista.map((e) => e.codigo).join(' ➔ ')}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1404,14 +1396,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
                 const isSelected = selectedEtapas.includes(etapa.key);
                 const isOnlyOne = selectedEtapas.length === 1 && isSelected;
 
-                let activeClasses = 'bg-blue-600 text-white border-blue-600 shadow-2xs';
-                let inactiveClasses = 'bg-slate-50 text-slate-600 border-slate-200/90 hover:bg-slate-100 hover:text-slate-800';
-
-                if (etapa.key === 'ep1') {
-                  activeClasses = 'bg-amber-500 text-white border-amber-500 shadow-2xs';
-                } else if (etapa.key === 'ep2') {
-                  activeClasses = 'bg-emerald-600 text-white border-emerald-600 shadow-2xs';
-                }
+                const activeClasses = etapa.palette.pillActive;
+                const inactiveClasses = 'bg-slate-50 text-slate-600 border-slate-200/90 hover:bg-slate-100 hover:text-slate-800';
 
                 return (
                   <button
@@ -1460,16 +1446,20 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
                   ? '👁️ Vista individual (1 evaluación)'
                   : selectedEtapas.length === 2
                   ? '⚖️ Comparativa directa (2 evaluaciones)'
-                  : '📊 Tríada completa (3 evaluaciones)'}
+                  : etapasLista.length === 3 && selectedEtapas.length === 3
+                  ? '📊 Tríada completa (3 evaluaciones)'
+                  : selectedEtapas.length === etapasLista.length
+                  ? `📊 Todas las etapas (${etapasLista.length} evaluaciones)`
+                  : `⚖️ Comparativa (${selectedEtapas.length} de ${etapasLista.length} evaluaciones)`}
               </span>
 
-              {selectedEtapas.length < 3 && (
+              {selectedEtapas.length < etapasLista.length && (
                 <button
                   type="button"
-                  onClick={() => setSelectedEtapas(['edi', 'ep1', 'ep2'])}
+                  onClick={() => setSelectedEtapas(etapasLista.map((e) => e.key))}
                   className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer ml-1"
                 >
-                  Ver todas (3)
+                  Ver todas ({etapasLista.length})
                 </button>
               )}
 
@@ -1490,7 +1480,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
             <div className="flex flex-col items-center justify-center py-12 px-4 bg-white rounded-xl border border-dashed border-slate-200">
               <RiLoader4Line className="w-8 h-8 text-blue-600 animate-spin mb-2" />
               <p className="text-xs sm:text-sm font-semibold text-slate-700">
-                Sincronizando consolidados de EDI, EP1 y EP2 para {currentUgelName}...
+                Sincronizando consolidados de {etapasLista.map((e) => e.codigo).join(', ')} para {currentUgelName}...
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Procesando datos acumulados a nivel macro...
@@ -1505,19 +1495,14 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
                     ? 'sm:grid-cols-1 max-w-md mx-auto w-full'
                     : etapasListaVisible.length === 2
                     ? 'sm:grid-cols-2 max-w-3xl mx-auto w-full'
+                    : etapasListaVisible.length >= 4
+                    ? 'sm:grid-cols-2 lg:grid-cols-4'
                     : 'sm:grid-cols-3'
                 } gap-3.5`}
               >
                 {etapasListaVisible.map((item) => {
-                  let badgeBg = 'bg-blue-50 text-blue-700 border-blue-200/70';
-                  let borderHover = 'hover:border-blue-300';
-                  if (item.key === 'ep1') {
-                    badgeBg = 'bg-amber-50 text-amber-700 border-amber-200/70';
-                    borderHover = 'hover:border-amber-300';
-                  } else if (item.key === 'ep2') {
-                    badgeBg = 'bg-emerald-50 text-emerald-700 border-emerald-200/70';
-                    borderHover = 'hover:border-emerald-300';
-                  }
+                  const badgeBg = item.palette.cardBadge;
+                  const borderHover = item.palette.cardBorderHover;
 
                   return (
                     <div

@@ -32,7 +32,11 @@ import {
   getNivelRiesgo,
   formatSeccionDisplay,
 } from './useMetricasDirector';
-import { useEvaluacionesMatriz } from './useEvaluacionesMatriz';
+import {
+  useEvaluacionesMatriz,
+  hasEvaluacionAsignadaEnMatriz,
+  resolvePreferredEvalIdFromAssignment,
+} from './useEvaluacionesMatriz';
 import DirectorBurbujasTab from './DirectorBurbujasTab';
 import DirectorDecisionesTab from './DirectorDecisionesTab';
 import DirectorCategoriaTabs, {
@@ -509,16 +513,13 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
   const configuredCategories = useMemo(() => {
     return categoriasDisponibles.filter((cat) => {
       const assignment = matrizConfigGrados[`${localGrado}_${cat.id}`];
-      return !!(assignment && (assignment.ediId || assignment.ep1Id || assignment.ep2Id));
+      return hasEvaluacionAsignadaEnMatriz(assignment);
     });
   }, [categoriasDisponibles, matrizConfigGrados, localGrado]);
 
   // Verificar si la categoría actualmente seleccionada tiene asignación
   const selectedCategoryAssignment = matrizConfigGrados[`${localGrado}_${selectedCategoriaId}`];
-  const isSelectedCategoryConfigured = !!(
-    selectedCategoryAssignment &&
-    (selectedCategoryAssignment.ediId || selectedCategoryAssignment.ep1Id || selectedCategoryAssignment.ep2Id)
-  );
+  const isSelectedCategoryConfigured = hasEvaluacionAsignadaEnMatriz(selectedCategoryAssignment);
 
   const hasActiveEvaluationForCategory =
     Boolean(localEvaluacionId) || isSelectedCategoryConfigured;
@@ -556,8 +557,7 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
       const hasConfig =
         Object.keys(matrizConfigGrados).some((key) => {
           if (!key.startsWith(`${g.id}_`) && key !== `${g.id}`) return false;
-          const asgn = matrizConfigGrados[key];
-          return !!(asgn && (asgn.ediId || asgn.ep1Id || asgn.ep2Id));
+          return hasEvaluacionAsignadaEnMatriz(matrizConfigGrados[key]);
         }) || evaluacionesDb.some((e) => Number(e.grado) === g.id);
 
       const display = formatGradoDisplay(g.id);
@@ -579,27 +579,16 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
     setLocalGrado(newGrado);
 
     const assignmentActual = matrizConfigGrados[`${newGrado}_${selectedCategoriaId}`];
-    let targetEvalId: string | undefined = undefined;
+    let targetEvalId = resolvePreferredEvalIdFromAssignment(assignmentActual, selectedEtapa);
     let targetCatId = selectedCategoriaId;
-
-    if (assignmentActual && (assignmentActual.ep1Id || assignmentActual.ediId || assignmentActual.ep2Id)) {
-      targetEvalId =
-        assignmentActual[`${selectedEtapa}Id`] ||
-        assignmentActual.ep1Id ||
-        assignmentActual.ediId ||
-        assignmentActual.ep2Id;
-    }
 
     if (!targetEvalId) {
       const catsForNewGrade = getCategoriasParaGrado(newGrado, contextCategorias, evaluacionesDb);
       for (const cat of catsForNewGrade) {
         const asgn = matrizConfigGrados[`${newGrado}_${cat.id}`];
-        if (asgn && (asgn.ep1Id || asgn.ediId || asgn.ep2Id)) {
-          targetEvalId =
-            asgn[`${selectedEtapa}Id`] ||
-            asgn.ep1Id ||
-            asgn.ediId ||
-            asgn.ep2Id;
+        const candidateId = resolvePreferredEvalIdFromAssignment(asgn, selectedEtapa);
+        if (candidateId) {
+          targetEvalId = candidateId;
           targetCatId = Number(cat.id);
           break;
         }

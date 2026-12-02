@@ -9,6 +9,7 @@ import {
   DEFAULT_EVOLUCION_QR_BY_ROLE,
   DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
   isEvolucionVisibleForRole,
+  isEvolucionExportAllowedForRole,
   isEvolucionVisibleForEspecialista,
   resolveEvaluacionNivel,
 } from '../useDirectorTabsConfig';
@@ -329,6 +330,72 @@ describe('useDirectorTabsConfig Hook', () => {
       expect.objectContaining({
         evolucionNivelesByRole: { especialista: { 2: true } },
         evolucionEspecialistaNiveles: { 2: true },
+      }),
+      { merge: true }
+    );
+  });
+
+  it('maneja evolucionExportNivelesByRole, saveEvolucionExportNivelByRole e isEvolucionExportAllowedForRole', async () => {
+    const { result } = renderHook(() => useDirectorTabsConfig());
+    expect(result.current.evolucionExportNivelesByRole).toEqual(DEFAULT_EVOLUCION_NIVELES_BY_ROLE);
+
+    act(() => {
+      if (snapshotCallback) {
+        snapshotCallback({
+          exists: () => true,
+          data: () => ({
+            evolucionExportByRole: { docente: true, director: false, especialista: true },
+            evolucionExportNivelesByRole: {
+              docente: { 0: true, 1: true, 2: false },
+              especialista: { 0: false, 1: true, 2: true },
+            },
+          }),
+        });
+      }
+    });
+
+    expect(
+      isEvolucionExportAllowedForRole(
+        result.current.evolucionExportByRole,
+        'docente',
+        result.current.evolucionExportNivelesByRole,
+        { nivel: 1 }
+      )
+    ).toBe(true);
+    expect(
+      isEvolucionExportAllowedForRole(
+        result.current.evolucionExportByRole,
+        'docente',
+        result.current.evolucionExportNivelesByRole,
+        { nivel: 2 }
+      )
+    ).toBe(false);
+    expect(
+      isEvolucionExportAllowedForRole(
+        result.current.evolucionExportByRole,
+        'director',
+        result.current.evolucionExportNivelesByRole,
+        { nivel: 1 }
+      )
+    ).toBe(false);
+    expect(
+      isEvolucionExportAllowedForRole(
+        result.current.evolucionExportByRole,
+        'especialista',
+        result.current.evolucionExportNivelesByRole,
+        { grado: 12 }
+      )
+    ).toBe(false);
+
+    await act(async () => {
+      await result.current.saveEvolucionExportNivelByRole('docente', 2, true);
+    });
+
+    expect(result.current.evolucionExportNivelesByRole.docente[2]).toBe(true);
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'configuraciones/reporte_director_tabs' }),
+      expect.objectContaining({
+        evolucionExportNivelesByRole: { docente: { 2: true } },
       }),
       { merge: true }
     );

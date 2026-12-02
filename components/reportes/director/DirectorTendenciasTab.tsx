@@ -42,7 +42,15 @@ import { Evaluaciones, UserEstudiante } from '@/features/types/types';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { getCategoriasParaGrado } from '@/fuctions/categorias';
 import { getGradoTexto } from '@/fuctions/regiones';
-import { useEvaluacionesMatriz } from './useEvaluacionesMatriz';
+import {
+  EtapaKey,
+  useEvaluacionesMatriz,
+  isEvaluacionEnMatriz,
+  hasEvaluacionAsignadaEnMatriz,
+  formatEtapaTendenciasLabel,
+  getEtapaPalette,
+} from './useEvaluacionesMatriz';
+import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
 import DirectorCategoriaTabs, {
   EmptyCategoriaState,
   formatCategoriaLabel,
@@ -87,7 +95,7 @@ const TrendLoadingState: React.FC<{
       </h4>
 
       <p className="text-xs text-slate-500 max-w-md text-center mb-6 leading-relaxed">
-        Sincronizando evaluaciones EDI, EP1 y EP2, promedios globales y distribución de niveles...
+        Sincronizando evaluaciones de la matriz, promedios globales y distribución de niveles...
       </p>
 
       {/* Skeleton de gráficos simulados para retroalimentación visual de alta calidad */}
@@ -118,7 +126,7 @@ const formatGradoDisplay = (gradoId: number): { label: string } => {
 
 export type TrendSubTabKey = 'todos' | 'tendencia' | 'cobertura' | 'docentes';
 
-export type EtapaKey = 'edi' | 'ep1' | 'ep2';
+export type { EtapaKey };
 
 interface EtapaData {
   promedio: number;
@@ -207,21 +215,8 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
   // 4. Mostrar etiquetas con los valores siempre visibles sobre puntos y barras
   const [mostrarEtiquetasValores, setMostrarEtiquetasValores] = useState<boolean>(true);
 
-  // Selector interactivo de etapas a visualizar/comparar (EDI, EP1, EP2)
+  // Selector interactivo de etapas a visualizar/comparar (dinámico desde la matriz)
   const [selectedEtapas, setSelectedEtapas] = useState<Array<EtapaKey>>(['edi', 'ep1', 'ep2']);
-
-  const toggleEtapa = useCallback((key: EtapaKey) => {
-    setSelectedEtapas((prev) => {
-      if (prev.includes(key)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((k) => k !== key);
-      } else {
-        const order: EtapaKey[] = ['edi', 'ep1', 'ep2'];
-        const next = [...prev, key];
-        return order.filter((k) => next.includes(k));
-      }
-    });
-  }, []);
 
   // Grado de la evaluación actual (siempre corresponde a la evaluación)
   const currentGrado =
@@ -239,7 +234,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     return 1;
   });
 
-  // Integración de configuraciones/matriz_resultados para EDI, EP1, EP2
+  // Integración de configuraciones/matriz_resultados para etapas dinámicas
   const {
     selectedEtapa,
     etapaOptions,
@@ -266,7 +261,8 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
           asgn &&
           (asgn.ediId === evaluacion.id ||
             asgn.ep1Id === evaluacion.id ||
-            asgn.ep2Id === evaluacion.id)
+            asgn.ep2Id === evaluacion.id ||
+            getEtapasFromConfig(asgn).some((et) => et.evaluacionId === evaluacion.id))
         ) {
           const parts = key.split('_');
           if (parts.length === 2 && !isNaN(Number(parts[1]))) {
@@ -296,7 +292,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
   const configuredCategories = useMemo(() => {
     const list = categoriasDisponibles.filter((cat) => {
       const assignment = matrizConfigGrados[`${currentGrado}_${cat.id}`];
-      return !!(assignment && (assignment.ediId || assignment.ep1Id || assignment.ep2Id));
+      return hasEvaluacionAsignadaEnMatriz(assignment);
     });
     if (evaluacionCategoriaId !== undefined && evaluacionCategoriaId !== null) {
       const filtered = list.filter((cat) => Number(cat.id) === evaluacionCategoriaId);
@@ -307,50 +303,56 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
 
   // Verificar si la categoría actualmente seleccionada tiene asignación o evaluación activa
   const selectedCategoryAssignment = matrizConfigGrados[`${currentGrado}_${selectedCategoriaId}`];
-  const ediId: string | undefined = selectedCategoryAssignment?.ediId;
-  const ep1Id: string | undefined = selectedCategoryAssignment?.ep1Id;
-  const ep2Id: string | undefined = selectedCategoryAssignment?.ep2Id;
+  const etapasDeCategoria = useMemo(() => {
+    return getEtapasFromConfig(selectedCategoryAssignment);
+  }, [selectedCategoryAssignment]);
 
-  // Detección inteligente: ¿Esta evaluación está configurada para el flujo de etapas longitudinales (EDI, EP1, EP2)?
+  const etapasKeysSig = useMemo(
+    () => etapasDeCategoria.map((e) => e.id).join(','),
+    [etapasDeCategoria]
+  );
+
+  // Sincronizar etapas seleccionadas cuando cambie la configuración de etapas en la matriz
+  useEffect(() => {
+    const keys = etapasDeCategoria.map((e) => e.id);
+    if (keys.length > 0) {
+      setSelectedEtapas(keys);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etapasKeysSig]);
+
+  const toggleEtapa = useCallback(
+    (key: EtapaKey) => {
+      const order = etapasDeCategoria.map((e) => e.id);
+      setSelectedEtapas((prev) => {
+        if (prev.includes(key)) {
+          if (prev.length <= 1) return prev;
+          return prev.filter((k) => k !== key);
+        }
+        const next = [...prev, key];
+        const ordered = order.filter((k) => next.includes(k));
+        return ordered.length > 0 ? ordered : next;
+      });
+    },
+    [etapasDeCategoria]
+  );
+
+  // Detección inteligente: ¿Esta evaluación está configurada para el flujo de etapas longitudinales?
   const isEtapaConfigurada = useMemo(() => {
     if (!evaluacion?.id) return false;
-
-    // 1. Coincide con ediId, ep1Id o ep2Id de la categoría activa para este grado
-    if (
-      (ediId && evaluacion.id === ediId) ||
-      (ep1Id && evaluacion.id === ep1Id) ||
-      (ep2Id && evaluacion.id === ep2Id)
-    ) {
+    if (etapasDeCategoria.some((et) => et.evaluacionId === evaluacion.id)) {
       return true;
     }
-
-    // 2. Coincide con alguna asignación registrada en cualquier grado/área de matrizConfigGrados
-    const isEnMatrizGlobal = Object.values(matrizConfigGrados).some((asgn: any) => {
-      return Boolean(
-        asgn &&
-          (asgn.ediId === evaluacion.id ||
-            asgn.ep1Id === evaluacion.id ||
-            asgn.ep2Id === evaluacion.id)
-      );
-    });
-    if (isEnMatrizGlobal) return true;
-
-    return false;
-  }, [evaluacion?.id, ediId, ep1Id, ep2Id, matrizConfigGrados]);
+    return isEvaluacionEnMatriz(evaluacion.id, matrizConfigGrados);
+  }, [evaluacion?.id, etapasDeCategoria, matrizConfigGrados]);
 
   // Identificador de la etapa de la evaluación actualmente abierta
   const currentEtapaKey = useMemo<EtapaKey | undefined>(() => {
     if (!evaluacion?.id) return undefined;
-    if (evaluacion.id === ediId) return 'edi';
-    if (evaluacion.id === ep1Id) return 'ep1';
-    if (evaluacion.id === ep2Id) return 'ep2';
-    return undefined;
-  }, [evaluacion?.id, ediId, ep1Id, ep2Id]);
+    return etapasDeCategoria.find((et) => et.evaluacionId === evaluacion.id)?.id;
+  }, [evaluacion?.id, etapasDeCategoria]);
 
-  const isSelectedCategoryConfigured = !!(
-    selectedCategoryAssignment &&
-    (selectedCategoryAssignment.ediId || selectedCategoryAssignment.ep1Id || selectedCategoryAssignment.ep2Id)
-  );
+  const isSelectedCategoryConfigured = hasEvaluacionAsignadaEnMatriz(selectedCategoryAssignment);
 
   const hasActiveEvaluationForCategory =
     (evaluacion?.categoria !== undefined && Number(evaluacion.categoria) === selectedCategoriaId) ||
@@ -594,13 +596,13 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     });
   }, [evaluacion?.id, evaluacion?.nivelYPuntaje, estudiantesFiltrados, tendenciasCacheKey]);
 
-  // 2. Cargar asíncronamente las etapas restantes asignadas (EDI, EP1, EP2)
+  // 2. Cargar asíncronamente las etapas restantes asignadas
   useEffect(() => {
     if (!isEtapaConfigurada || (!dniDirector && !dniDocente)) return;
 
-    const idsParaConsultar = [ediId, ep1Id, ep2Id].filter(
-      (id): id is string => !!id && id !== evaluacion?.id && !etapasCache[id]
-    );
+    const idsParaConsultar = etapasDeCategoria
+      .map((et) => (et.evaluacionId || '').trim())
+      .filter((id): id is string => Boolean(id) && id !== evaluacion?.id && !etapasCache[id]);
 
     if (idsParaConsultar.length === 0) return;
 
@@ -776,18 +778,13 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [ediId, ep1Id, ep2Id, evaluacion?.id, dniDirector, dniDocente, yearSelected, monthSelected, evaluacionesDb, etapasCache, isEtapaConfigurada]);
+  }, [etapasDeCategoria, evaluacion?.id, dniDirector, dniDocente, yearSelected, monthSelected, evaluacionesDb, etapasCache, isEtapaConfigurada]);
 
-  // Lista estructurada de las 3 etapas para los gráficos longitudinales
+  // Lista estructurada de etapas dinámicas para los gráficos longitudinales
   const etapasLista = useMemo(() => {
-    const etapasDef: Array<{ key: 'edi' | 'ep1' | 'ep2'; label: string; id?: string }> = [
-      { key: 'edi', label: 'EDI (Diagnóstica)', id: ediId },
-      { key: 'ep1', label: 'EP1 (Progresiva 1)', id: ep1Id },
-      { key: 'ep2', label: 'EP2 (Progresiva 2)', id: ep2Id },
-    ];
-
-    return etapasDef.map((def) => {
-      const data = def.id ? etapasCache[def.id] : undefined;
+    return etapasDeCategoria.map((et, idx) => {
+      const idTarget = (et.evaluacionId || '').trim() || undefined;
+      const data = idTarget ? etapasCache[idTarget] : undefined;
       const total = data?.totalEstudiantes || 0;
       const sat = data?.satisfactorio || 0;
       const proc = data?.proceso || 0;
@@ -800,11 +797,13 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
       const pctPrev = total > 0 ? Number(((prev / total) * 100).toFixed(1)) : 0;
 
       return {
-        key: def.key,
-        label: def.label,
-        id: def.id,
-        isConfigured: !!def.id,
-        isCurrent: def.id === evaluacion?.id,
+        key: et.id,
+        codigo: (et.codigo || et.id || '').toUpperCase(),
+        label: formatEtapaTendenciasLabel(et),
+        id: idTarget,
+        palette: getEtapaPalette(et.id, idx),
+        isConfigured: Boolean(idTarget),
+        isCurrent: Boolean(idTarget && idTarget === evaluacion?.id),
         hasData: Boolean(data?.hasData),
         promedio: data?.promedio || 0,
         totalEstudiantes: total,
@@ -818,7 +817,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
         pctPrevio: pctPrev,
       };
     });
-  }, [ediId, ep1Id, ep2Id, etapasCache, evaluacion?.id]);
+  }, [etapasDeCategoria, etapasCache, evaluacion?.id]);
 
   // Lista filtrada según las etapas activas en el selector interactivo
   const etapasListaVisible = useMemo(() => {
@@ -829,7 +828,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     return etapasListaVisible.some((e) => e.hasData);
   }, [etapasListaVisible]);
 
-  // 1. DATASET: GRÁFICO DE BARRAS DE PROMEDIO GLOBAL (EDI, EP1, EP2)
+  // 1. DATASET: GRÁFICO DE BARRAS DE PROMEDIO GLOBAL
   const chartDataBarrasEtapas = useMemo(() => {
     return {
       labels: etapasListaVisible.map((e) => e.label),
@@ -837,18 +836,12 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
         {
           label: 'Promedio Global',
           data: etapasListaVisible.map((e) => (e.hasData ? e.promedio : null)),
-          backgroundColor: etapasListaVisible.map((e) => {
-            if (!e.hasData) return 'rgba(203, 213, 225, 0.4)';
-            if (e.key === 'edi') return 'rgba(59, 130, 246, 0.85)';
-            if (e.key === 'ep1') return 'rgba(245, 158, 11, 0.85)';
-            return 'rgba(16, 185, 129, 0.85)';
-          }),
-          borderColor: etapasListaVisible.map((e) => {
-            if (!e.hasData) return '#94a3b8';
-            if (e.key === 'edi') return '#2563eb';
-            if (e.key === 'ep1') return '#d97706';
-            return '#059669';
-          }),
+          backgroundColor: etapasListaVisible.map((e) =>
+            e.hasData ? e.palette.barBg : 'rgba(203, 213, 225, 0.4)'
+          ),
+          borderColor: etapasListaVisible.map((e) =>
+            e.hasData ? e.palette.barBorder : '#94a3b8'
+          ),
           borderWidth: 2,
           borderRadius: 8,
           borderSkipped: false,
@@ -858,7 +851,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     };
   }, [etapasListaVisible]);
 
-  // 2. DATASET: GRÁFICO LINEAL DE EVOLUCIÓN DEL PROMEDIO GLOBAL (EDI ➔ EP1 ➔ EP2)
+  // 2. DATASET: GRÁFICO LINEAL DE EVOLUCIÓN DEL PROMEDIO GLOBAL
   const chartDataLinealEtapas = useMemo(() => {
     return {
       labels: etapasListaVisible.map((e) => e.label),
@@ -889,16 +882,8 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
     const labels = ['Previo al Inicio', 'En Inicio', 'En Proceso', 'Satisfactorio'];
 
     const datasets = etapasListaVisible.map((etapa) => {
-      let colorBorder = '#2563eb';
-      let colorBg = isBar ? 'rgba(59, 130, 246, 0.85)' : 'rgba(37, 99, 235, 0.1)';
-
-      if (etapa.key === 'ep1') {
-        colorBorder = '#d97706';
-        colorBg = isBar ? 'rgba(245, 158, 11, 0.85)' : 'rgba(217, 119, 6, 0.1)';
-      } else if (etapa.key === 'ep2') {
-        colorBorder = '#059669';
-        colorBg = isBar ? 'rgba(16, 185, 129, 0.85)' : 'rgba(5, 150, 105, 0.1)';
-      }
+      const colorBorder = etapa.palette.lineBorder;
+      const colorBg = isBar ? etapa.palette.barBg : etapa.palette.lineBg;
 
       const dataValues = etapa.hasData
         ? isPct
@@ -1501,7 +1486,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                 {loadingEtapas && (
                   <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200/70 text-blue-700 text-xs font-medium animate-fadeIn">
                     <RiLoader4Line className="w-3.5 h-3.5 animate-spin" />
-                    <span>Sincronizando etapas EDI, EP1, EP2...</span>
+                    <span>Sincronizando etapas {etapasLista.map((e) => e.codigo).join(', ')}...</span>
                   </div>
                 )}
               </div>
@@ -1715,7 +1700,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                                 Tendencia Longitudinal por Etapas · {radarTitle}
                               </h3>
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
-                                EDI ➔ EP1 ➔ EP2
+                                {etapasLista.map((e) => e.codigo).join(' ➔ ')}
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
@@ -1755,7 +1740,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                         </div>
                       </div>
 
-                      {/* Sub-barra ergonómica: Selector de Etapas a Visualizar/Comparar (EDI, EP1, EP2) */}
+                      {/* Sub-barra ergonómica: Selector de Etapas a Visualizar/Comparar */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-xl border border-slate-200/90 p-3 shadow-2xs">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 mr-1">
@@ -1763,23 +1748,16 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                             <span>Etapas a comparar:</span>
                           </span>
 
-                          {(['edi', 'ep1', 'ep2'] as const).map((key) => {
-                            const isSelected = selectedEtapas.includes(key);
-                            let label = 'EDI (Diagnóstica)';
-                            let badgeClass = 'text-blue-700 bg-blue-50 border-blue-300';
-                            if (key === 'ep1') {
-                              label = 'EP1 (Progresiva 1)';
-                              badgeClass = 'text-amber-700 bg-amber-50 border-amber-300';
-                            } else if (key === 'ep2') {
-                              label = 'EP2 (Progresiva 2)';
-                              badgeClass = 'text-emerald-700 bg-emerald-50 border-emerald-300';
-                            }
+                          {etapasLista.map((etapa) => {
+                            const isSelected = selectedEtapas.includes(etapa.key);
+                            const label = etapa.label;
+                            const badgeClass = etapa.palette.pillOutline;
 
                             return (
                               <button
-                                key={key}
+                                key={etapa.key}
                                 type="button"
-                                onClick={() => toggleEtapa(key)}
+                                onClick={() => toggleEtapa(etapa.key)}
                                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                                   isSelected
                                     ? `${badgeClass} shadow-2xs ring-1 ring-slate-200`
@@ -1810,16 +1788,20 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                               ? '👁️ Vista individual (1 evaluación)'
                               : selectedEtapas.length === 2
                               ? '⚖️ Comparativa directa (2 evaluaciones)'
-                              : '📊 Tríada completa (3 evaluaciones)'}
+                              : etapasLista.length === 3 && selectedEtapas.length === 3
+                              ? '📊 Tríada completa (3 evaluaciones)'
+                              : selectedEtapas.length === etapasLista.length
+                              ? `📊 Todas las etapas (${etapasLista.length} evaluaciones)`
+                              : `⚖️ Comparativa (${selectedEtapas.length} de ${etapasLista.length} evaluaciones)`}
                           </span>
 
-                          {selectedEtapas.length < 3 && (
+                          {selectedEtapas.length < etapasLista.length && (
                             <button
                               type="button"
-                              onClick={() => setSelectedEtapas(['edi', 'ep1', 'ep2'])}
+                              onClick={() => setSelectedEtapas(etapasLista.map((e) => e.key))}
                               className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer ml-1"
                             >
-                              Ver todas (3)
+                              Ver todas ({etapasLista.length})
                             </button>
                           )}
 
@@ -1844,19 +1826,14 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                                 ? 'sm:grid-cols-1 max-w-md mx-auto w-full'
                                 : etapasListaVisible.length === 2
                                 ? 'sm:grid-cols-2 max-w-3xl mx-auto w-full'
+                                : etapasListaVisible.length >= 4
+                                ? 'sm:grid-cols-2 lg:grid-cols-4'
                                 : 'sm:grid-cols-3'
                             } gap-3.5`}
                           >
                             {etapasListaVisible.map((item) => {
-                              let badgeBg = 'bg-blue-50 text-blue-700 border-blue-200/70';
-                              let borderHover = 'hover:border-blue-300';
-                              if (item.key === 'ep1') {
-                                badgeBg = 'bg-amber-50 text-amber-700 border-amber-200/70';
-                                borderHover = 'hover:border-amber-300';
-                              } else if (item.key === 'ep2') {
-                                badgeBg = 'bg-emerald-50 text-emerald-700 border-emerald-200/70';
-                                borderHover = 'hover:border-emerald-300';
-                              }
+                              const badgeBg = item.palette.cardBadge;
+                              const borderHover = item.palette.cardBorderHover;
 
                               return (
                                 <div
@@ -2096,7 +2073,7 @@ export const DirectorTendenciasTab: React.FC<DirectorTendenciasTabProps> = ({
                         <div className="flex items-center gap-3 p-4 bg-white rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs sm:text-sm">
                           <MdInfoOutline className="w-5 h-5 text-blue-500 shrink-0" />
                           <span>
-                            Aún no se cuenta con registros de evaluaciones EDI, EP1 o EP2 aplicadas para generar la curva longitudinal de {radarTitle}. Los datos se actualizarán automáticamente a medida que se rindan las pruebas en la institución.
+                            Aún no se cuenta con registros de evaluaciones {etapasLista.map((e) => e.codigo).join(', ')} aplicadas para generar la curva longitudinal de {radarTitle}. Los datos se actualizarán automáticamente a medida que se rindan las pruebas en la institución.
                           </span>
                         </div>
                       )}

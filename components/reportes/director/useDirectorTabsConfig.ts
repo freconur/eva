@@ -111,14 +111,14 @@ export const resolveEvaluacionNivel = (evaluacion: any): EvolucionNivelId | null
   return null;
 };
 
-export const isEvolucionVisibleForRole = (
-  evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
+const isRoleEnabledForEvaluacionNivel = (
+  rolePermissions: Partial<EvolucionExportPermissions> | undefined,
   role: EvolucionExportRole,
-  evolucionNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>,
+  nivelesByRole: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>> | undefined,
   evaluacion?: any
 ): boolean => {
-  if (evolucionVisibilityByRole?.[role] === false) return false;
-  const roleNivelesRaw = evolucionNivelesByRole?.[role];
+  if (rolePermissions?.[role] === false) return false;
+  const roleNivelesRaw = nivelesByRole?.[role];
   if (!evaluacion && !roleNivelesRaw) return true;
   const nivelesConfig = normalizeEvolucionNivelesConfig(roleNivelesRaw);
   const nivelEvaluacion = resolveEvaluacionNivel(evaluacion);
@@ -127,6 +127,27 @@ export const isEvolucionVisibleForRole = (
   }
   return NIVELES_INSTITUCION_EVOLUCION.some((n) => nivelesConfig[n.id]);
 };
+
+export const isEvolucionVisibleForRole = (
+  evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
+  role: EvolucionExportRole,
+  evolucionNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>,
+  evaluacion?: any
+): boolean =>
+  isRoleEnabledForEvaluacionNivel(evolucionVisibilityByRole, role, evolucionNivelesByRole, evaluacion);
+
+export const isEvolucionExportAllowedForRole = (
+  evolucionExportByRole: Partial<EvolucionExportPermissions> | undefined,
+  role: EvolucionExportRole,
+  evolucionExportNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>,
+  evaluacion?: any
+): boolean =>
+  isRoleEnabledForEvaluacionNivel(
+    evolucionExportByRole,
+    role,
+    evolucionExportNivelesByRole,
+    evaluacion
+  );
 
 export const isEvolucionVisibleForEspecialista = (
   evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
@@ -149,6 +170,7 @@ export interface DirectorTabsConfig {
   evolucionNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>;
   evolucionEspecialistaNiveles?: Partial<EvolucionNivelesConfig>;
   evolucionExportByRole?: Partial<EvolucionExportPermissions>;
+  evolucionExportNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>;
   evolucionQrByRole?: Partial<EvolucionExportPermissions>;
   evolucionPhotosByRole?: Partial<EvolucionExportPermissions>;
   updatedAt?: string;
@@ -175,6 +197,9 @@ export const useDirectorTabsConfig = () => {
   );
   const [evolucionExportByRole, setEvolucionExportByRole] = useState<EvolucionExportPermissions>(
     DEFAULT_EVOLUCION_EXPORT_BY_ROLE
+  );
+  const [evolucionExportNivelesByRole, setEvolucionExportNivelesByRole] = useState<EvolucionNivelesByRole>(
+    DEFAULT_EVOLUCION_NIVELES_BY_ROLE
   );
   const [evolucionQrByRole, setEvolucionQrByRole] = useState<EvolucionExportPermissions>(
     DEFAULT_EVOLUCION_QR_BY_ROLE
@@ -251,6 +276,15 @@ export const useDirectorTabsConfig = () => {
             setEvolucionExportByRole({
               ...DEFAULT_EVOLUCION_EXPORT_BY_ROLE,
               ...data.evolucionExportByRole,
+            });
+          }
+          if (data?.evolucionExportNivelesByRole) {
+            setEvolucionExportNivelesByRole({
+              docente: normalizeEvolucionNivelesConfig(data.evolucionExportNivelesByRole.docente),
+              director: normalizeEvolucionNivelesConfig(data.evolucionExportNivelesByRole.director),
+              especialista: normalizeEvolucionNivelesConfig(
+                data.evolucionExportNivelesByRole.especialista
+              ),
             });
           }
           if (data?.evolucionQrByRole) {
@@ -568,14 +602,17 @@ export const useDirectorTabsConfig = () => {
     [saveEvolucionRoleSetting]
   );
 
-  const saveEvolucionNivelByRole = useCallback(
+  const saveEvolucionNivelSetting = useCallback(
     async (
+      field: 'evolucionNivelesByRole' | 'evolucionExportNivelesByRole',
       role: EvolucionExportRole,
       nivelId: EvolucionNivelId,
-      enabled: boolean
+      enabled: boolean,
+      setter: Dispatch<SetStateAction<EvolucionNivelesByRole>>,
+      subjectLabel: string
     ): Promise<boolean> => {
       setIsSaving(true);
-      setEvolucionNivelesByRole((prev) => ({
+      setter((prev) => ({
         ...prev,
         [role]: {
           ...prev[role],
@@ -588,7 +625,7 @@ export const useDirectorTabsConfig = () => {
         const configDocRef = doc(db, 'configuraciones', 'reporte_director_tabs');
 
         const payload: Record<string, any> = {
-          evolucionNivelesByRole: {
+          [field]: {
             [role]: {
               [nivelId]: enabled,
             },
@@ -596,7 +633,7 @@ export const useDirectorTabsConfig = () => {
           updatedAt: new Date().toISOString(),
           updatedBy: currentUserData?.dni || 'admin',
         };
-        if (role === 'especialista') {
+        if (field === 'evolucionNivelesByRole' && role === 'especialista') {
           payload.evolucionEspecialistaNiveles = {
             [nivelId]: enabled,
           };
@@ -612,13 +649,13 @@ export const useDirectorTabsConfig = () => {
         const nivelLabel =
           NIVELES_INSTITUCION_EVOLUCION.find((n) => n.id === nivelId)?.label || `Nivel ${nivelId}`;
         toast.success(
-          `Evolución de Estudiantes para ${roleLabels[role]} en ${nivelLabel} ${enabled ? 'habilitada' : 'deshabilitada'}.`
+          `${subjectLabel} para ${roleLabels[role]} en ${nivelLabel} ${enabled ? 'habilitada' : 'deshabilitada'}.`
         );
         return true;
       } catch (error: any) {
-        console.error('Error al guardar nivel de Evolución por rol:', error);
+        console.error(`Error al guardar ${field} por rol:`, error);
         toast.error(`Error al guardar en base de datos: ${error.message || 'Error desconocido'}`);
-        setEvolucionNivelesByRole((prev) => ({
+        setter((prev) => ({
           ...prev,
           [role]: {
             ...prev[role],
@@ -631,6 +668,32 @@ export const useDirectorTabsConfig = () => {
       }
     },
     [currentUserData]
+  );
+
+  const saveEvolucionNivelByRole = useCallback(
+    (role: EvolucionExportRole, nivelId: EvolucionNivelId, enabled: boolean) =>
+      saveEvolucionNivelSetting(
+        'evolucionNivelesByRole',
+        role,
+        nivelId,
+        enabled,
+        setEvolucionNivelesByRole,
+        'Evolución de Estudiantes'
+      ),
+    [saveEvolucionNivelSetting]
+  );
+
+  const saveEvolucionExportNivelByRole = useCallback(
+    (role: EvolucionExportRole, nivelId: EvolucionNivelId, enabled: boolean) =>
+      saveEvolucionNivelSetting(
+        'evolucionExportNivelesByRole',
+        role,
+        nivelId,
+        enabled,
+        setEvolucionExportNivelesByRole,
+        'Descarga PDF e impresión'
+      ),
+    [saveEvolucionNivelSetting]
   );
 
   const saveEvolucionEspecialistaNivel = useCallback(
@@ -647,6 +710,7 @@ export const useDirectorTabsConfig = () => {
     evolucionNivelesByRole,
     evolucionEspecialistaNiveles: evolucionNivelesByRole.especialista,
     evolucionExportByRole,
+    evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
     categoriaLabels,
@@ -659,6 +723,7 @@ export const useDirectorTabsConfig = () => {
     saveTabVisibility,
     saveEvolucionVisibilityByRole,
     saveEvolucionNivelByRole,
+    saveEvolucionExportNivelByRole,
     saveEvolucionEspecialistaNivel,
     saveEvolucionExportByRole,
     saveEvolucionQrByRole,

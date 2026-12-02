@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MdPrint,
@@ -50,6 +50,8 @@ import { converSeccion, getGradoTexto } from '@/fuctions/regiones';
 import {
   useDocenteEvolucionEstudiantes,
   EstudianteEvolutivo,
+  matchesEvaluacionGrado,
+  getDniLookupVariants,
 } from '@/components/reportes/estudiante/useDocenteEvolucionEstudiantes';
 import {
   DocenteActuacionesRadarChart,
@@ -203,11 +205,76 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     evaluacionesDb,
     dniDirector,
     currentEstudiantes,
+    docentesDeDirectores,
     yearSelected,
     monthSelected,
     isDemoMode,
     preguntasRespuestas,
   });
+
+  // Conjunto normalizado de DNIs de docentes que pertenecen al Director actual (si docentesDeDirectores está cargado)
+  const directorDocenteDnisSet = useMemo(() => {
+    const set = new Set<string>();
+    (docentesDeDirectores || []).forEach((d: any) => {
+      const raw = String(d?.dni || d?.id || '').trim();
+      getDniLookupVariants(raw).forEach((v) => set.add(v));
+    });
+    return set;
+  }, [docentesDeDirectores]);
+
+  // Garantizar aislamiento por grado de la evaluación activa y docentes que pertenecen al Director
+  const estudiantesDelGrado = useMemo(() => {
+    return estudiantesEvolutivos.filter((est) => {
+      if (!matchesEvaluacionGrado(est.grado, evaluacion?.grado)) {
+        return false;
+      }
+      if (directorDocenteDnisSet.size > 0) {
+        const docDni = String(est.dniDocente || '').trim();
+        if (docDni && docDni !== 'DOCENTE_IE') {
+          const belongs = getDniLookupVariants(docDni).some((v) =>
+            directorDocenteDnisSet.has(v)
+          );
+          if (!belongs) return false;
+        }
+      }
+      return true;
+    });
+  }, [estudiantesEvolutivos, evaluacion?.grado, directorDocenteDnisSet]);
+
+  // Detectar si una misma sección comparte múltiples docentes para separarlos en aulas independientes
+  const multiTeacherSections = useMemo(() => {
+    const docentesPorSec = new Map<string, Set<string>>();
+    estudiantesDelGrado.forEach((est) => {
+      const rawSec = String(est.seccion || 'sin_seccion').trim();
+      const docDni = String(est.dniDocente || '').trim();
+      if (!docDni || docDni === 'DOCENTE_IE') return;
+      const canonicalDoc = /^\d+$/.test(docDni) ? String(Number(docDni)) : docDni;
+      if (!docentesPorSec.has(rawSec)) {
+        docentesPorSec.set(rawSec, new Set());
+      }
+      docentesPorSec.get(rawSec)!.add(canonicalDoc);
+    });
+    const set = new Set<string>();
+    docentesPorSec.forEach((docSet, rawSec) => {
+      if (docSet.size > 1) set.add(rawSec);
+    });
+    return set;
+  }, [estudiantesDelGrado]);
+
+  const resolveSeccionGroupKey = useCallback(
+    (est: EstudianteEvolutivo): string => {
+      const rawSec = String(est.seccion || 'sin_seccion').trim();
+      if (multiTeacherSections.has(rawSec)) {
+        const docDni = String(est.dniDocente || '').trim();
+        if (docDni && docDni !== 'DOCENTE_IE') {
+          const canonicalDoc = /^\d+$/.test(docDni) ? String(Number(docDni)) : docDni;
+          return `${rawSec}__${canonicalDoc}`;
+        }
+      }
+      return rawSec;
+    },
+    [multiTeacherSections]
+  );
 
   // Filtros de navegación
   const [selectedSeccion, setSelectedSeccion] = useState<string>(''); // '' = Todos los salones
@@ -357,25 +424,32 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       }
     >();
 
-    estudiantesEvolutivos.forEach((est) => {
-      const secKey = String(est.seccion || 'sin_seccion').trim();
+    estudiantesDelGrado.forEach((est) => {
+      const rawSecKey = String(est.seccion || 'sin_seccion').trim();
+      const secKey = resolveSeccionGroupKey(est);
       let secItem = map.get(secKey);
       if (!secItem) {
         let secLabel = 'Sección no esp.';
-        if (secKey !== 'sin_seccion') {
-          const numSec = Number(secKey);
-          secLabel = `Sección ${converSeccion(numSec) || secKey}`;
+        if (rawSecKey !== 'sin_seccion') {
+          const numSec = Number(rawSecKey);
+          secLabel = `Sección ${converSeccion(numSec) || rawSecKey}`;
         }
 
-        // Buscar nombre del docente a cargo de esta sección
+        // Buscar nombre del docente a cargo de esta sección (soportando DNIs con/sin cero inicial)
         let docNombre = 'Docente asignado';
-        const docDni = est.dniDocente || '';
-        if (docDni && docentesMap.has(docDni)) {
-          docNombre = docentesMap.get(docDni)!;
-        } else if (docDni) {
-          const foundDoc = docentesDeDirectores.find((d: any) => String(d.dni) === docDni);
-          if (foundDoc) {
-            docNombre = `${foundDoc.nombres || ''} ${foundDoc.apellidos || ''}`.trim() || docNombre;
+        const docDni = String(est.dniDocente || '').trim();
+        if (docDni) {
+          const variants = getDniLookupVariants(docDni);
+          const matchedFromMap = variants.map((v) => docentesMap.get(v)).find(Boolean);
+          if (matchedFromMap) {
+            docNombre = matchedFromMap;
+          } else {
+            const foundDoc = docentesDeDirectores.find((d: any) =>
+              variants.includes(String(d.dni || d.id || '').trim())
+            );
+            if (foundDoc) {
+              docNombre = `${foundDoc.nombres || ''} ${foundDoc.apellidos || ''}`.trim() || docNombre;
+            }
           }
         }
 
@@ -417,8 +491,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       };
     });
 
-    return list.sort((a, b) => a.label.localeCompare(b.label));
-  }, [estudiantesEvolutivos, docentesMap, docentesDeDirectores]);
+    return list.sort((a, b) => a.label.localeCompare(b.label) || a.docenteNombre.localeCompare(b.docenteNombre));
+  }, [estudiantesDelGrado, resolveSeccionGroupKey, docentesMap, docentesDeDirectores]);
 
   // Inicializar seleccionando únicamente las primeras 3 secciones para el radar
   useEffect(() => {
@@ -538,12 +612,12 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       };
     };
 
-    // Promedio Institucional Global (Todas las secciones)
+    // Promedio Institucional Global (Todas las secciones del grado)
     result['__global__'] = procesarGrupo(
       '__global__',
       'Promedio Institucional (Todas las Aulas)',
       'Todos los docentes',
-      estudiantesEvolutivos
+      estudiantesDelGrado
     );
 
     // Medias individuales por cada sección registrada
@@ -552,7 +626,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     });
 
     return result;
-  }, [estudiantesEvolutivos, etapasConfiguradas, catalogoActuaciones, seccionesResumen]);
+  }, [estudiantesDelGrado, etapasConfiguradas, catalogoActuaciones, seccionesResumen]);
 
   // 1.2 Configuración de datasets dinámicos para el Radar de Comparativa de Salones en Chart.js
   const seccionRadarChartData = useMemo(() => {
@@ -626,18 +700,18 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       if (secObj && secObj.estudiantes.length > 0) return secObj.estudiantes;
     }
     if (showIeBenchmark) {
-      return estudiantesEvolutivos;
+      return estudiantesDelGrado;
     }
     const activeSecIds = new Set(
       seccionesResumen.filter((s) => activeCompareSections[s.id] ?? false).map((s) => s.id)
     );
     if (activeSecIds.size > 0) {
-      return estudiantesEvolutivos.filter((e) =>
-        activeSecIds.has(String(e.seccion || 'sin_seccion').trim())
+      return estudiantesDelGrado.filter((e) =>
+        activeSecIds.has(resolveSeccionGroupKey(e))
       );
     }
-    return estudiantesEvolutivos;
-  }, [selectedSeccion, seccionesResumen, showIeBenchmark, activeCompareSections, estudiantesEvolutivos]);
+    return estudiantesDelGrado;
+  }, [selectedSeccion, seccionesResumen, showIeBenchmark, activeCompareSections, estudiantesDelGrado, resolveSeccionGroupKey]);
 
   // Distribución real individual de estudiantes por cada nivel de logro pedagógico en la etapa seleccionada
   const distribucionPorActuacionMap = useMemo(() => {
@@ -792,8 +866,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       const found = seccionesResumen.find((s) => s.id === targetId);
       if (found && found.estudiantes.length > 0) return found.estudiantes;
     }
-    return estudiantesEvolutivos;
-  }, [modalSeccionId, selectedSeccion, seccionesResumen, estudiantesEvolutivos]);
+    return estudiantesDelGrado;
+  }, [modalSeccionId, selectedSeccion, seccionesResumen, estudiantesDelGrado]);
 
   const modalStudentIndex = useMemo(() => {
     if (!modalStudentDni || modalSectionStudents.length === 0) return 0;
@@ -853,8 +927,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       const found = seccionesResumen.find((s) => s.id === activeSecId);
       if (found && found.estudiantes.length > 0) return found.estudiantes;
     }
-    return estudiantesEvolutivos;
-  }, [isModalOpen, modalSeccionId, selectedSeccion, seccionesResumen, estudiantesEvolutivos, spotlightScopeOverride]);
+    return estudiantesDelGrado;
+  }, [isModalOpen, modalSeccionId, selectedSeccion, seccionesResumen, estudiantesDelGrado, spotlightScopeOverride]);
 
   const activeSpotlightSectionLabel = useMemo(() => {
     const activeSecId = isModalOpen ? modalSeccionId : (selectedSeccion || modalSeccionId);
@@ -871,7 +945,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
 
   const handleSelectSpotlightStudent = (est: EstudianteEvolutivo) => {
     setModalStudentDni(est.dni);
-    const secKey = String(est.seccion || '').trim();
+    const secKey = resolveSeccionGroupKey(est);
     if (secKey && secKey !== 'sin_seccion') {
       setModalSeccionId(secKey);
       setSelectedSeccion(secKey);
@@ -1034,7 +1108,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       return item ? item.puntaje : null;
     });
 
-    const targetSecKey = student.seccion ? String(student.seccion).trim() : modalSeccionId || selectedSeccion || '__global__';
+    const targetSecKey = student.seccion ? resolveSeccionGroupKey(student) : modalSeccionId || selectedSeccion || '__global__';
     const secMetrica = seccionEtapasMetricasMap[targetSecKey] || seccionEtapasMetricasMap['__global__'];
 
     const dataAula = visibleEtapas.map((et) => {
@@ -1174,7 +1248,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       }
     }
 
-    const secKey = estudiante.seccion ? String(estudiante.seccion).trim() : '';
+    const secKey = estudiante.seccion ? resolveSeccionGroupKey(estudiante) : '';
     const secObj = secKey ? seccionesResumen.find((s) => s.id === secKey) : null;
     const aulaPromedio = secObj?.promedioActual || 0;
 
@@ -1545,7 +1619,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       </div>
                     </td>
                     <td className="py-3 px-3.5 text-center font-extrabold text-slate-900">
-                      {estudiantesEvolutivos.length} <span className="text-[10px] text-slate-500 font-normal">alumnos</span>
+                      {estudiantesDelGrado.length} <span className="text-[10px] text-slate-500 font-normal">alumnos</span>
                     </td>
                     {etapasConfiguradas.map((etapa) => {
                       const ieMetrica = seccionEtapasMetricasMap['__global__']?.etapas[etapa.key];
@@ -1897,7 +1971,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       <span className="text-[9px] font-normal text-slate-400">pts</span>
                     </span>
                     <span className="text-[10px] text-slate-500">
-                      {estudiantesEvolutivos.length} evaluados
+                      {estudiantesDelGrado.length} evaluados
                     </span>
                   </div>
                 </button>
@@ -2228,7 +2302,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     >
                       {seccionesResumen.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.label} ({s.total} alumnos)
+                          {s.id.includes('__') ? `${s.label} • Prof. ${s.docenteNombre}` : s.label} ({s.total} alumnos)
                         </option>
                       ))}
                     </select>

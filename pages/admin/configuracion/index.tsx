@@ -25,11 +25,13 @@ const ConfiguracionPage = () => {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
     evolucionExportByRole,
+    evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
     saveEvolucionVisibilityByRole,
     saveEvolucionNivelByRole,
     saveEvolucionExportByRole,
+    saveEvolucionExportNivelByRole,
     saveEvolucionQrByRole,
     saveEvolucionPhotosByRole,
     isSaving,
@@ -67,12 +69,14 @@ const ConfiguracionPage = () => {
           evolucionVisibilityByRole={evolucionVisibilityByRole}
           evolucionNivelesByRole={evolucionNivelesByRole}
           evolucionExportByRole={evolucionExportByRole}
+          evolucionExportNivelesByRole={evolucionExportNivelesByRole}
           evolucionQrByRole={evolucionQrByRole}
           evolucionPhotosByRole={evolucionPhotosByRole}
           isSaving={isSaving}
           onToggleVisibilityRole={saveEvolucionVisibilityByRole}
           onToggleNivelRole={saveEvolucionNivelByRole}
           onToggleExportRole={saveEvolucionExportByRole}
+          onToggleExportNivelRole={saveEvolucionExportNivelByRole}
           onToggleQrRole={saveEvolucionQrByRole}
           onTogglePhotosRole={saveEvolucionPhotosByRole}
         />

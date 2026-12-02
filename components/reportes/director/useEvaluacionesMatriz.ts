@@ -6,10 +6,179 @@ import {
   BaremoDecisiones,
   DEFAULT_BAREMO_DECISIONES,
 } from '@/components/modals/ConfigurarBaremoModal';
-import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
+import {
+  EtapaMatrizConfig,
+  GradoConfigAssignment,
+  getEtapasFromConfig,
+} from '@/components/modals/ConfigurarMatrizModal';
 import { toast } from 'react-toastify';
 
 export type EtapaKey = 'edi' | 'ep1' | 'ep2' | 'ep3' | string;
+
+/**
+ * Normaliza el nombre corto de una etapa para etiquetas en selectores y gráficos.
+ */
+export const getEtapaNombreCorto = (
+  etapa: Pick<EtapaMatrizConfig, 'id' | 'codigo' | 'nombre'>
+): string => {
+  const id = (etapa.id || etapa.codigo || '').toLowerCase();
+  const nombre = (etapa.nombre || '').trim();
+  if (id === 'edi' && (!nombre || /diagn[oó]stic/i.test(nombre))) {
+    return 'Diagnóstica';
+  }
+  const epMatch = id.match(/^ep(\d+)$/i);
+  if (epMatch && (!nombre || /^evaluaci[oó]n\s+progresiva\s+\d+$/i.test(nombre))) {
+    return `Progresiva ${epMatch[1]}`;
+  }
+  if (nombre) {
+    return nombre.replace(/^Evaluaci[oó]n\s+(?:de\s+)?/i, '').trim() || nombre;
+  }
+  return (etapa.codigo || id).toUpperCase();
+};
+
+export const formatEtapaOptionLabel = (
+  etapa: Pick<EtapaMatrizConfig, 'id' | 'codigo' | 'nombre'>
+): string => {
+  const code = (etapa.codigo || etapa.id || '').toUpperCase();
+  return `${code} · ${getEtapaNombreCorto(etapa)}`;
+};
+
+export const formatEtapaTendenciasLabel = (
+  etapa: Pick<EtapaMatrizConfig, 'id' | 'codigo' | 'nombre'>
+): string => {
+  const code = (etapa.codigo || etapa.id || '').toUpperCase();
+  return `${code} (${getEtapaNombreCorto(etapa)})`;
+};
+
+/**
+ * Determina si una asignación de grado/categoría tiene al menos una evaluación asignada
+ * en cualquiera de sus etapas (legadas o dinámicas).
+ */
+export const hasEvaluacionAsignadaEnMatriz = (
+  asgn?: GradoConfigAssignment | null
+): boolean => {
+  if (!asgn) return false;
+  const etapas = getEtapasFromConfig(asgn);
+  if (etapas.some((et) => Boolean(et.evaluacionId && et.evaluacionId.trim()))) {
+    return true;
+  }
+  return Boolean(asgn.ediId || asgn.ep1Id || asgn.ep2Id);
+};
+
+/**
+ * Resuelve el ID de evaluación preferido dentro de una asignación de matriz.
+ */
+export const resolvePreferredEvalIdFromAssignment = (
+  asgn?: GradoConfigAssignment | null,
+  preferredEtapaKey?: string
+): string | undefined => {
+  if (!asgn) return undefined;
+  const etapas = getEtapasFromConfig(asgn);
+  if (preferredEtapaKey) {
+    const matched = etapas.find(
+      (e) =>
+        e.id.toLowerCase() === preferredEtapaKey.toLowerCase() &&
+        Boolean(e.evaluacionId && e.evaluacionId.trim())
+    );
+    if (matched?.evaluacionId) return matched.evaluacionId;
+  }
+  const ep1 = etapas.find(
+    (e) => e.id.toLowerCase() === 'ep1' && Boolean(e.evaluacionId && e.evaluacionId.trim())
+  );
+  if (ep1?.evaluacionId) return ep1.evaluacionId;
+  const firstConfigured = etapas.find((e) => Boolean(e.evaluacionId && e.evaluacionId.trim()));
+  if (firstConfigured?.evaluacionId) return firstConfigured.evaluacionId;
+  return asgn.ep1Id || asgn.ediId || asgn.ep2Id || undefined;
+};
+
+export interface EtapaVisualPalette {
+  barBg: string;
+  barBorder: string;
+  lineBorder: string;
+  lineBg: string;
+  pillActive: string;
+  pillOutline: string;
+  cardBadge: string;
+  cardBorderHover: string;
+}
+
+const ETAPA_PALETTES: EtapaVisualPalette[] = [
+  {
+    barBg: 'rgba(59, 130, 246, 0.85)',
+    barBorder: '#2563eb',
+    lineBorder: '#2563eb',
+    lineBg: 'rgba(37, 99, 235, 0.1)',
+    pillActive: 'bg-blue-600 text-white border-blue-600 shadow-2xs',
+    pillOutline: 'text-blue-700 bg-blue-50 border-blue-300',
+    cardBadge: 'bg-blue-50 text-blue-700 border-blue-200/70',
+    cardBorderHover: 'hover:border-blue-300',
+  },
+  {
+    barBg: 'rgba(245, 158, 11, 0.85)',
+    barBorder: '#d97706',
+    lineBorder: '#d97706',
+    lineBg: 'rgba(217, 119, 6, 0.1)',
+    pillActive: 'bg-amber-500 text-white border-amber-500 shadow-2xs',
+    pillOutline: 'text-amber-700 bg-amber-50 border-amber-300',
+    cardBadge: 'bg-amber-50 text-amber-700 border-amber-200/70',
+    cardBorderHover: 'hover:border-amber-300',
+  },
+  {
+    barBg: 'rgba(16, 185, 129, 0.85)',
+    barBorder: '#059669',
+    lineBorder: '#059669',
+    lineBg: 'rgba(5, 150, 105, 0.1)',
+    pillActive: 'bg-emerald-600 text-white border-emerald-600 shadow-2xs',
+    pillOutline: 'text-emerald-700 bg-emerald-50 border-emerald-300',
+    cardBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200/70',
+    cardBorderHover: 'hover:border-emerald-300',
+  },
+  {
+    barBg: 'rgba(139, 92, 246, 0.85)',
+    barBorder: '#7c3aed',
+    lineBorder: '#7c3aed',
+    lineBg: 'rgba(124, 58, 237, 0.1)',
+    pillActive: 'bg-violet-600 text-white border-violet-600 shadow-2xs',
+    pillOutline: 'text-violet-700 bg-violet-50 border-violet-300',
+    cardBadge: 'bg-violet-50 text-violet-700 border-violet-200/70',
+    cardBorderHover: 'hover:border-violet-300',
+  },
+  {
+    barBg: 'rgba(236, 72, 153, 0.85)',
+    barBorder: '#db2777',
+    lineBorder: '#db2777',
+    lineBg: 'rgba(219, 39, 119, 0.1)',
+    pillActive: 'bg-pink-600 text-white border-pink-600 shadow-2xs',
+    pillOutline: 'text-pink-700 bg-pink-50 border-pink-300',
+    cardBadge: 'bg-pink-50 text-pink-700 border-pink-200/70',
+    cardBorderHover: 'hover:border-pink-300',
+  },
+  {
+    barBg: 'rgba(99, 102, 241, 0.85)',
+    barBorder: '#4f46e5',
+    lineBorder: '#4f46e5',
+    lineBg: 'rgba(79, 70, 229, 0.1)',
+    pillActive: 'bg-indigo-600 text-white border-indigo-600 shadow-2xs',
+    pillOutline: 'text-indigo-700 bg-indigo-50 border-indigo-300',
+    cardBadge: 'bg-indigo-50 text-indigo-700 border-indigo-200/70',
+    cardBorderHover: 'hover:border-indigo-300',
+  },
+];
+
+export const getEtapaPalette = (stageKey: string, idx: number = 0): EtapaVisualPalette => {
+  const k = (stageKey || '').toLowerCase();
+  if (k === 'edi') return ETAPA_PALETTES[0];
+  if (k === 'ep1') return ETAPA_PALETTES[1];
+  if (k === 'ep2') return ETAPA_PALETTES[2];
+  if (k === 'ep3') return ETAPA_PALETTES[3];
+  if (k === 'es') return ETAPA_PALETTES[4];
+  const epMatch = k.match(/^ep(\d+)$/);
+  if (epMatch) {
+    const num = parseInt(epMatch[1], 10);
+    return ETAPA_PALETTES[num % ETAPA_PALETTES.length];
+  }
+  return ETAPA_PALETTES[idx % ETAPA_PALETTES.length];
+};
 
 /**
  * Determina si una evaluación está configurada en algún slot longitudinal (EDI, EP1, EP2, EP3, etc.)
@@ -117,14 +286,20 @@ export const useEvaluacionesMatriz = ({
     );
   }, [effectiveGrado, effectiveCategoriaId, matrizConfigGrados]);
 
-  const ediId: string | undefined = gradoAssignment?.ediId;
-  const ep1Id: string | undefined = gradoAssignment?.ep1Id;
-  const ep2Id: string | undefined = gradoAssignment?.ep2Id;
+  const etapasConfig = useMemo<EtapaMatrizConfig[]>(() => {
+    return getEtapasFromConfig(gradoAssignment || undefined);
+  }, [gradoAssignment]);
+
+  const assignedEvalIds = useMemo(() => {
+    return etapasConfig
+      .map((e) => (e.evaluacionId || '').trim())
+      .filter((id): id is string => Boolean(id));
+  }, [etapasConfig]);
 
   // 3. Fallback: Si alguna evaluación asignada no está en evaluacionesDb, cargarla individualmente
   useEffect(() => {
-    const idsToFetch = [ediId, ep1Id, ep2Id].filter(
-      (id): id is string => !!id && !evaluacionesDb.some((e) => e.id === id) && !fetchedEvaluationsMap[id]
+    const idsToFetch = assignedEvalIds.filter(
+      (id) => !evaluacionesDb.some((e) => e.id === id) && !fetchedEvaluationsMap[id]
     );
 
     if (idsToFetch.length === 0) return;
@@ -156,9 +331,9 @@ export const useEvaluacionesMatriz = ({
     return () => {
       isMounted = false;
     };
-  }, [ediId, ep1Id, ep2Id, evaluacionesDb, fetchedEvaluationsMap]);
+  }, [assignedEvalIds, evaluacionesDb, fetchedEvaluationsMap]);
 
-  // 4. Resolver las instancias de evaluación
+  // 4. Resolver las instancias de evaluación por etapa
   const findEval = useCallback(
     (id?: string): Evaluaciones | null => {
       if (!id) return null;
@@ -170,66 +345,62 @@ export const useEvaluacionesMatriz = ({
     [evaluacion, evaluacionesDb, fetchedEvaluationsMap]
   );
 
-  const evalEdi = useMemo(() => findEval(ediId), [findEval, ediId]);
-  const evalEp1 = useMemo(() => findEval(ep1Id), [findEval, ep1Id]);
-  const evalEp2 = useMemo(() => findEval(ep2Id), [findEval, ep2Id]);
+  const evalByEtapa = useMemo(() => {
+    const map: Record<string, Evaluaciones | null> = {};
+    etapasConfig.forEach((et) => {
+      map[et.id] = findEval(et.evaluacionId);
+    });
+    return map;
+  }, [etapasConfig, findEval]);
 
-  // 5. Determinar la etapa activa
+  const evalEdi = useMemo(() => evalByEtapa['edi'] || findEval(gradoAssignment?.ediId), [evalByEtapa, findEval, gradoAssignment?.ediId]);
+  const evalEp1 = useMemo(() => evalByEtapa['ep1'] || findEval(gradoAssignment?.ep1Id), [evalByEtapa, findEval, gradoAssignment?.ep1Id]);
+  const evalEp2 = useMemo(() => evalByEtapa['ep2'] || findEval(gradoAssignment?.ep2Id), [evalByEtapa, findEval, gradoAssignment?.ep2Id]);
+
+  // 5. Determinar la etapa activa dinámicamente
   const selectedEtapa = useMemo<EtapaKey>(() => {
     if (evaluacion?.id) {
-      if (ediId && evaluacion.id === ediId) return 'edi';
-      if (ep1Id && evaluacion.id === ep1Id) return 'ep1';
-      if (ep2Id && evaluacion.id === ep2Id) return 'ep2';
+      const matched = etapasConfig.find((et) => et.evaluacionId === evaluacion.id);
+      if (matched) return matched.id;
+
       const name = (evaluacion.nombre || '').toLowerCase();
       if (name.includes('diagnostica') || name.includes('edi')) return 'edi';
-      if (name.includes('progresiva 1') || name.includes('ep1')) return 'ep1';
-      if (name.includes('progresiva 2') || name.includes('ep2')) return 'ep2';
+      const progMatch = name.match(/progresiva\s*(\d+)|ep\s*(\d+)/i);
+      if (progMatch) {
+        const num = progMatch[1] || progMatch[2];
+        return `ep${num}`;
+      }
+      if (name.includes('salida')) {
+        const salidaEtapa = etapasConfig.find((et) => et.id.toLowerCase() === 'es');
+        if (salidaEtapa) return salidaEtapa.id;
+      }
     }
-    if (evalEp1) return 'ep1';
-    if (evalEdi) return 'edi';
-    if (evalEp2) return 'ep2';
-    return 'ep1';
-  }, [evaluacion?.id, evaluacion?.nombre, ediId, ep1Id, ep2Id, evalEdi, evalEp1, evalEp2]);
+    if (evalByEtapa['ep1']) return 'ep1';
+    if (evalByEtapa['edi']) return 'edi';
+    const firstWithEval = etapasConfig.find((et) => Boolean(evalByEtapa[et.id]));
+    if (firstWithEval) return firstWithEval.id;
+    return etapasConfig[0]?.id || 'ep1';
+  }, [evaluacion?.id, evaluacion?.nombre, etapasConfig, evalByEtapa]);
 
-  // 6. Opciones para el selector de evaluación
+  // 6. Opciones dinámicas para el selector de evaluación
   const etapaOptions: FilterOption[] = useMemo(() => {
-    return [
-      {
-        value: 'edi',
-        label: 'EDI · Diagnóstica',
-        badge: evalEdi ? '✓ Asignada' : 'Sin asignar',
-        badgeType: evalEdi ? 'success' : 'neutral',
-      },
-      {
-        value: 'ep1',
-        label: 'EP1 · Progresiva 1',
-        badge: evalEp1 ? '✓ Asignada' : 'Sin asignar',
-        badgeType: evalEp1 ? 'success' : 'neutral',
-      },
-      {
-        value: 'ep2',
-        label: 'EP2 · Progresiva 2',
-        badge: evalEp2 ? '✓ Asignada' : 'Sin asignar',
-        badgeType: evalEp2 ? 'success' : 'neutral',
-      },
-    ];
-  }, [evalEdi, evalEp1, evalEp2]);
+    return etapasConfig.map((et) => {
+      const evalObj = evalByEtapa[et.id];
+      return {
+        value: et.id,
+        label: formatEtapaOptionLabel(et),
+        badge: evalObj ? '✓ Asignada' : 'Sin asignar',
+        badgeType: (evalObj ? 'success' : 'neutral') as 'success' | 'neutral',
+      };
+    });
+  }, [etapasConfig, evalByEtapa]);
 
   // 7. Handler para cambiar de etapa
   const handleSelectEtapa = useCallback(
-    (etapa: string) => {
-      let target: Evaluaciones | null = null;
-      let label = '';
-      if (etapa === 'edi') {
-        target = evalEdi;
-        label = 'Diagnóstica (EDI)';
-      } else if (etapa === 'ep1') {
-        target = evalEp1;
-        label = 'Progresiva 1 (EP1)';
-      } else if (etapa === 'ep2') {
-        target = evalEp2;
-        label = 'Progresiva 2 (EP2)';
-      }
+    (etapaKey: string) => {
+      const etapaObj = etapasConfig.find((et) => et.id === etapaKey);
+      const target = evalByEtapa[etapaKey] || null;
+      const label = etapaObj ? formatEtapaTendenciasLabel(etapaObj) : etapaKey.toUpperCase();
 
       if (!target) {
         toast.info(
@@ -250,7 +421,7 @@ export const useEvaluacionesMatriz = ({
         onSelectEvaluacion(target.id, monthNum, target.grado ?? effectiveGrado);
       }
     },
-    [evalEdi, evalEp1, evalEp2, evaluacion?.id, effectiveGrado, onSelectEvaluacion]
+    [etapasConfig, evalByEtapa, evaluacion?.id, effectiveGrado, onSelectEvaluacion]
   );
 
   // 8. Handler para cambiar de categoría de área curricular
@@ -258,15 +429,7 @@ export const useEvaluacionesMatriz = ({
     (catId: number): boolean => {
       const g = effectiveGrado;
       const assignment = matrizConfigGrados[`${g}_${catId}`];
-      let targetId: string | undefined = undefined;
-
-      // Buscar según etapa preferida (la actualmente activa)
-      if (selectedEtapa === 'ep1' && assignment?.ep1Id) targetId = assignment.ep1Id;
-      else if (selectedEtapa === 'edi' && assignment?.ediId) targetId = assignment.ediId;
-      else if (selectedEtapa === 'ep2' && assignment?.ep2Id) targetId = assignment.ep2Id;
-      else {
-        targetId = assignment?.ep1Id || assignment?.ediId || assignment?.ep2Id;
-      }
+      let targetId = resolvePreferredEvalIdFromAssignment(assignment, selectedEtapa);
 
       // Fallback: buscar en evaluacionesDb una evaluación activa para ese grado y categoría
       if (!targetId && evaluacionesDb.length > 0) {
@@ -300,6 +463,8 @@ export const useEvaluacionesMatriz = ({
   return {
     selectedEtapa,
     etapaOptions,
+    etapasConfig,
+    evalByEtapa,
     evalEdi,
     evalEp1,
     evalEp2,

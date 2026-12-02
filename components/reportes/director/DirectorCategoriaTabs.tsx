@@ -16,6 +16,7 @@ import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { getCategoriasParaGrado } from '@/fuctions/categorias';
 import { getGradoTexto } from '@/fuctions/regiones';
 import { useDirectorTabsConfig } from './useDirectorTabsConfig';
+import { hasEvaluacionAsignadaEnMatriz } from './useEvaluacionesMatriz';
 import tabsStyles from './DirectorTabsNav.module.css';
 
 export interface DirectorCategoriaTabsProps {
@@ -142,10 +143,7 @@ export const DirectorCategoriaTabs: React.FC<DirectorCategoriaTabsProps> = ({
     const list = todasLasCategorias.filter((cat) => {
       const catId = Number(cat.id);
       const assignment = matrizConfigGrados[`${currentGrado}_${catId}`];
-      return !!(
-        assignment &&
-        (assignment.ediId || assignment.ep1Id || assignment.ep2Id)
-      );
+      return hasEvaluacionAsignadaEnMatriz(assignment);
     });
 
     // Si se especifica mostrar únicamente el área de la evaluación activa (ej. solo RADALECTOR o solo RADAMATE)

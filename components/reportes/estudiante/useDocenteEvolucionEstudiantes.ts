@@ -72,6 +72,7 @@ interface UseDocenteEvolucionEstudiantesProps {
   dniDocente?: string | number;
   dniDirector?: string | number;
   currentEstudiantes: Estudiante[];
+  docentesDeDirectores?: any[];
   yearSelected: number | string;
   monthSelected: number;
   isDemoMode?: boolean;
@@ -91,6 +92,89 @@ export const clearEvolucionModuleCache = () => {
   evolucionModuleCache.clear();
 };
 
+/**
+ * Genera variantes normalizadas de DNI (original, sin ceros iniciales y con padding a 8 dígitos).
+ */
+export const getDniLookupVariants = (raw?: string | number | null): string[] => {
+  const str = String(raw ?? '').trim();
+  if (!str) return [];
+  const variants = new Set<string>([str]);
+  if (/^\d+$/.test(str)) {
+    const noZeros = String(Number(str));
+    if (noZeros && noZeros !== 'NaN') {
+      variants.add(noZeros);
+    }
+    if (str.length < 8) {
+      variants.add(str.padStart(8, '0'));
+    }
+  }
+  return Array.from(variants);
+};
+
+const indexOfficialRosterRecord = (
+  targetMap: Record<string, any>,
+  docDni: string,
+  studentDni: string,
+  record: any
+) => {
+  const docVariants = docDni ? getDniLookupVariants(docDni) : [];
+  const stuVariants = getDniLookupVariants(studentDni);
+  stuVariants.forEach((sv) => {
+    targetMap[sv] = { ...targetMap[sv], ...record };
+    docVariants.forEach((dv) => {
+      targetMap[`${dv}_${sv}`] = record;
+    });
+  });
+};
+
+const lookupRosterRecord = (
+  map: Map<string, any>,
+  studentDni: string,
+  docDni?: string
+): any => {
+  const docVariants = docDni ? getDniLookupVariants(docDni) : [];
+  const stuVariants = getDniLookupVariants(studentDni);
+  for (const dv of docVariants) {
+    for (const sv of stuVariants) {
+      const hit = map.get(`${dv}_${sv}`);
+      if (hit) return hit;
+    }
+  }
+  for (const sv of stuVariants) {
+    const hit = map.get(sv);
+    if (hit) return hit;
+  }
+  return undefined;
+};
+
+/**
+ * Extrae el número de grado de valores heterogéneos ("1", 1, "6to", etc.).
+ */
+export const parseGradoNumber = (val?: string | number | null): number | null => {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  if (!isNaN(num) && num > 0) return num;
+  const match = String(val).match(/\d+/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
+  return !isNaN(parsed) && parsed > 0 ? parsed : null;
+};
+
+/**
+ * Determina si el grado de un estudiante coincide con el grado de la evaluación actual.
+ * Si alguno no tiene grado definido, no descarta por ausencia de dato.
+ */
+export const matchesEvaluacionGrado = (
+  studentGrado?: string | number | null,
+  evalGrado?: string | number | null
+): boolean => {
+  const targetGrado = parseGradoNumber(evalGrado);
+  if (targetGrado === null) return true;
+  const parsedStudent = parseGradoNumber(studentGrado);
+  if (parsedStudent === null) return true;
+  return parsedStudent === targetGrado;
+};
+
 export const useDocenteEvolucionEstudiantes = ({
   evaluacion,
   matrizConfigGrados = {},
@@ -98,6 +182,7 @@ export const useDocenteEvolucionEstudiantes = ({
   dniDocente,
   dniDirector,
   currentEstudiantes = [],
+  docentesDeDirectores = [],
   yearSelected,
   monthSelected,
   isDemoMode = false,
@@ -108,6 +193,19 @@ export const useDocenteEvolucionEstudiantes = ({
 
   const evaluacionesDbRef = useRef(evaluacionesDb);
   evaluacionesDbRef.current = evaluacionesDb;
+
+  const docentesDeDirectoresRef = useRef(docentesDeDirectores);
+  docentesDeDirectoresRef.current = docentesDeDirectores;
+
+  const docentesDirSig = useMemo(
+    () =>
+      (docentesDeDirectores || [])
+        .map((d: any) => String(d?.dni || d?.id || '').trim())
+        .filter(Boolean)
+        .sort()
+        .join(','),
+    [docentesDeDirectores]
+  );
 
   const matrizConfigKey = useMemo(
     () => JSON.stringify(matrizConfigGrados || {}),
@@ -189,8 +287,8 @@ export const useDocenteEvolucionEstudiantes = ({
   );
 
   const cacheKey = useMemo(() => {
-    return `${evaluacion?.id || ''}_${dniDocente || ''}_${dniDirector || ''}_${yearSelected || ''}_${monthSelected || ''}_${etapasIdsKey}`;
-  }, [evaluacion?.id, dniDocente, dniDirector, yearSelected, monthSelected, etapasIdsKey]);
+    return `${evaluacion?.id || ''}_${evaluacion?.grado ?? ''}_${dniDocente || ''}_${dniDirector || ''}_${yearSelected || ''}_${monthSelected || ''}_${etapasIdsKey}_${docentesDirSig}_v3`;
+  }, [evaluacion?.id, evaluacion?.grado, dniDocente, dniDirector, yearSelected, monthSelected, etapasIdsKey, docentesDirSig]);
 
   const initialCached = useMemo(() => {
     return cacheKey ? evolucionModuleCache.get(cacheKey) : undefined;
@@ -269,16 +367,24 @@ export const useDocenteEvolucionEstudiantes = ({
     const localMasterRoster: Record<string, any> = {};
 
     try {
-      // 2.1 Cargar lista oficial de estudiantes registrados
+      // 2.1 Cargar lista oficial de estudiantes registrados cuando hay dniDocente
       if (dniDocente) {
         try {
-          const rosterColl = collection(db, 'usuarios', String(dniDocente), 'estudiantes-docentes');
+          const cleanDocDni = String(dniDocente).trim();
+          const rosterColl = collection(db, 'usuarios', cleanDocDni, 'estudiantes-docentes');
           const rosterSnap = await getDocs(rosterColl);
           rosterSnap.forEach((d) => {
             const dat = d.data();
             const key = String(dat.dni || d.id || '').trim();
             if (key) {
-              localMasterRoster[key] = { id: d.id, ...dat };
+              const record = {
+                id: d.id,
+                ...dat,
+                dniDocente: dat.dniDocente || cleanDocDni,
+                __isOfficialRoster: true,
+                officialGrado: dat.grado,
+              };
+              indexOfficialRosterRecord(localMasterRoster, cleanDocDni, key, record);
             }
           });
           setMasterRosterMap(localMasterRoster);
@@ -286,11 +392,13 @@ export const useDocenteEvolucionEstudiantes = ({
           console.warn('Advertencia al consultar estudiantes-docentes:', errRoster);
         }
       } else if (dniDirector) {
-        // Para directores, construir el master roster a partir de los estudiantes de la I.E. en memoria
+        // Para directores, inicializar con estudiantes en memoria (luego se enriquece con el padrón estudiantes-docentes)
         currentEstudiantesRef.current.forEach((est: any) => {
           const key = String(est.dni || est.id || '').trim();
           if (key) {
-            localMasterRoster[key] = { ...est };
+            getDniLookupVariants(key).forEach((v) => {
+              localMasterRoster[v] = { ...est };
+            });
           }
         });
         setMasterRosterMap(localMasterRoster);
@@ -412,6 +520,67 @@ export const useDocenteEvolucionEstudiantes = ({
         })
       );
 
+      // 2.3 En modo Director (o Especialista viendo un colegio), cargar padrón oficial estudiantes-docentes
+      // de los docentes presentes para conocer el grado real actual de cada estudiante.
+      if (dniDirector && !dniDocente) {
+        const docenteDnisSet = new Set<string>();
+        const docentesOficialesByNumeric = new Map<string, string>();
+        (docentesDeDirectoresRef.current || []).forEach((docObj: any) => {
+          const dStr = String(docObj?.dni || docObj?.id || '').trim();
+          if (dStr) {
+            docenteDnisSet.add(dStr);
+            if (/^\d+$/.test(dStr)) {
+              docentesOficialesByNumeric.set(String(Number(dStr)), dStr);
+            }
+          }
+        });
+
+        const collectDocenteDni = (est: any) => {
+          const docDni = String(est?.dniDocente || '').trim();
+          if (docDni && docDni !== 'DOCENTE_IE') {
+            docenteDnisSet.add(docDni);
+            if (/^\d+$/.test(docDni)) {
+              const officialMatch = docentesOficialesByNumeric.get(String(Number(docDni)));
+              if (officialMatch) {
+                docenteDnisSet.add(officialMatch);
+              }
+            }
+          }
+        };
+        currentEstudiantesRef.current.forEach(collectDocenteDni);
+        Object.values(resultEtapas).forEach((et) => {
+          et.estudiantes.forEach(collectDocenteDni);
+        });
+
+        if (docenteDnisSet.size > 0) {
+          await Promise.all(
+            Array.from(docenteDnisSet).map(async (docDni) => {
+              try {
+                const rosterColl = collection(db, 'usuarios', docDni, 'estudiantes-docentes');
+                const rosterSnap = await getDocs(rosterColl);
+                rosterSnap.forEach((d) => {
+                  const dat = d.data();
+                  const key = String(dat.dni || d.id || '').trim();
+                  if (key) {
+                    const officialRecord = {
+                      id: d.id,
+                      ...dat,
+                      dniDocente: dat.dniDocente || docDni,
+                      __isOfficialRoster: true,
+                      officialGrado: dat.grado,
+                    };
+                    indexOfficialRosterRecord(localMasterRoster, docDni, key, officialRecord);
+                  }
+                });
+              } catch (errDirRoster) {
+                console.warn(`Advertencia al consultar estudiantes-docentes del docente ${docDni}:`, errDirRoster);
+              }
+            })
+          );
+          setMasterRosterMap({ ...localMasterRoster });
+        }
+      }
+
       setEtapasMapData(resultEtapas);
       if (cacheKey) {
         evolucionModuleCache.set(cacheKey, {
@@ -438,19 +607,35 @@ export const useDocenteEvolucionEstudiantes = ({
 
     // Roster maestro consolidado (estudiantes-docentes + currentEstudiantes en memoria)
     const combinedRosterMap = new Map<string, any>();
+    const officialRosterMap = new Map<string, any>();
     Object.entries(masterRosterMap).forEach(([k, v]) => {
       combinedRosterMap.set(k, v);
+      if (v?.__isOfficialRoster) {
+        officialRosterMap.set(k, v);
+      }
     });
     (currentEstudiantes || []).forEach((e: any) => {
       const k = String(e.dni || e.id || '').trim();
       if (k) {
-        combinedRosterMap.set(k, { ...combinedRosterMap.get(k), ...e });
+        getDniLookupVariants(k).forEach((v) => {
+          const existing = combinedRosterMap.get(v);
+          combinedRosterMap.set(v, {
+            ...existing,
+            ...e,
+            __isOfficialRoster: existing?.__isOfficialRoster,
+            officialGrado: existing?.officialGrado,
+          });
+        });
       }
     });
 
+    const currentCalendarYear = new Date().getFullYear();
+    const effectiveEvalYear = Number(yearSelected || evaluacion?.añoDelExamen || currentCalendarYear);
+    const prioritizeOfficialRoster = isNaN(effectiveEvalYear) || effectiveEvalYear >= currentCalendarYear;
+
     // Función robusta para resolver nombre del estudiante priorizando nombresApellidos
     const resolveStudentName = (alumno: any, dniKey: string) => {
-      const fromRoster = combinedRosterMap.get(dniKey) || combinedRosterMap.get(String(Number(dniKey)));
+      const fromRoster = lookupRosterRecord(combinedRosterMap, dniKey, alumno?.dniDocente);
 
       let rawName =
         alumno.nombresApellidos ||
@@ -517,6 +702,7 @@ export const useDocenteEvolucionEstudiantes = ({
     };
 
     // Poblar mapa de estudiantes a través de todas las etapas disponibles
+    const excludedDnis = new Set<string>();
     etapasConfiguradas.forEach((etapa) => {
       const etapaData = etapasMapData[etapa.key];
       if (!etapaData) return;
@@ -526,13 +712,36 @@ export const useDocenteEvolucionEstudiantes = ({
 
       alumnos.forEach((alumno: any) => {
         const dniKey = String(alumno.dni || alumno.id || '').trim();
-        if (!dniKey) return;
+        if (!dniKey || excludedDnis.has(dniKey)) return;
 
-        const fromRoster = combinedRosterMap.get(dniKey) || combinedRosterMap.get(String(Number(dniKey)));
+        const docDniKey = String(alumno.dniDocente || '').trim();
+        const fromRoster = lookupRosterRecord(combinedRosterMap, dniKey, docDniKey);
+        const fromOfficialRoster = lookupRosterRecord(officialRosterMap, dniKey, docDniKey);
+
+        // Filtrar estrictamente por el grado de la evaluación actual.
+        // En evaluaciones del año vigente se prioriza el grado oficial de estudiantes-docentes
+        // para distinguir alumnos de otros grados (ej. docente con 1° B y 6° B).
+        const gradoOficial = parseGradoNumber(fromOfficialRoster?.officialGrado ?? fromOfficialRoster?.grado);
+        const gradoDocEval = parseGradoNumber(alumno.grado);
+        const gradoFallback = parseGradoNumber(fromRoster?.grado);
+        const gradoEstudiante = prioritizeOfficialRoster
+          ? gradoOficial ?? gradoDocEval ?? gradoFallback
+          : gradoDocEval ?? gradoOficial ?? gradoFallback;
+
+        if (!matchesEvaluacionGrado(gradoEstudiante, evaluacion?.grado)) {
+          excludedDnis.add(dniKey);
+          studentMap.delete(dniKey);
+          return;
+        }
+
         const nameData = resolveStudentName(alumno, dniKey);
         const seccionVal = String(alumno.seccion || fromRoster?.seccion || '');
         const generoVal = alumno.genero || fromRoster?.genero;
-        const gradoVal = alumno.grado || fromRoster?.grado || evaluacion.grado;
+        const gradoVal =
+          (prioritizeOfficialRoster ? fromOfficialRoster?.officialGrado ?? fromOfficialRoster?.grado : undefined) ||
+          alumno.grado ||
+          fromRoster?.grado ||
+          evaluacion.grado;
         const fotoVal = fromRoster?.fotoUrl || fromRoster?.foto || alumno?.fotoUrl || alumno?.foto || undefined;
 
         let entry = studentMap.get(dniKey);
@@ -938,7 +1147,7 @@ export const useDocenteEvolucionEstudiantes = ({
       estudiantesEvolutivos: estudiantesList,
       kpis: calculatedKpis,
     };
-  }, [etapasConfiguradas, etapasMapData, evaluacion, isDemoMode, masterRosterMap, currentEstudiantes, catalogoActuaciones]);
+  }, [etapasConfiguradas, etapasMapData, evaluacion, isDemoMode, masterRosterMap, currentEstudiantes, catalogoActuaciones, yearSelected]);
 
   return {
     estudiantesEvolutivos,
