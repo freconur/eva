@@ -60,6 +60,10 @@ import {
 } from './DocenteActuacionesRadarChart';
 import { searchAndRankStudents } from './searchEstudiantesUtils';
 import { Evaluaciones, Estudiante, PreguntasRespuestas } from '@/features/types/types';
+import {
+  useCategoriasHabilidadesConfig,
+  resolverCategoriasParaEvaluacion,
+} from '@/features/hooks/useCategoriasHabilidadesConfig';
 import { converSeccion, getGradoTexto } from '@/fuctions/regiones';
 
 ChartJS.register(
@@ -129,6 +133,16 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
     isDemoMode,
     preguntasRespuestas,
   });
+
+  const { esquemas: esquemasCategoriasHabilidades } = useCategoriasHabilidadesConfig();
+  const categoriasHabilidadesActivas = useMemo(() => {
+    const esquema = resolverCategoriasParaEvaluacion(
+      esquemasCategoriasHabilidades,
+      evaluacion,
+      catalogoActuaciones.length
+    );
+    return esquema ? esquema.categorias : undefined;
+  }, [esquemasCategoriasHabilidades, evaluacion, catalogoActuaciones.length]);
 
   // Filtros locales
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1449,6 +1463,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                     student={activeStudent}
                     etapasConfiguradas={etapasConfiguradas}
                     catalogoActuaciones={catalogoActuaciones}
+                    categoriasHabilidades={categoriasHabilidadesActivas}
                     activeStages={activeStages}
                     onToggleStage={toggleStage}
                     layoutMode={radarLayoutMode}
@@ -2329,6 +2344,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                   student={modalStudent}
                   etapasConfiguradas={etapasConfiguradas}
                   catalogoActuaciones={catalogoActuaciones}
+                  categoriasHabilidades={categoriasHabilidadesActivas}
                   activeStages={activeStages}
                   onToggleStage={toggleStage}
                   layoutMode={radarLayoutMode}

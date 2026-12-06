@@ -250,6 +250,23 @@ export type PreguntasRespuestas = {
   preguntaDocente?: string;
   puntaje?: string;
 };
+export type CategoriaHabilidadRango = {
+  id: string;
+  nombre: string;
+  desde: number;
+  hasta: number;
+  color: string;
+};
+
+export type EsquemaCategoriasHabilidades = {
+  id: string;
+  nombre: string;
+  totalPreguntas: number;
+  categorias: CategoriaHabilidadRango[];
+  updatedAt?: string;
+  updatedBy?: string;
+};
+
 export type Evaluaciones = {
   id?: string;
   idDocente?: string;
@@ -273,6 +290,7 @@ export type Evaluaciones = {
   metaSatisfactorio?: number;
   realtimeEnabled?: boolean;
   labelActuacion?: string;
+  categoriaHabilidadesId?: string | null;
   ugels?: number[];
   accionesEspecialista?: {
     exportarEstudiantes?: boolean;
@@ -300,6 +318,7 @@ export type Evaluacion = {
   activarEvidencias?: boolean;
   metaSatisfactorio?: number;
   realtimeEnabled?: boolean;
+  categoriaHabilidadesId?: string | null;
   ugels?: number[];
 };
 export type UserEstudiante = {

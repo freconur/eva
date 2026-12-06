@@ -1,38 +1,654 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Permitir acceso a usuarios autenticados
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+
+    // ===============================================================
+    // Assumed Data Model & Security Architecture (UGEL - EVA)
+    // ===============================================================
+    //
+    // Roles (Auth customClaims `role` o fallback Firestore `/usuarios/{uid}.rol`):
+    //   1 = Especialista UGEL
+    //   2 = Director
+    //   3 = Docente
+    //   4 / 'admin' / admin:true = Administrador del Sistema
+    //   5 = Especialista Regional
+    //
+    // Dominios permitidos en Firebase Auth:
+    //   @competencelab.com, @formativa.com, @eva.com, @evaluaciones.com
+    //
+    // Colecciones principales:
+    //   - configuracion/branding, configuracion/version (+ /historial/{id}):
+    //       Branding global (lectura pública en /login, escritura especialistas/admin)
+    //       y control de versión (lectura pública, escritura admin).
+    //   - configuraciones/{configId}:
+    //       Configuraciones UI/reportes (`reportes_banner`, `paletaColoresEspecialistas`,
+    //       `matriz_resultados`, `niveles_actuaciones`, `evaluaciones_banner`, etc.).
+    //   - usuarios/{userId} (+ subcolecciones `estudiantes-docentes`, evaluaciones, etc.):
+    //       Perfiles de usuarios indexados por DNI/UID. `rol`, `dni`, `uid`, `perfil.rol`,
+    //       `seguridad` y `debeCambiarContrasena` protegidos contra auto-escalamiento.
+    //   - solicitudes_reseteo/{docId}:
+    //       Cola de solicitudes de reseteo (creada solo vía Cloud Function Admin SDK).
+    //   - evaluaciones/{evalId}:
+    //       Evaluaciones de estudiantes + `preguntasRespuestas`, `metadata`,
+    //       `estado_consolidacion`, `estudiantes-evaluados/{year}/{month}/{estId}`,
+    //       y consolidados/agregados de solo lectura para clientes.
+    //   - evaluaciones-docentes/{evalId}, evaluaciones-director/{evalId},
+    //     evaluaciones-especialista/{evalId}:
+    //       Evaluaciones de desempeño por rol con sus subcolecciones.
+    //   - evaluaciones-escala-likert/{evalId}:
+    //       Autorreporte Likert + `/preguntas/{qId}` (admin) + `/{period}/{respId}`.
+    //   - evaluacion-curricular/{evalId}, evaluacion-curricular-preguntas-alternativas,
+    //     evaluacion-curricular-alternativas, caracteristica-curricular, grados,
+    //     region, categorias, psicolinguistica, reporte-directores, options.
+    //   - Colecciones internas/dev/admin:
+    //       titulos-cabecera, pizarras_pruebas, dev_features_costos*,
+    //       dev_periodos_costos, dev_costos_periodos, test_collection.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions — Identidad, Dominio y RBAC
+    // ===============================================================
+
+    // Verifica sesión autenticada en Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
     }
-    
-    // Reglas para la configuración de branding (lectura pública para login, escritura para admins)
+
+    // Verifica que el usuario autenticado pertenezca a un dominio institucional permitido.
+    // No exige email_verified == true (usuarios legacy/sistema tienen email_verified: false)
+    // ni exige existencia previa en /usuarios/{uid}.
+    function isAllowedDomainUser() {
+      return isAuthenticated()
+        && request.auth.token.get('email', null) is string
+        && request.auth.token.get('email', '').lower().matches('^[^@]+@(competencelab|formativa|eva|evaluaciones)\\.com$');
+    }
+
+    // Resolución de Admin desde Auth custom claims
+    function isTokenAdmin() {
+      return isAllowedDomainUser() && (
+        request.auth.token.get('role', null) == 'admin' ||
+        request.auth.token.get('role', null) == 4 ||
+        request.auth.token.get('admin', false) == true
+      );
+    }
+
+    // Fallback seguro de rol en Firestore cuando customClaims es null o falta el claim.
+    // Siempre valida exists() antes de invocar get() para evitar errores en runtime.
+    function getUserDocRol() {
+      return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('rol', null)
+        : null;
+    }
+
+    // Rol 4 / 'admin' / admin:true
+    function isAdmin() {
+      return isTokenAdmin() || (isAllowedDomainUser() && getUserDocRol() == 4);
+    }
+
+    // Rol 5 (Especialista Regional) o Admin (4)
+    function isRegionalOrAdmin() {
+      return isAdmin() || (
+        isAllowedDomainUser() && (
+          request.auth.token.get('role', null) == 5 ||
+          getUserDocRol() == 5
+        )
+      );
+    }
+
+    // Rol 1 (Especialista), 5 (Especialista Regional) o Admin (4)
+    function isEspecialistaOrAbove() {
+      return isRegionalOrAdmin() || (
+        isAllowedDomainUser() && (
+          request.auth.token.get('role', null) == 1 ||
+          getUserDocRol() == 1
+        )
+      );
+    }
+
+    // Rol 2 (Director), 1 (Especialista), 5 (Regional) o Admin (4)
+    function isEvaluador() {
+      return isEspecialistaOrAbove() || (
+        isAllowedDomainUser() && (
+          request.auth.token.get('role', null) == 2 ||
+          getUserDocRol() == 2
+        )
+      );
+    }
+
+    // ===============================================================
+    // Helper Functions — Propiedad, Tipos y Validación de Esquemas
+    // ===============================================================
+
+    function isOwner(userId) {
+      return isAllowedDomainUser() && request.auth.uid == userId;
+    }
+
+    // Soporta documentos en /usuarios/{dni} donde el ID es el DNI y `uid` coincide con auth.uid
+    function isSelfUserDoc(userId) {
+      return isOwner(userId) || (
+        isAllowedDomainUser()
+        && resource != null
+        && resource.data.get('uid', '') == request.auth.uid
+      );
+    }
+
+    // Para subcolecciones bajo /usuarios/{userId}/...
+    function isSelfUserByPath(userId) {
+      return isOwner(userId) || (
+        isAllowedDomainUser() &&
+        exists(/databases/$(database)/documents/usuarios/$(userId)) &&
+        get(/databases/$(database)/documents/usuarios/$(userId)).data.get('uid', '') == request.auth.uid
+      );
+    }
+
+    function isValidNullableString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidNullableList(data, field, maxSize) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validador base de mapa con límite de claves para prevenir flooding/DoS
+    function isValidDocMap(data, maxKeys) {
+      return data is map && data.keys().size() <= maxKeys;
+    }
+
+    // ===============================================================
+    // Domain Validators (aplicados en create y update)
+    // ===============================================================
+
+    // Verifica que `perfil.rol` no sea alterado ni inyectado
+    function isPerfilRolUnchanged() {
+      let newPerfil = request.resource.data.get('perfil', null);
+      let oldPerfil = resource.data.get('perfil', null);
+      return areImmutableFieldsUnchanged(['perfil'])
+        || (
+          newPerfil is map
+          && oldPerfil is map
+          && newPerfil.get('rol', null) == oldPerfil.get('rol', null)
+        )
+        || (
+          newPerfil is map
+          && oldPerfil == null
+          && !('rol' in newPerfil)
+        );
+    }
+
+    // Previene auto-escalamiento de privilegios o cambio de identidad en /usuarios/{userId}
+    function isPrivilegeEscalationOnSelf() {
+      return !areImmutableFieldsUnchanged(['rol', 'dni', 'uid', 'isAdmin', 'admin', 'role'])
+        || !isPerfilRolUnchanged();
+    }
+
+    // Valida que un Evaluador (Director/Especialista) solo edite usuarios no-admin/no-regional
+    function isValidEvaluadorTarget() {
+      let oldPerfil = resource.data.get('perfil', null);
+      return (!('rol' in resource.data) || resource.data.rol in [0, 1, 2, 3])
+        && (!(oldPerfil is map && 'rol' in oldPerfil) || oldPerfil.rol in [0, 1, 2, 3]);
+    }
+
+    // Impide que un Evaluador altere rol, identidad o credenciales de seguridad
+    function isRoleChangedOrAdminTarget() {
+      return !areImmutableFieldsUnchanged([
+          'rol', 'dni', 'uid', 'isAdmin', 'admin', 'role', 'seguridad', 'debeCambiarContrasena'
+        ])
+        || !isPerfilRolUnchanged();
+    }
+
+    function isValidUsuarioPayload(data) {
+      return isValidDocMap(data, 100)
+        && isValidNullableString(data, 'nombres', 200)
+        && isValidNullableString(data, 'apellidos', 200)
+        && isValidNullableString(data, 'email', 200)
+        && isValidNullableString(data, 'dni', 32)
+        && isValidNullableString(data, 'uid', 128)
+        && isValidNullableString(data, 'celular', 32)
+        && isValidNullableString(data, 'institucion', 300)
+        && isValidNullableString(data, 'distrito', 150)
+        && isValidNullableString(data, 'dniDirector', 32)
+        && isValidNullableString(data, 'dniDirectorAnterior', 32)
+        && isValidNullableString(data, 'foto', 700000)
+        && (!('rol' in data) || data.rol == null || data.rol in [0, 1, 2, 3, 4, 5])
+        && isValidNullableList(data, 'grados', 50)
+        && isValidNullableList(data, 'secciones', 50)
+        && isValidNullableList(data, 'asignaciones', 100)
+        && isValidNullableList(data, 'nivelDeInstitucion', 20);
+    }
+
+    function isValidEstudianteDocente(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'dni', 32)
+        && isValidNullableString(data, 'nombresApellidos', 300)
+        && isValidNullableString(data, 'nombreApellidos', 300)
+        && isValidNullableString(data, 'foto', 700000);
+    }
+
+    function isValidConfigBranding(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'labelActuacion', 200)
+        && isValidNullableString(data, 'colorPrincipal', 50)
+        && isValidNullableString(data, 'colorSecundario', 50)
+        && isValidNullableString(data, 'colorTercero', 50)
+        && isValidNullableString(data, 'colorBackground', 50)
+        && isValidNullableString(data, 'colorLoginBackground', 50)
+        && isValidNullableString(data, 'colorLoginAccent', 50)
+        && isValidNullableString(data, 'colorSidebarBackground', 50)
+        && isValidNullableString(data, 'colorSidebarAccent', 50)
+        && isValidNullableString(data, 'colorHeaderEstandar', 50)
+        && (!('sidebarLabels' in data) || data.sidebarLabels == null || (data.sidebarLabels is map && data.sidebarLabels.keys().size() <= 80));
+    }
+
+    function isValidEvaluacion(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'nombre', 500)
+        && isValidNullableString(data, 'name', 500)
+        && isValidNullableString(data, 'descripcion', 5000)
+        && (!('active' in data) || data.active is bool)
+        && isValidNullableList(data, 'nivelYPuntaje', 20);
+    }
+
+    function isValidPregunta(data) {
+      return isValidDocMap(data, 40)
+        && isValidNullableString(data, 'pregunta', 10000)
+        && isValidNullableString(data, 'preguntaDocente', 10000)
+        && isValidNullableString(data, 'respuesta', 200)
+        && isValidNullableList(data, 'alternativas', 20)
+        && (!('order' in data) || data.order is int || data.order is float)
+        && (!('puntaje' in data) || data.puntaje == null || data.puntaje is number || (data.puntaje is string && data.puntaje.size() <= 20));
+    }
+
+    function isValidEstudianteEvaluado(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'dni', 32)
+        && isValidNullableString(data, 'nombresApellidos', 300)
+        && isValidNullableString(data, 'nombreApellidos', 300)
+        && (
+          !('respuestas' in data)
+          || data.respuestas == null
+          || (data.respuestas is list && data.respuestas.size() <= 200)
+          || (data.respuestas is map && data.respuestas.keys().size() <= 200)
+        )
+        && (!('puntaje' in data) || data.puntaje == null || data.puntaje is number || (data.puntaje is string && data.puntaje.size() <= 20));
+    }
+
+    function isValidDesempenoEval(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'name', 500)
+        && isValidNullableString(data, 'nombre', 500)
+        && isValidNullableString(data, 'descripcion', 10000)
+        && (!('active' in data) || data.active is bool)
+        && (!('activarEvidencias' in data) || data.activarEvidencias is bool)
+        && isValidNullableList(data, 'niveles', 20)
+        && isValidNullableList(data, 'nivelYPuntaje', 20);
+    }
+
+    function isValidLikertEval(data) {
+      return isValidDocMap(data, 60)
+        && isValidNullableString(data, 'name', 500)
+        && isValidNullableString(data, 'nombre', 500)
+        && (!('active' in data) || data.active is bool)
+        && (!('rol' in data) || data.rol in [1, 2, 3, 4, 5]);
+    }
+
+    // ===============================================================
+    // Reglas por Colección
+    // ===============================================================
+
+    // --- Configuración global (lectura pública requerida en /login y app mount) ---
     match /configuracion/branding {
       allow read: if true;
-      allow write: if request.auth != null && request.auth.token.admin == true;
+      allow create, update: if isEspecialistaOrAbove() && isValidConfigBranding(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Regla para la versión del sistema (lectura pública para detección de actualización, escritura para admins)
     match /configuracion/version {
       allow read: if true;
-      allow write: if request.auth != null && request.auth.token.admin == true;
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+
+      match /historial/{id} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+        allow delete: if isAdmin();
+      }
     }
 
-    
-    // Reglas específicas para evaluaciones
-    match /evaluaciones/{evaluacionId} {
-      allow read, write: if request.auth != null;
+    // --- Configuraciones de módulos, banners y paletas ---
+    match /configuraciones/{configId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if (
+        (configId == 'reportes_banner' && isAllowedDomainUser() && isValidDocMap(request.resource.data, 30)) ||
+        (configId == 'paletaColoresEspecialistas' && isEvaluador() && isValidDocMap(request.resource.data, 30)) ||
+        (configId != 'reportes_banner' && configId != 'paletaColoresEspecialistas' && isAdmin() && isValidDocMap(request.resource.data, 60))
+      );
+      allow delete: if isAdmin();
     }
-    
-    // Reglas para usuarios
+
+    // --- Usuarios y subcolecciones ---
     match /usuarios/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isAllowedDomainUser();
+      allow create: if isAdmin() && isValidUsuarioPayload(request.resource.data);
+      allow delete: if isAdmin();
+      allow update: if isValidUsuarioPayload(request.resource.data) && (
+        isAdmin() ||
+        (isSelfUserDoc(userId) && !isPrivilegeEscalationOnSelf()) ||
+        (isEvaluador() && isValidEvaluadorTarget() && !isRoleChangedOrAdminTarget())
+      );
+
+      // Nómina de estudiantes por docente
+      match /estudiantes-docentes/{estId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if (isAdmin() || isEvaluador() || isSelfUserByPath(userId)) && isValidEstudianteDocente(request.resource.data);
+        allow delete: if isAdmin() || isEvaluador() || isSelfUserByPath(userId);
+      }
+
+      // Otras subcolecciones bajo usuarios ({idEvaluacion}, evaluacion-curricular, {year}-cobertura-curricular, etc.)
+      match /{subPath=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if (isEvaluador() || isSelfUserByPath(userId)) && isValidDocMap(request.resource.data, 120);
+        allow delete: if isEvaluador() || isSelfUserByPath(userId);
+      }
     }
-    
-    // Reglas para grados
-    match /grados/{gradoId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.token.admin == true;
+
+    // --- Solicitudes de reseteo (creadas exclusivamente vía Admin SDK en Cloud Functions) ---
+    match /solicitudes_reseteo/{docId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if false;
+    }
+
+    // --- Evaluaciones de estudiantes y subcolecciones ---
+    match /evaluaciones/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEvaluador() && isValidEvaluacion(request.resource.data);
+      allow delete: if isEvaluador();
+
+      match /preguntasRespuestas/{qId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEvaluador() && isValidPregunta(request.resource.data);
+        allow delete: if isEvaluador();
+      }
+
+      match /metadata/{mId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 40);
+        allow delete: if isEvaluador();
+      }
+
+      match /estado_consolidacion/{cId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 40);
+        allow delete: if isEvaluador();
+      }
+
+      // Respuestas de estudiantes escritas/corregidas por docentes (rol 3) y roles superiores
+      match /estudiantes-evaluados/{year}/{month}/{estId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAllowedDomainUser() && isValidEstudianteEvaluado(request.resource.data);
+        allow delete: if isAllowedDomainUser();
+      }
+
+      // Consolidados explícitos (escritura vía Cloud Functions Admin SDK o Admin)
+      match /consolidados/{docId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+
+      match /consolidado-ugel/{docId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+
+      match /consolidados_realtime_directores/{docId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+
+      match /consolidados_realtime_profesores/{docId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+
+      match /consolidados_realtime_regiones/{docId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+
+      // Ruta legacy de contadores por docente (`/evaluaciones/{evalId}/{dniDocente}/{orderDoc}`)
+      match /{dniDocente}/{orderDoc} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAllowedDomainUser()
+          && dniDocente == request.auth.uid
+          && !dniDocente.matches('^consolidado.*')
+          && !(dniDocente in ['preguntasRespuestas', 'metadata', 'estado_consolidacion', 'estudiantes-evaluados'])
+          && isValidDocMap(request.resource.data, 40);
+        allow delete: if isAllowedDomainUser()
+          && dniDocente == request.auth.uid
+          && !dniDocente.matches('^consolidado.*')
+          && !(dniDocente in ['preguntasRespuestas', 'metadata', 'estado_consolidacion', 'estudiantes-evaluados']);
+      }
+
+      // Cualquier otra subcolección de consolidados dinámicos (`consolidados*`, `{year}-{month}`, shards, etc.)
+      match /{subPath=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // --- Evaluaciones de desempeño docente ---
+    match /evaluaciones-docentes/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEvaluador() && isValidDesempenoEval(request.resource.data);
+      allow delete: if isEvaluador();
+
+      match /{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isEvaluador();
+      }
+    }
+
+    // --- Evaluaciones de desempeño directivo ---
+    match /evaluaciones-director/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEspecialistaOrAbove() && isValidDesempenoEval(request.resource.data);
+      allow delete: if isEspecialistaOrAbove();
+
+      match /{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isEspecialistaOrAbove();
+      }
+    }
+
+    // --- Evaluaciones de desempeño de especialistas ---
+    match /evaluaciones-especialista/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isRegionalOrAdmin() && isValidDesempenoEval(request.resource.data);
+      allow delete: if isRegionalOrAdmin();
+
+      match /preguntasRespuestas/{qId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isRegionalOrAdmin() && isValidDocMap(request.resource.data, 60);
+        allow delete: if isRegionalOrAdmin();
+      }
+
+      match /dominios/{dId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isRegionalOrAdmin() && isValidDocMap(request.resource.data, 60);
+        allow delete: if isRegionalOrAdmin();
+      }
+
+      match /evaluados/{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isEspecialistaOrAbove();
+      }
+
+      // Subcolecciones heredadas (lectura permitida, escritura solo Regional/Admin)
+      match /{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isRegionalOrAdmin() && isValidDocMap(request.resource.data, 120);
+        allow delete: if isRegionalOrAdmin();
+      }
+    }
+
+    // --- Evaluaciones Escala Likert (/autorreporte requiere sesión válida) ---
+    match /evaluaciones-escala-likert/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidLikertEval(request.resource.data);
+      allow delete: if isAdmin();
+
+      match /preguntas/{qId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+        allow delete: if isAdmin();
+      }
+
+      // Respuestas por período ({year}-{month}/{dni}); excluye `preguntas` para evitar solapamiento
+      match /{period}/{respId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAllowedDomainUser() && period != 'preguntas' && isValidDocMap(request.resource.data, 80);
+        allow delete: if isAllowedDomainUser() && period != 'preguntas';
+      }
+    }
+
+    // --- Evaluación curricular y catálogos académicos ---
+    match /evaluacion-curricular/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 60);
+      allow delete: if isEspecialistaOrAbove();
+
+      match /{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 100);
+        allow delete: if isEvaluador();
+      }
+    }
+
+    match /evaluacion-curricular-preguntas-alternativas/{sub=**} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 60);
+      allow delete: if isEspecialistaOrAbove();
+    }
+
+    match /evaluacion-curricular-alternativas/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+    }
+
+    match /caracteristica-curricular/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+    }
+
+    match /grados/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+    }
+
+    match /region/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+    }
+
+    match /categorias/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isEspecialistaOrAbove();
+    }
+
+    // --- Evaluación psicolingüística ---
+    match /psicolinguistica/{evalId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isAdmin();
+
+      match /preguntas/{qId} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
+        allow delete: if isAdmin();
+      }
+
+      // Respuestas de estudiantes agrupadas por dniDirector; excluye `preguntas` para evitar solapamiento
+      match /{dniDirector}/{sub=**} {
+        allow read: if isAllowedDomainUser();
+        allow create, update: if isAllowedDomainUser() && dniDirector != 'preguntas' && isValidDocMap(request.resource.data, 80);
+        allow delete: if isAllowedDomainUser() && dniDirector != 'preguntas';
+      }
+    }
+
+    // --- Reportes y opciones ---
+    match /reporte-directores/{sub=**} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEspecialistaOrAbove() && isValidDocMap(request.resource.data, 100);
+      allow delete: if isEspecialistaOrAbove();
+    }
+
+    match /options/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 40);
+      allow delete: if isEvaluador();
+    }
+
+    // --- Colecciones exclusivas de Admin / internas / desarrollo ---
+    match /titulos-cabecera/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /pizarras_pruebas/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /dev_features_costos/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /dev_features_costos_config/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /dev_periodos_costos/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /dev_costos_periodos/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    match /test_collection/{sub=**} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 120);
+    }
+
+    // --- Denegación por defecto ---
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
-} 
+}

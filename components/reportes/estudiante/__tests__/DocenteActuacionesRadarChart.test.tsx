@@ -11,6 +11,7 @@ import {
   getRadarCardAdjustmentsStorageKey,
   RADAR_DIRECTION_STORAGE_KEY,
   getCoincidentRadiusOffset,
+  computeOuterCategoriaSectors,
 } from '../DocenteActuacionesRadarChart';
 import { EstudianteEvolutivo, ActuacionCatalogoItem } from '../useDocenteEvolucionEstudiantes';
 
@@ -1424,6 +1425,78 @@ describe('DocenteActuacionesRadarChart Component', () => {
       expect(
         screen.getByText(/3 actuaciones · Respuestas correctas sobre 3 por evaluación · Haz clic en una fila para ubicarla en el radar/i)
       ).toBeInTheDocument();
+    });
+
+    it('no renderiza el anillo exterior de categorías si no se asignaron categorías a la evaluación', () => {
+      render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+        />
+      );
+
+      expect(screen.queryByTestId('diana-categorias-outer-ring')).not.toBeInTheDocument();
+      const svg = screen.getByTestId('diana-polar-svg');
+      expect(svg).toHaveAttribute('viewBox', '0 0 580 580');
+    });
+
+    it('renderiza el anillo exterior de categorías solo con nombres cuando se asignan categorías de habilidades', () => {
+      const categoriasDemo = [
+        { id: 'cat-1', nombre: 'Literal', desde: 1, hasta: 1, color: '#3b82f6' },
+        { id: 'cat-2', nombre: 'Inferencial', desde: 2, hasta: 3, color: '#a78bfa' },
+      ];
+
+      render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={categoriasDemo}
+        />
+      );
+
+      const outerRing = screen.getByTestId('diana-categorias-outer-ring');
+      expect(outerRing).toBeInTheDocument();
+      expect(screen.getByTestId('diana-categoria-sector-cat-1')).toBeInTheDocument();
+      expect(screen.getByTestId('diana-categoria-sector-cat-2')).toBeInTheDocument();
+      expect(outerRing).toHaveTextContent('Literal');
+      expect(outerRing).toHaveTextContent('Inferencial');
+      // Sin porcentajes en las etiquetas del anillo
+      expect(outerRing.textContent).not.toMatch(/%/);
+
+      const svg = screen.getByTestId('diana-polar-svg');
+      expect(svg).toHaveAttribute('viewBox', '-100 -100 780 780');
+    });
+
+    it('calcula correctamente los sectores angulares del anillo exterior en horario y antihorario', () => {
+      const categorias = [
+        { id: 'c1', nombre: 'A', desde: 1, hasta: 1, color: '#3b82f6' },
+        { id: 'c2', nombre: 'B', desde: 2, hasta: 3, color: '#f5b041' },
+      ];
+      const actsHorario = [
+        { act: { order: 1 }, startDeg: -90, endDeg: 30 },
+        { act: { order: 2 }, startDeg: 30, endDeg: 150 },
+        { act: { order: 3 }, startDeg: 150, endDeg: 270 },
+      ];
+      const resH = computeOuterCategoriaSectors(categorias, actsHorario);
+      expect(resH[0].startDeg).toBe(-90);
+      expect(resH[0].endDeg).toBe(30);
+      expect(resH[1].startDeg).toBe(30);
+      expect(resH[1].endDeg).toBe(270);
+
+      const actsAnti = [
+        { act: { order: 1 }, startDeg: -210, endDeg: -90 },
+        { act: { order: 2 }, startDeg: -330, endDeg: -210 },
+        { act: { order: 3 }, startDeg: -450, endDeg: -330 },
+      ];
+      const resA = computeOuterCategoriaSectors(categorias, actsAnti);
+      expect(resA[0].startDeg).toBe(-210);
+      expect(resA[0].endDeg).toBe(-90);
+      expect(resA[1].startDeg).toBe(-450);
+      expect(resA[1].endDeg).toBe(-210);
     });
   });
 });

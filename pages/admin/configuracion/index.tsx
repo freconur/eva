@@ -8,8 +8,9 @@ import {
   RiRocketLine,
   RiLineChartLine,
 } from 'react-icons/ri';
-import { MdDonutLarge, MdTableChart } from 'react-icons/md';
+import { MdDonutLarge, MdTableChart, MdTrackChanges } from 'react-icons/md';
 import ConfigurarNivelesActuacionModal from '@/modals/ConfigurarNivelesActuacion';
+import ConfigurarCategoriasHabilidadesModal from '@/modals/ConfigurarCategoriasHabilidades';
 import ConfigurarEvolucionEstudiantesModal from '@/modals/ConfigurarEvolucionEstudiantes';
 import ConfigurarMatrizAccesoModal, {
   MATRIZ_ACCESO_ROLE_OPTIONS,
@@ -19,6 +20,7 @@ import { useMatrizAccesoConfig } from '@/features/hooks/useMatrizAccesoConfig';
 
 const ConfiguracionPage = () => {
   const [showNivelesModal, setShowNivelesModal] = useState(false);
+  const [showCategoriasHabilidadesModal, setShowCategoriasHabilidadesModal] = useState(false);
   const [showEvolucionModal, setShowEvolucionModal] = useState(false);
   const [showMatrizAccesoModal, setShowMatrizAccesoModal] = useState(false);
   const {
@@ -60,6 +62,12 @@ const ConfiguracionPage = () => {
         <ConfigurarNivelesActuacionModal
           showModal={showNivelesModal}
           handleClose={() => setShowNivelesModal(false)}
+        />
+      )}
+      {showCategoriasHabilidadesModal && (
+        <ConfigurarCategoriasHabilidadesModal
+          showModal={showCategoriasHabilidadesModal}
+          handleClose={() => setShowCategoriasHabilidadesModal(false)}
         />
       )}
       {showEvolucionModal && (
@@ -138,6 +146,26 @@ const ConfiguracionPage = () => {
             className="text-left text-sm font-semibold text-blue-600 hover:text-blue-700 transition-colors cursor-pointer"
           >
             Configurar Niveles Globales →
+          </button>
+        </div>
+
+        {/* Card: Categorías de Habilidades (Anillo Diana Polar) */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group w-full flex flex-col justify-between">
+          <div>
+            <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center mb-4 group-hover:bg-sky-600 group-hover:text-white transition-all duration-300">
+              <MdTrackChanges className="text-2xl" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">Categorías de Habilidades</h2>
+            <p className="text-slate-500 text-sm mb-4">
+              Define esquemas reutilizables de categorías por rangos de preguntas para el anillo exterior de la Diana Polar y asígnalos manualmente a las evaluaciones compatibles.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCategoriasHabilidadesModal(true)}
+            className="text-left text-sm font-semibold text-sky-600 hover:text-sky-700 transition-colors cursor-pointer"
+          >
+            Configurar y Asignar Categorías →
           </button>
         </div>
 
