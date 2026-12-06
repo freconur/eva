@@ -8,7 +8,10 @@ import { useRouter } from 'next/router';
 import React, { useEffect, useState, useRef } from 'react';
 import { RiLoader4Line, RiFileList3Line, RiUserStarLine, RiCheckDoubleLine, RiArrowUpLine, RiErrorWarningLine, RiLockLine } from 'react-icons/ri';
 import styles from './EvaluacionDocente.module.css';
-import QuestionNavigator from '@/components/QuestionNavigator/QuestionNavigator';
+import QuestionNavigator, {
+  findScrollContainer,
+  detectActiveQuestionIndex,
+} from '@/components/QuestionNavigator/QuestionNavigator';
 
 const Evaluacion = () => {
   const initialValue = { a: false, b: false, c: false };
@@ -20,30 +23,27 @@ const Evaluacion = () => {
   const [showModalEstudiante, setShowModalEstudiante] = useState(false);
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // Track which question is currently visible
+  // Track which question is currently visible inside the active scroll container (.contentWrapper or window)
   useEffect(() => {
+    const scrollContainer = findScrollContainer(containerRef.current);
+    const scrollTarget: HTMLElement | Window = scrollContainer ?? window;
+
     const handleScroll = () => {
-      const questionElements = document.querySelectorAll('[id^="question-"]');
-      let visibleQuestionIndex = 0;
+      const currentScrollTop = scrollContainer
+        ? scrollContainer.scrollTop
+        : window.scrollY || window.pageYOffset || 0;
 
-      for (let i = 0; i < questionElements.length; i++) {
-        const rect = questionElements[i].getBoundingClientRect();
-        if (rect.top >= 0 && rect.top <= 300) {
-          visibleQuestionIndex = i;
-          break;
-        } else if (rect.top < 0) {
-          visibleQuestionIndex = i;
-        }
-      }
-
+      const visibleQuestionIndex = detectActiveQuestionIndex(scrollContainer, 120);
       setActiveQuestion(visibleQuestionIndex);
-      setShowScrollTop(window.scrollY > 300);
+      setShowScrollTop(currentScrollTop > 300);
     };
 
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [preguntasRespuestas]);
+    handleScroll();
+    scrollTarget.addEventListener('scroll', handleScroll, { passive: true });
+    return () => scrollTarget.removeEventListener('scroll', handleScroll);
+  }, [preguntasRespuestas, loaderPages]);
 
   const handleshowModal = () => {
     setShowModal(!showModal);
@@ -54,7 +54,12 @@ const Evaluacion = () => {
   };
 
   const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const scrollContainer = findScrollContainer(containerRef.current);
+    if (scrollContainer) {
+      scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   useEffect(() => {
@@ -93,7 +98,7 @@ const Evaluacion = () => {
             activeQuestion={activeQuestion}
             onQuestionClick={setActiveQuestion}
           />
-          <div className={styles.container}>
+          <div ref={containerRef} className={styles.container}>
             <div className={styles.content}>
               <div className={styles.card}>
                 <div className={styles.header}>

@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useId, useCallback } from 'react';
 import Link from 'next/link';
-import { MdDeleteForever, MdChevronLeft, MdChevronRight, MdDragIndicator } from 'react-icons/md';
+import { MdDeleteForever } from 'react-icons/md';
 import { PreguntasRespuestas, Alternativa, UserEstudiante } from '@/features/types/types';
 import styles from './TablaPreguntas.module.css';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import DraggableQuestionPopover from './DraggableQuestionPopover';
 
 // Interfaces para las props del componente
 export interface EstudianteTabla {
@@ -32,7 +33,11 @@ export interface TablaPreguntasProps {
     showRC?: boolean;
     showTP?: boolean;
     showDniDocente?: boolean;
+    showAlternativas?: boolean;
   };
+  onToggleAlternativas?: () => void;
+  allowVerAlternativas?: boolean;
+  allowVerRespuestaCorrecta?: boolean;
   className?: string;
   itemsPerPage?: number | 'all';
   currentPage?: number;
@@ -50,6 +55,9 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
   showDeleteButton = true,
   showEditButton = true,
   customColumns,
+  onToggleAlternativas,
+  allowVerAlternativas = false,
+  allowVerRespuestaCorrecta = false,
   className = '',
   itemsPerPage: itemsPerPageProp = 10,
   currentPage: currentPageProp,
@@ -66,10 +74,8 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
   const currentPage = currentPageProp !== undefined ? currentPageProp : internalPage;
   const currentItemsPerPage = onItemsPerPageChange !== undefined ? itemsPerPageProp : internalLimit;
 
-  // Estado para el popover estático
+  // Estado para el popover arrastrable (sin retardos ni doble render)
   const [activePopover, setActivePopover] = useState<string | null>(null);
-  const [isPopoverVisible, setIsPopoverVisible] = useState(false);
-  const [shouldRenderPopover, setShouldRenderPopover] = useState(false);
 
   // Calcular datos de paginación
   const paginationData = useMemo(() => {
@@ -118,26 +124,69 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
   }, [currentItemsPerPage, currentPage, onPageChange]);
 
   // Función para validar respuestas usando la definición global como fuente de verdad
-  const handleValidateRespuesta = (data: PreguntasRespuestas) => {
+  const switchId = useId();
+  const showAlternativas = allowVerAlternativas && customColumns?.showAlternativas !== false;
+  const showAlternativasSwitch = allowVerAlternativas && typeof onToggleAlternativas === 'function';
+
+  const handleValidateRespuesta = useCallback((data: PreguntasRespuestas, questionIndex: number) => {
     // Buscar la respuesta correcta en la definición global por ID o por Orden como respaldo
     const globalPregunta = preguntasRespuestas.find(p =>
       (data.id && p.id === data.id) || (data.order !== undefined && p.order === data.order)
     );
     const correctRespuesta = globalPregunta?.respuesta;
+    const correctOption = correctRespuesta ? correctRespuesta.trim().toUpperCase() : null;
 
     const rta: Alternativa | undefined = data.alternativas?.find((r) => r.selected === true);
-    if (rta?.alternativa && correctRespuesta) {
-      if (rta.alternativa.toLowerCase() === correctRespuesta.toLowerCase()) {
-        return <div className={styles.correctAnswer} title="Correcto"></div>;
-      } else {
-        return <div className={styles.incorrectAnswer} title="Incorrecto"></div>;
-      }
+    const selectedOption = rta?.alternativa ? rta.alternativa.trim().toUpperCase() : null;
+    const preguntaLabel = `Pregunta ${questionIndex + 1}`;
+
+    if (selectedOption && correctOption) {
+      const isCorrect = selectedOption === correctOption;
+      const baseStatus = isCorrect ? 'Correcto' : 'Incorrecto';
+      const detailParts: string[] = [];
+      if (allowVerAlternativas) detailParts.push(`Marcó: ${selectedOption}`);
+      if (allowVerRespuestaCorrecta) detailParts.push(`Correcta: ${correctOption}`);
+      const titleText = detailParts.length > 0 ? `${baseStatus} — ${detailParts.join(' | ')}` : baseStatus;
+      const ariaText = detailParts.length > 0
+        ? `${preguntaLabel}: ${baseStatus}, ${detailParts.join(', ')}`
+        : `${preguntaLabel}: ${baseStatus}`;
+
+      return (
+        <div
+          className={isCorrect ? styles.correctAnswer : styles.incorrectAnswer}
+          title={titleText}
+          aria-label={ariaText}
+        >
+          {showAlternativas && <span className={styles.answerLetter}>{selectedOption}</span>}
+        </div>
+      );
     }
-    return <div className={styles.noAnswer} title="Sin respuesta"></div>;
-  };
+
+    if (selectedOption) {
+      return (
+        <div
+          className={styles.noAnswer}
+          title={allowVerAlternativas ? `Marcó: ${selectedOption} (Sin clave configurada)` : 'Sin clave configurada'}
+          aria-label={allowVerAlternativas ? `${preguntaLabel}: Marcó ${selectedOption}` : `${preguntaLabel}: Sin clave configurada`}
+        >
+          {showAlternativas && <span className={styles.answerLetterMuted}>{selectedOption}</span>}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={styles.noAnswer}
+        title={allowVerRespuestaCorrecta && correctOption ? `Sin respuesta | Correcta: ${correctOption}` : 'Sin respuesta'}
+        aria-label={`${preguntaLabel}: Sin respuesta`}
+      >
+        {showAlternativas && <span className={styles.answerLetterMuted}>—</span>}
+      </div>
+    );
+  }, [preguntasRespuestas, showAlternativas, allowVerAlternativas, allowVerRespuestaCorrecta]);
 
   // Función para calcular el total de respuestas correctas basadas en la definición global
-  const calculateCorrectCount = (respuestas?: PreguntasRespuestas[]) => {
+  const calculateCorrectCount = useCallback((respuestas?: PreguntasRespuestas[]) => {
     if (!respuestas || !preguntasRespuestas) return 0;
 
     let count = 0;
@@ -153,16 +202,69 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
       }
     });
     return count;
-  };
+  }, [preguntasRespuestas]);
 
-  // Funciones para verificar si hay datos válidos en las columnas
-  const hasValidPuntaje = () => {
-    return estudiantes?.some(est => est.puntaje !== undefined && est.puntaje !== null && est.puntaje !== 0);
-  };
+  // Funciones memoizadas para evitar recalcular en cada apertura/arrastre del popover
+  const validPuntaje = useMemo(() => {
+    return estudiantes?.some(est => est.puntaje !== undefined && est.puntaje !== null && est.puntaje !== 0) ?? false;
+  }, [estudiantes]);
 
-  const hasValidNivel = () => {
-    return estudiantes?.some(est => est.nivel !== undefined && est.nivel !== null && est.nivel !== '-' && est.nivel !== '');
-  };
+  const validNivel = useMemo(() => {
+    return estudiantes?.some(est => est.nivel !== undefined && est.nivel !== null && est.nivel !== '-' && est.nivel !== '') ?? false;
+  }, [estudiantes]);
+
+  // Estadísticas por pregunta calculadas en un solo pase y memoizadas
+  const questionStatsMap = useMemo(() => {
+    const map = new Map<string, { percent: number; correct: number; total: number }>();
+    const total = estudiantes?.length || 0;
+
+    preguntasRespuestas.forEach((pr, index) => {
+      const popoverId = `${pr.order || index}`;
+      if (total === 0) {
+        map.set(popoverId, { percent: 0, correct: 0, total: 0 });
+        return;
+      }
+
+      let correct = 0;
+      const expected = pr.respuesta?.toLowerCase();
+      estudiantes.forEach((est) => {
+        const resp = est.respuestas?.find(
+          (r) => (pr.id && r.id === pr.id) || (pr.order !== undefined && r.order === pr.order)
+        );
+        const rta = resp?.alternativas?.find((alt) => alt.selected === true);
+        if (rta?.alternativa && expected && rta.alternativa.toLowerCase() === expected) {
+          correct++;
+        }
+      });
+
+      const percent = Math.round((correct / total) * 100);
+      map.set(popoverId, { percent, correct, total });
+    });
+
+    return map;
+  }, [estudiantes, preguntasRespuestas]);
+
+  const activeQuestionData = useMemo(() => {
+    if (!activePopover) return null;
+    const foundIndex = preguntasRespuestas.findIndex(
+      (pr, idx) => `${pr.order || idx}` === activePopover
+    );
+    if (foundIndex === -1) return null;
+    const question = preguntasRespuestas[foundIndex];
+    const correctKey = question?.respuesta?.trim();
+    const matchedAlt = correctKey
+      ? question?.alternativas?.find(
+          (alt) => alt.alternativa?.trim().toLowerCase() === correctKey.toLowerCase()
+        )
+      : undefined;
+
+    return {
+      questionNumber: foundIndex + 1,
+      preguntaDocente: question?.preguntaDocente,
+      respuestaCorrecta: allowVerRespuestaCorrecta && correctKey ? correctKey.toUpperCase() : undefined,
+      alternativaCorrectaDescripcion: allowVerRespuestaCorrecta ? matchedAlt?.descripcion?.trim() || undefined : undefined,
+    };
+  }, [activePopover, preguntasRespuestas, allowVerRespuestaCorrecta]);
 
   // Verificar visibilidad de columnas personalizadas
   const showRC = customColumns?.showRC !== false; // Por defecto true
@@ -172,18 +274,18 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
     : currentUserData.rol === 2; // Por defecto basado en rol si no se especifica
 
   // Función para manejar el clic en eliminar
-  const handleDeleteClick = (dni?: string) => {
+  const handleDeleteClick = useCallback((dni?: string) => {
     if (onDeleteEstudiante && dni) {
       onDeleteEstudiante(dni);
     }
-  };
+  }, [onDeleteEstudiante]);
 
   // Función para manejar el clic en editar
-  const handleEditClick = (dni?: string) => {
+  const handleEditClick = useCallback((dni?: string) => {
     if (onEditEstudiante && dni) {
       onEditEstudiante(dni);
     }
-  };
+  }, [onEditEstudiante]);
 
   // Función para obtener la clase CSS según el nivel
   const getNivelClass = (nivel?: string) => {
@@ -199,37 +301,14 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
     return styles.nivelSinClasificar;
   };
 
-  // Efecto para manejar la animación de fade del popover
-  useEffect(() => {
-    if (activePopover) {
-      // Mostrar el popover en el DOM
-      setShouldRenderPopover(true);
-      // Pequeño delay para permitir que el DOM se actualice y luego activar fade in
-      const timer = setTimeout(() => {
-        setIsPopoverVisible(true);
-      }, 10);
-      return () => clearTimeout(timer);
-    } else {
-      // Iniciar fade out
-      setIsPopoverVisible(false);
-      // Ocultar completamente del DOM después de la animación
-      const hideTimer = setTimeout(() => {
-        setShouldRenderPopover(false);
-      }, 300); // Duración de la transición CSS
-      return () => clearTimeout(hideTimer);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePopover]);
+  // Funciones para el popover arrastrable
+  const handlePopoverToggle = useCallback((popoverId: string) => {
+    setActivePopover((prev) => (prev === popoverId ? null : popoverId));
+  }, []);
 
-  // Funciones para el popover estático
-  const handlePopoverToggle = (popoverId: string) => {
-    setActivePopover(activePopover === popoverId ? null : popoverId);
-  };
-
-  // Función para manejar clics en el popover
-  const handlePopoverClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-  };
+  const handleClosePopover = useCallback(() => {
+    setActivePopover(null);
+  }, []);
 
   // Generar números de página visibles con elipsis para evitar desbordamientos horizontales
   const getVisiblePageNumbers = () => {
@@ -270,6 +349,103 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
     return pages;
   };
 
+  // Memoizar filas de estudiantes para que abrir o mover el popover sea instantáneo
+  const tableBodyRows = useMemo(() => {
+    if (warningEvaEstudianteSinRegistro) {
+      return (
+        <tr>
+          <td colSpan={preguntasRespuestas.length + (showDeleteButton && onDeleteEstudiante ? 3 : 2) + (showDniDocente ? 1 : 0) + (showRC ? 1 : 0) + (showTP ? 1 : 0) + ((customColumns?.showPuntaje ?? validPuntaje) ? 1 : 0) + ((customColumns?.showNivel ?? validNivel) ? 1 : 0)}>
+            <div className={styles.warningContainer}>
+              {warningEvaEstudianteSinRegistro}
+            </div>
+          </td>
+        </tr>
+      );
+    }
+
+    return paginationData.currentStudents?.map((estudiante, index) => {
+      // Clave estable por fila para evitar desmontar/remontar toda la tabla al interactuar
+      const uniqueRowKey = `${estudiante.dni || 'no-dni'}-${paginationData.startIndex + index}`;
+
+      return (
+        <tr key={uniqueRowKey}>
+          {showDeleteButton && onDeleteEstudiante && (
+            <td>
+              <MdDeleteForever
+                onClick={() => handleDeleteClick(estudiante.dni)}
+                className={styles.deleteIcon}
+                title="Eliminar estudiante"
+              />
+            </td>
+          )}
+          <td>{paginationData.startIndex + index + 1}</td>
+          <td>
+            {showEditButton && linkToEdit && estudiante.dni ? (
+              <Link
+                href={`${linkToEdit}&idEstudiante=${estudiante.dni}`}
+                className={styles.studentLink}
+                onClick={(e) => {
+                  if (onEditEstudiante && estudiante.dni) {
+                    e.preventDefault();
+                    onEditEstudiante(estudiante.dni);
+                  }
+                }}
+              >
+                {estudiante.nombresApellidos || 'Sin nombre'}
+              </Link>
+            ) : (
+              <span className={styles.studentName}>
+                {estudiante.nombresApellidos || 'Sin nombre'}
+              </span>
+            )}
+          </td>
+          {showDniDocente && <td><span className={styles.dniDocenteText}>{estudiante.dniDocente}</span></td>}
+          {showRC && <td>{calculateCorrectCount(estudiante.respuestas)}</td>}
+          {showTP && <td>{estudiante.totalPreguntas || 0}</td>}
+          {(customColumns?.showPuntaje ?? validPuntaje) && <td>{estudiante.puntaje || '-'}</td>}
+          {(customColumns?.showNivel ?? validNivel) && (
+            <td>
+              <div className={styles.levelContainer}>
+                <div
+                  className={`${styles.nivelCircle} ${getNivelClass(estudiante.nivel)}`}
+                  title={estudiante.nivel || 'Sin clasificar'}
+                ></div>
+              </div>
+            </td>
+          )}
+          {estudiante.respuestas?.map((res, resIndex) => {
+            const uniqueCellKey = `${uniqueRowKey}-respuesta-${res.id || resIndex}-${res.order || resIndex}`;
+            return (
+              <td key={uniqueCellKey} className={styles.answerCell}>
+                {handleValidateRespuesta(res, resIndex)}
+              </td>
+            );
+          })}
+        </tr>
+      );
+    });
+  }, [
+    warningEvaEstudianteSinRegistro,
+    preguntasRespuestas.length,
+    showDeleteButton,
+    onDeleteEstudiante,
+    showDniDocente,
+    showRC,
+    showTP,
+    customColumns?.showPuntaje,
+    customColumns?.showNivel,
+    validPuntaje,
+    validNivel,
+    paginationData.currentStudents,
+    paginationData.startIndex,
+    showEditButton,
+    linkToEdit,
+    onEditEstudiante,
+    handleDeleteClick,
+    calculateCorrectCount,
+    handleValidateRespuesta,
+  ]);
+
   // Verificar si no hay estudiantes para mostrar
   const hasNoStudents = !estudiantes || estudiantes.length === 0;
 
@@ -307,53 +483,72 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
                 </select>
                 <span className={styles.selectorLabel}>estudiantes</span>
               </div>
+
+              {showAlternativasSwitch && (
+                <label
+                  htmlFor={switchId}
+                  className="inline-flex items-center gap-2.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 cursor-pointer select-none transition-colors"
+                  title="Mostrar u ocultar la letra de la alternativa seleccionada por cada estudiante"
+                >
+                  <span className="text-xs sm:text-sm font-semibold text-slate-700">
+                    Mostrar alternativas marcadas
+                  </span>
+                  <span className="relative inline-flex items-center shrink-0">
+                    <input
+                      id={switchId}
+                      type="checkbox"
+                      role="switch"
+                      aria-checked={showAlternativas}
+                      checked={showAlternativas}
+                      onChange={() => onToggleAlternativas?.()}
+                      className="sr-only peer"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`w-10 h-5 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 transition-colors duration-150 ${
+                        showAlternativas ? 'bg-blue-600' : 'bg-slate-300'
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                        showAlternativas ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </label>
+              )}
             </div>
 
-            <div className={styles.tableWrapper}>
+            <div
+              className={styles.tableWrapper}
+              tabIndex={0}
+              role="region"
+              aria-label="Matriz de respuestas por estudiante"
+            >
               <table className={styles.table}>
                 <thead className={styles.tableHeader}>
                   <tr>
-                    {showDeleteButton && onDeleteEstudiante && <th></th>}
-                    <th>#</th>
-                    <th>N-A</th>
-                    {showDniDocente && <th>Dni Docente</th>}
-                    {showRC && <th>r.c</th>}
-                    {showTP && <th>t.p.</th>}
-                    {(customColumns?.showPuntaje ?? hasValidPuntaje()) && <th>puntaje</th>}
-                    {(customColumns?.showNivel ?? hasValidNivel()) && <th>nivel</th>}
+                    {showDeleteButton && onDeleteEstudiante && <th scope="col"></th>}
+                    <th scope="col">#</th>
+                    <th scope="col">N-A</th>
+                    {showDniDocente && <th scope="col">Dni Docente</th>}
+                    {showRC && <th scope="col">r.c</th>}
+                    {showTP && <th scope="col">t.p.</th>}
+                    {(customColumns?.showPuntaje ?? validPuntaje) && <th scope="col">puntaje</th>}
+                    {(customColumns?.showNivel ?? validNivel) && <th scope="col">nivel</th>}
                     {preguntasRespuestas.map((pr, index) => {
                       const popoverId = `${pr.order || index}`;
-
-                      // Calcular estadísticas para esta pregunta
-                      const stats = (() => {
-                        if (!estudiantes || estudiantes.length === 0) return { percent: 0, correct: 0, total: 0 };
-                        let correct = 0;
-                        let answered = 0;
-
-                        estudiantes.forEach(est => {
-                          const resp = est.respuestas?.find(r =>
-                            (pr.id && r.id === pr.id) || (pr.order !== undefined && r.order === pr.order)
-                          );
-                          if (resp) {
-                            answered++;
-                            const rta: Alternativa | undefined = resp.alternativas?.find((alt) => alt.selected === true);
-                            if (rta?.alternativa && pr.respuesta && rta.alternativa.toLowerCase() === pr.respuesta.toLowerCase()) {
-                              correct++;
-                            }
-                          }
-                        });
-
-                        const total = estudiantes.length;
-                        const percent = total > 0 ? Math.round((correct / total) * 100) : 0;
-                        return { percent, correct, total };
-                      })();
+                      const stats = questionStatsMap.get(popoverId) || { percent: 0, correct: 0, total: 0 };
 
                       return (
-                        <th key={pr.order || index} className={styles.questionHeader}>
+                        <th key={pr.order || index} scope="col" className={styles.questionHeader}>
                           <div className={styles.headerStack}>
                             <button
+                              type="button"
                               className={styles.questionButton}
                               onClick={() => handlePopoverToggle(popoverId)}
+                              aria-label={`Ver detalle de pregunta ${index + 1}`}
                             >
                               {index + 1}
                             </button>
@@ -368,78 +563,7 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
                   </tr>
                 </thead>
                 <tbody className={styles.tableBody}>
-                  {!warningEvaEstudianteSinRegistro ? (
-                    paginationData.currentStudents?.map((estudiante, index) => {
-                      // Crear una clave única combinando DNI, índice y timestamp para evitar duplicados
-                      const uniqueRowKey = `${estudiante.dni || 'no-dni'}-${paginationData.startIndex + index}-${Date.now()}`;
-
-                      return (
-                        <tr key={uniqueRowKey}>
-                          {showDeleteButton && onDeleteEstudiante && (
-                            <td>
-                              <MdDeleteForever
-                                onClick={() => handleDeleteClick(estudiante.dni)}
-                                className={styles.deleteIcon}
-                                title="Eliminar estudiante"
-                              />
-                            </td>
-                          )}
-                          <td>{paginationData.startIndex + index + 1}</td>
-                          <td>
-                            {showEditButton && linkToEdit && estudiante.dni ? (
-                              <Link
-                                href={`${linkToEdit}&idEstudiante=${estudiante.dni}`}
-                                className={styles.studentLink}
-                                onClick={(e) => {
-                                  if (onEditEstudiante && estudiante.dni) {
-                                    e.preventDefault();
-                                    onEditEstudiante(estudiante.dni);
-                                  }
-                                }}
-                              >
-                                {estudiante.nombresApellidos || 'Sin nombre'}
-                              </Link>
-                            ) : (
-                              <span className={styles.studentName}>
-                                {estudiante.nombresApellidos || 'Sin nombre'}
-                              </span>
-                            )}
-                          </td>
-                          {showDniDocente && <td><span className={styles.dniDocenteText}>{estudiante.dniDocente}</span></td>}
-                          {showRC && <td>{calculateCorrectCount(estudiante.respuestas)}</td>}
-                          {showTP && <td>{estudiante.totalPreguntas || 0}</td>}
-                          {(customColumns?.showPuntaje ?? hasValidPuntaje()) && <td>{estudiante.puntaje || '-'}</td>}
-                          {(customColumns?.showNivel ?? hasValidNivel()) && (
-                            <td>
-                              <div className={styles.levelContainer}>
-                                <div
-                                  className={`${styles.nivelCircle} ${getNivelClass(estudiante.nivel)}`}
-                                  title={estudiante.nivel || 'Sin clasificar'}
-                                ></div>
-                              </div>
-                            </td>
-                          )}
-                          {estudiante.respuestas?.map((res, resIndex) => {
-                            // Crear una clave única para cada celda de respuesta
-                            const uniqueCellKey = `${uniqueRowKey}-respuesta-${res.id || resIndex}-${res.order || resIndex}`;
-                            return (
-                              <td key={uniqueCellKey} className={styles.answerCell}>
-                                {handleValidateRespuesta(res)}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={preguntasRespuestas.length + (showDeleteButton && onDeleteEstudiante ? 3 : 2) + (showDniDocente ? 1 : 0) + (showRC ? 1 : 0) + (showTP ? 1 : 0) + ((customColumns?.showPuntaje ?? hasValidPuntaje()) ? 1 : 0) + ((customColumns?.showNivel ?? hasValidNivel()) ? 1 : 0)}>
-                        <div className={styles.warningContainer}>
-                          {warningEvaEstudianteSinRegistro}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
+                  {tableBodyRows}
                 </tbody>
               </table>
             </div>
@@ -492,40 +616,16 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
         </div>
       )}
 
-      {/* Popover fuera del contenedor principal - usando React Portal */}
-      {shouldRenderPopover && (
-        <div
-          className={`${styles.questionPopover} ${isPopoverVisible ? styles.fadeIn : styles.fadeOut}`}
-          onClick={handlePopoverClick}
-        >
-          <div className={styles.popoverContent}>
-            <div className={styles.popoverHeader}>
-              <div className={styles.headerLeft}>
-                <span className={styles.questionNumber}>
-                  Pregunta {preguntasRespuestas.findIndex(pr => `${pr.order || preguntasRespuestas.indexOf(pr)}` === activePopover) + 1}
-                </span>
-              </div>
-              <div className={styles.headerRight}>
-                <button
-                  className={styles.closeButton}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActivePopover(null);
-                  }}
-                  aria-label="Cerrar popover"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-            <div className={styles.popoverBody}>
-              <span className={styles.questionLabel}>Actuación:</span>
-              <p className={styles.questionText}>
-                {preguntasRespuestas.find(pr => `${pr.order || preguntasRespuestas.indexOf(pr)}` === activePopover)?.preguntaDocente}
-              </p>
-            </div>
-          </div>
-        </div>
+      {/* Popover arrastrable de detalle de pregunta */}
+      {activeQuestionData && (
+        <DraggableQuestionPopover
+          questionNumber={activeQuestionData.questionNumber}
+          preguntaDocente={activeQuestionData.preguntaDocente}
+          respuestaCorrecta={activeQuestionData.respuestaCorrecta}
+          alternativaCorrectaDescripcion={activeQuestionData.alternativaCorrectaDescripcion}
+          showRespuestaCorrecta={allowVerRespuestaCorrecta}
+          onClose={handleClosePopover}
+        />
       )}
     </>
   );

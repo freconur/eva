@@ -13,6 +13,7 @@ export interface ColumnasVisiblesState {
   showPuntaje: boolean;
   showNivel: boolean;
   showDniDocente: boolean;
+  showAlternativas?: boolean;
 }
 
 export interface FiltrosState {
@@ -257,6 +258,9 @@ export const DirectorFiltrosBar: React.FC<DirectorFiltrosBarProps> = ({
                 { key: 'showPuntaje', label: 'Puntaje' },
                 { key: 'showNivel', label: 'Nivel (Logro)' },
                 { key: 'showDniDocente', label: 'DNI Docente' },
+                ...(columnasVisibles.showAlternativas !== undefined
+                  ? [{ key: 'showAlternativas', label: 'Alternativa marcada (A, B, C...)' }]
+                  : []),
               ].map(({ key, label }) => {
                 const isChecked = columnasVisibles[key as keyof ColumnasVisiblesState];
                 return (

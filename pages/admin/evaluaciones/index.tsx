@@ -34,6 +34,7 @@ import styles from './evaluaciones.module.css'
 import { useEvaluacionesFilters, getNivelGrado } from '@/features/hooks/useEvaluacionesFilters'
 import EvaluacionesToolbar from '@/components/evaluaciones/EvaluacionesToolbar'
 import SortableRow from '@/components/evaluaciones/SortableRow'
+import EvaluacionesTableBodyRows from '@/components/evaluaciones/EvaluacionesTableBodyRows'
 import EvaluacionesSidebarView from '@/components/evaluaciones/EvaluacionesSidebarView'
 import EvaluacionesSpotlightTour from '@/components/evaluaciones/EvaluacionesSpotlightTour'
 import EvaluacionesHeroBanner from '@/components/evaluaciones/EvaluacionesHeroBanner'
@@ -41,11 +42,18 @@ import useEvaluacionesBannerConfig from '@/components/evaluaciones/useEvaluacion
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/firebase/firebase.config'
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz'
+import { categoriaTransform } from '@/fuctions/categorias'
+import {
+  MATRIZ_CONFIG_CACHE_KEY,
+  MATRIZ_CONFIG_TTL_MS,
+  readCatalogCache,
+  writeCatalogCache,
+} from '@/features/utils/evaluacionesCache'
 
 const Evaluaciones = () => {
   const router = useRouter()
-  const { getEvaluaciones, getEvaluacion, updateEvaluacion, getGrades, getCategories, totalPreguntas, validacionSiEvaluacionTienePreguntasYPuntuacion } = useAgregarEvaluaciones()
-  const { evaluaciones, currentUserData, loaderPages, evaluacion, grados } = useGlobalContext()
+  const { getEvaluacionesWithSentinel, getEvaluacion, updateEvaluacion, getGrades, getCategories, totalPreguntas, validacionSiEvaluacionTienePreguntasYPuntuacion } = useAgregarEvaluaciones()
+  const { evaluaciones, currentUserData, loaderPages, evaluacion, grados, categorias } = useGlobalContext()
 
   // --- View Mode state ('table' | 'sidebar') with localStorage persistence ---
   const [viewMode, setViewMode] = useState<'table' | 'sidebar'>('table')
@@ -76,6 +84,12 @@ const Evaluaciones = () => {
     setSelectedMonth,
     selectedCategoria,
     setSelectedCategoria,
+    selectedUgel,
+    setSelectedUgel,
+    availableUgels,
+    groupByUgel,
+    toggleGroupByUgel,
+    groupedEvaluaciones,
     showYearMenu,
     setShowYearMenu,
     showGradoMenu,
@@ -229,6 +243,16 @@ const Evaluaciones = () => {
   const handleShowModalDelete = () => { setShowDelete(!showDelete) }
   const handleShowAlert = () => { setShowAlert(!showAlert) }
   const handleShowSuccessAlert = () => { setShowSuccessAlert(!showSuccessAlert) }
+  const handleSelectUgelFilter = (ugelValue: string) => {
+    setSelectedUgel(ugelValue)
+    updateQueryParams(selectedYear, selectedGrado, selectedMonth, selectedCategoria, searchQuery, ugelValue)
+  }
+
+  const tableColSpan =
+    (selectedGrado !== 'all' ? 1 : 0) +
+    (currentUserData?.perfil?.rol === 4 ? 1 : 0) +
+    Object.values(visibleColumns).filter(Boolean).length
+
   const handleOpenDuplicateModal = (eva: any) => {
     setSelectedEvaForDuplicate(eva)
     setShowDuplicateModal(true)
@@ -243,6 +267,14 @@ const Evaluaciones = () => {
 
   useEffect(() => {
     let isMounted = true
+    const cachedMatrizGrados = readCatalogCache<Record<string, any>>(
+      MATRIZ_CONFIG_CACHE_KEY,
+      MATRIZ_CONFIG_TTL_MS
+    )
+    if (cachedMatrizGrados) {
+      setMatrizConfigGrados(cachedMatrizGrados)
+      return
+    }
     const fetchMatrizConfig = async () => {
       try {
         const cfgRef = doc(db, 'configuraciones', 'matriz_resultados')
@@ -251,6 +283,7 @@ const Evaluaciones = () => {
           const data = snap.data()
           if (data?.grados) {
             setMatrizConfigGrados(data.grados)
+            writeCatalogCache(MATRIZ_CONFIG_CACHE_KEY, data.grados)
           }
         }
       } catch (err) {
@@ -420,10 +453,10 @@ const Evaluaciones = () => {
     let unsubscribe: (() => void) | undefined;
 
     if (currentUserData.dni) {
-      unsubscribe = getEvaluaciones();
+      unsubscribe = getEvaluacionesWithSentinel();
     }
 
-    // Cleanup function para desuscribirse cuando el componente se desmonte
+    // Cleanup function para desuscribirse del centinela cuando el componente se desmonte
     return () => {
       if (unsubscribe) {
         unsubscribe();
@@ -637,6 +670,11 @@ const Evaluaciones = () => {
               showCategoriaMenu={showCategoriaMenu}
               setShowCategoriaMenu={setShowCategoriaMenu}
               availableCategories={availableCategories}
+              selectedUgel={selectedUgel}
+              setSelectedUgel={setSelectedUgel}
+              availableUgels={availableUgels}
+              groupByUgel={groupByUgel}
+              toggleGroupByUgel={toggleGroupByUgel}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
               totalResults={orderedEvaluaciones.length}
@@ -711,6 +749,8 @@ const Evaluaciones = () => {
                           {visibleColumns.niveles && <th className={styles.tableHeaderCell}>niveles</th>}
                           {visibleColumns.nombre && <th className={styles.tableHeaderCell}>nombre de evaluación</th>}
                           {visibleColumns.grado && <th className={styles.tableHeaderCell}>grado / nivel</th>}
+                          {(visibleColumns.categoria ?? true) && <th className={styles.tableHeaderCell}>área / categoría</th>}
+                          {(visibleColumns.alcance ?? true) && <th className={styles.tableHeaderCell}>alcance / ugel</th>}
                           {visibleColumns.fecha && <th className={styles.tableHeaderCell}>mes y año</th>}
                           {visibleColumns.estado && <th className={styles.tableHeaderCell}>estado</th>}
                           {visibleColumns.reporte && <th className={styles.tableHeaderCell}>reporte</th>}
@@ -723,50 +763,61 @@ const Evaluaciones = () => {
                           strategy={verticalListSortingStrategy}
                         >
                           {orderedEvaluaciones.length > 0 ? (
-                            orderedEvaluaciones.map((eva, index) => {
-                              const puedeAcceder = tieneAccesoAEvaluacion(eva)
-                              const gradoObj = grados.find(g => g.grado === eva.grado)
-                              const isEnMatriz = isEvaluacionEnMatriz(eva.id, matrizConfigGrados)
+                            <EvaluacionesTableBodyRows
+                              orderedEvaluaciones={orderedEvaluaciones}
+                              groupByUgel={groupByUgel}
+                              groupedEvaluaciones={groupedEvaluaciones}
+                              colSpan={tableColSpan}
+                              selectedUgel={selectedUgel}
+                              onFilterByUgel={handleSelectUgelFilter}
+                              renderRow={(eva) => {
+                                const puedeAcceder = tieneAccesoAEvaluacion(eva)
+                                const gradoObj = grados.find(g => g.grado === eva.grado)
+                                const isEnMatriz = isEvaluacionEnMatriz(eva.id, matrizConfigGrados)
 
-                              return (
-                                <SortableRow
-                                  key={eva.id}
-                                  eva={eva}
-                                  puedeAcceder={puedeAcceder}
-                                  gradoObj={gradoObj}
-                                  nivelGrado={getNivelGrado(eva.grado || 0)}
-                                  currentYear={currentYear}
-                                  editingMonth={editingMonth}
-                                  editingMonthId={editingMonthId}
-                                  dataEvaluacion={dataEvaluacion}
-                                  setDataEvaluacion={setDataEvaluacion}
-                                  updatingMonth={updatingMonth}
-                                  handleSaveMonth={handleSaveMonth}
-                                  handleCancelEditMonth={handleCancelEditMonth}
-                                  handleEditMonth={handleEditMonth}
-                                  handleCopyId={handleCopyId}
-                                  toggleActiveStatus={toggleActiveStatus}
-                                  onChangeEstado={handleChangeEstadoEvaluacion}
-                                  handleShowInputUpdate={handleShowInputUpdate}
-                                  setNameEva={setNameEva}
-                                  setIdEva={setIdEva}
-                                  handleShowModalDelete={handleShowModalDelete}
-                                  currentUserData={currentUserData}
-                                  visibleColumns={visibleColumns}
-                                  selectedGrado={selectedGrado}
-                                  handleOpenPuntuacionModal={handleOpenPuntuacionModal}
-                                  handleOpenDuplicateModal={handleOpenDuplicateModal}
-                                  isEnMatriz={isEnMatriz}
-                                  isSelected={selectedEvaIds.includes(eva.id)}
-                                  onToggleSelect={handleToggleSelect}
-                                  searchQuery={searchQuery}
-                                />
-                              )
-                            })
+                                return (
+                                  <SortableRow
+                                    key={eva.id}
+                                    eva={eva}
+                                    puedeAcceder={puedeAcceder}
+                                    gradoObj={gradoObj}
+                                    nivelGrado={getNivelGrado(eva.grado || 0)}
+                                    categoriaNombre={categoriaTransform(eva.categoria, categorias)}
+                                    currentYear={currentYear}
+                                    editingMonth={editingMonth}
+                                    editingMonthId={editingMonthId}
+                                    dataEvaluacion={dataEvaluacion}
+                                    setDataEvaluacion={setDataEvaluacion}
+                                    updatingMonth={updatingMonth}
+                                    handleSaveMonth={handleSaveMonth}
+                                    handleCancelEditMonth={handleCancelEditMonth}
+                                    handleEditMonth={handleEditMonth}
+                                    handleCopyId={handleCopyId}
+                                    toggleActiveStatus={toggleActiveStatus}
+                                    onChangeEstado={handleChangeEstadoEvaluacion}
+                                    handleShowInputUpdate={handleShowInputUpdate}
+                                    setNameEva={setNameEva}
+                                    setIdEva={setIdEva}
+                                    handleShowModalDelete={handleShowModalDelete}
+                                    currentUserData={currentUserData}
+                                    visibleColumns={visibleColumns}
+                                    selectedGrado={selectedGrado}
+                                    handleOpenPuntuacionModal={handleOpenPuntuacionModal}
+                                    handleOpenDuplicateModal={handleOpenDuplicateModal}
+                                    isEnMatriz={isEnMatriz}
+                                    isSelected={selectedEvaIds.includes(eva.id)}
+                                    onToggleSelect={handleToggleSelect}
+                                    searchQuery={searchQuery}
+                                    isDragDisabled={groupByUgel}
+                                    onSelectUgelFilter={handleSelectUgelFilter}
+                                  />
+                                )
+                              }}
+                            />
                           ) : (
                             <tr>
                               <td 
-                                colSpan={(selectedGrado !== 'all' ? 1 : 0) + (currentUserData?.perfil?.rol === 4 ? 1 : 0) + Object.values(visibleColumns).filter(Boolean).length} 
+                                colSpan={tableColSpan} 
                                 style={{ textAlign: 'center', padding: '2.5rem 1rem', color: '#64748b' }}
                               >
                                 {searchQuery ? (
@@ -812,12 +863,16 @@ const Evaluaciones = () => {
               <EvaluacionesSidebarView
                 evaluaciones={evaluaciones}
                 orderedEvaluaciones={orderedEvaluaciones}
+                categorias={categorias}
                 selectedYear={selectedYear}
                 currentYear={currentYear}
                 selectedGrado={selectedGrado}
                 setSelectedGrado={setSelectedGrado}
                 selectedMonth={selectedMonth}
                 selectedCategoria={selectedCategoria}
+                selectedUgel={selectedUgel}
+                groupByUgel={groupByUgel}
+                onFilterByUgel={handleSelectUgelFilter}
                 searchQuery={searchQuery}
                 setSearchQuery={setSearchQuery}
                 updateQueryParams={updateQueryParams}

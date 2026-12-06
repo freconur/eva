@@ -149,6 +149,25 @@
     border-color: var(--primary-color);
 }
 
+.questionItem[data-nav-highlight="true"] {
+    border-color: #2563eb;
+    box-shadow:
+        0 0 0 3px rgba(59, 130, 246, 0.22),
+        0 12px 24px -6px rgba(37, 99, 235, 0.18);
+    animation: questionFocusFlash 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes questionFocusFlash {
+    0% {
+        background-color: #eff6ff;
+        transform: scale(1.01);
+    }
+    100% {
+        background-color: #ffffff;
+        transform: scale(1);
+    }
+}
+
 .questionMeta {
     display: flex;
     flex-direction: column;

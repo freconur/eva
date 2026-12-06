@@ -8,7 +8,7 @@ import { functions, db } from '@/firebase/firebase.config'
 import styles from '../../pages/admin/evaluaciones/evaluaciones.module.css'
 
 // --- SUB-COMPONENTE PARA MANEJAR LA CONSOLIDACIÓN POR FILA ---
-const ConsolidationAction = ({ eva }: { eva: any }) => {
+const ConsolidationAction = ({ eva, menuItem = false }: { eva: any; menuItem?: boolean }) => {
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
@@ -83,6 +83,43 @@ const ConsolidationAction = ({ eva }: { eva: any }) => {
   };
 
   const isProcessing = status?.status === 'processing';
+
+  if (menuItem) {
+    return (
+      <div className={styles.accionesMenuConsolidateWrap}>
+        <button
+          type="button"
+          className={styles.accionesDropdownOption}
+          disabled={loading}
+          onClick={isProcessing ? () => handleStartConsolidation(true) : () => handleStartConsolidation(false)}
+          title={isProcessing ? "Proceso en curso (clic para forzar reinicio si está trabado)" : "Generar consolidado global (Background)"}
+        >
+          <div className={styles.accionesOptionIconBox} style={{ color: '#4f46e5', background: 'rgba(79, 70, 229, 0.1)' }}>
+            {isProcessing || loading ? <RiLoader4Line className={styles.loaderIcon} /> : <MdAnalytics />}
+          </div>
+          <div className={styles.estadoOptionTextBox}>
+            <span className={styles.estadoOptionTitle}>
+              {isProcessing ? `Consolidando (${status.progress || 0}%)` : loading ? 'Iniciando...' : 'Consolidar'}
+            </span>
+            <span className={styles.estadoOptionDesc}>
+              {isProcessing ? 'Clic para reiniciar si se detuvo' : 'Generar consolidado global'}
+            </span>
+          </div>
+        </button>
+        {isProcessing && (
+          <button
+            type="button"
+            className={styles.accionesStopInlineBtn}
+            title="Detener tarea"
+            aria-label="Detener tarea de consolidación"
+            onClick={handleStopConsolidation}
+          >
+            <MdClose />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div 

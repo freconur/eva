@@ -1,7 +1,9 @@
 import React, { useRef, useEffect } from 'react'
 import { MdViewColumn, MdTableChart, MdAccountTree } from 'react-icons/md'
 import { IoSearch, IoClose } from 'react-icons/io5'
+import { RiMapPin2Line } from 'react-icons/ri'
 import { getNivelGrado } from '@/features/hooks/useEvaluacionesFilters'
+import { AvailableUgelsSummary } from '@/features/utils/ugelOrganization'
 import SegmentedFilterBar, { FilterItem } from '@/components/common/SegmentedFilterBar'
 import styles from '../../pages/admin/evaluaciones/evaluaciones.module.css'
 
@@ -34,6 +36,13 @@ interface EvaluacionesToolbarProps {
   setShowCategoriaMenu?: (val: boolean | ((prev: boolean) => boolean)) => void
   availableCategories: { id: string; name: string; count?: number }[]
 
+  // Alcance / UGEL filter & grouping
+  selectedUgel?: string
+  setSelectedUgel?: (ugel: string) => void
+  availableUgels?: AvailableUgelsSummary
+  groupByUgel?: boolean
+  toggleGroupByUgel?: () => void
+
   // Search filter
   searchQuery: string
   setSearchQuery: (query: string) => void
@@ -55,7 +64,8 @@ interface EvaluacionesToolbarProps {
     newGrado: string,
     newMonth?: string,
     newCategoria?: string,
-    newSearch?: string
+    newSearch?: string,
+    newUgel?: string
   ) => void
 }
 
@@ -80,6 +90,11 @@ const EvaluacionesToolbar = ({
   showCategoriaMenu,
   setShowCategoriaMenu,
   availableCategories,
+  selectedUgel = 'all',
+  setSelectedUgel,
+  availableUgels,
+  groupByUgel = false,
+  toggleGroupByUgel,
   searchQuery,
   setSearchQuery,
   totalResults,
@@ -191,25 +206,69 @@ const EvaluacionesToolbar = ({
       onChange: (cat: string) => {
         const cStr = String(cat);
         setSelectedCategoria(cStr);
-        updateQueryParams(selectedYear, selectedGrado, selectedMonth, cStr, searchQuery);
+        updateQueryParams(selectedYear, selectedGrado, selectedMonth, cStr, searchQuery, selectedUgel);
       },
       options: [
         { value: 'all', label: 'Todas las Categorías' },
         ...availableCategories.map((cat) => ({
           value: cat.id,
-          label: cat.name,
+          label: (cat.name || '').toUpperCase(),
           badge: cat.count !== undefined && cat.count > 0 ? String(cat.count) : undefined,
           badgeType: 'neutral' as const,
         })),
       ],
       minWidth: 'md:min-w-[160px]',
     },
+    ...(setSelectedUgel
+      ? [
+          {
+            id: 'ugel',
+            label: 'UGEL',
+            value: selectedUgel,
+            onChange: (ugel: string) => {
+              const uStr = String(ugel);
+              setSelectedUgel(uStr);
+              updateQueryParams(selectedYear, selectedGrado, selectedMonth, selectedCategoria, searchQuery, uStr);
+            },
+            options: [
+              { value: 'all', label: 'Todos los Alcances' },
+              {
+                value: 'general',
+                label: 'Generales (Todas las UGELs)',
+                badge:
+                  availableUgels && availableUgels.generalCount > 0
+                    ? String(availableUgels.generalCount)
+                    : undefined,
+                badgeType: 'success' as const,
+              },
+              {
+                value: 'especificas',
+                label: 'Solo UGELs específicas',
+                badge:
+                  availableUgels && availableUgels.specificCount > 0
+                    ? String(availableUgels.specificCount)
+                    : undefined,
+                badgeType: 'neutral' as const,
+              },
+              ...(availableUgels?.ugels || []).map((u) => ({
+                value: u.id,
+                label: `UGEL ${u.name}`,
+                badge: u.count > 0 ? String(u.count) : undefined,
+                badgeType: 'neutral' as const,
+              })),
+            ],
+            minWidth: 'md:min-w-[170px]',
+            showSearch: (availableUgels?.ugels?.length || 0) > 4,
+          },
+        ]
+      : []),
   ];
 
   const hasActiveFilters = Boolean(
     selectedMonth !== '' ||
     selectedGrado !== 'all' ||
     selectedCategoria !== 'all' ||
+    selectedUgel !== 'all' ||
     searchQuery.trim() !== ''
   );
 
@@ -217,8 +276,9 @@ const EvaluacionesToolbar = ({
     setSelectedMonth('');
     setSelectedGrado('all');
     setSelectedCategoria('all');
+    if (setSelectedUgel) setSelectedUgel('all');
     setSearchQuery('');
-    updateQueryParams(selectedYear, 'all', '', 'all', '');
+    updateQueryParams(selectedYear, 'all', '', 'all', '', 'all');
   };
 
   return (
@@ -318,13 +378,31 @@ const EvaluacionesToolbar = ({
                     />
                     <span>Nombre</span>
                   </label>
+                  {viewMode !== 'sidebar' && (
+                    <label className={styles.columnSelectorOption}>
+                      <input
+                        type="checkbox"
+                        checked={visibleColumns.grado}
+                        onChange={() => toggleColumn('grado')}
+                      />
+                      <span>Grado / Nivel</span>
+                    </label>
+                  )}
                   <label className={styles.columnSelectorOption}>
                     <input
                       type="checkbox"
-                      checked={visibleColumns.grado}
-                      onChange={() => toggleColumn('grado')}
+                      checked={visibleColumns.categoria ?? true}
+                      onChange={() => toggleColumn('categoria')}
                     />
-                    <span>Grado / Nivel</span>
+                    <span>Área / Categoría</span>
+                  </label>
+                  <label className={styles.columnSelectorOption}>
+                    <input
+                      type="checkbox"
+                      checked={visibleColumns.alcance ?? true}
+                      onChange={() => toggleColumn('alcance')}
+                    />
+                    <span>Alcance / UGEL</span>
                   </label>
                   <label className={styles.columnSelectorOption}>
                     <input
@@ -363,6 +441,20 @@ const EvaluacionesToolbar = ({
             </>
           )}
         </div>
+
+        {/* Toggle Agrupar por UGEL */}
+        {toggleGroupByUgel && (
+          <button
+            type="button"
+            onClick={toggleGroupByUgel}
+            className={`${styles.groupUgelButton} ${groupByUgel ? styles.groupUgelButtonActive : ''}`}
+            aria-pressed={groupByUgel}
+            title={groupByUgel ? 'Quitar agrupación por UGEL' : 'Organizar evaluaciones agrupándolas por UGEL'}
+          >
+            <RiMapPin2Line className={styles.groupUgelIcon} />
+            <span>Por UGEL</span>
+          </button>
+        )}
 
         {/* Toggle Tipo de Vista (Tabla vs Panel) */}
         {setViewMode && (

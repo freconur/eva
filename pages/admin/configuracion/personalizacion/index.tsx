@@ -137,6 +137,8 @@ const PersonalizacionMarcaPage = () => {
     exportarExcel: true,
     generarPdfPreguntas: true,
     actualizarRespuestas: false,
+    verAlternativasMatriz: false,
+    verRespuestaCorrecta: false,
   });
 
   const [loading, setLoading] = useState(true);
@@ -644,6 +646,8 @@ const PersonalizacionMarcaPage = () => {
               exportarExcel: data.accionesDocente.exportarExcel !== false,
               generarPdfPreguntas: data.accionesDocente.generarPdfPreguntas !== false,
               actualizarRespuestas: Boolean(data.accionesDocente.actualizarRespuestas),
+              verAlternativasMatriz: Boolean(data.accionesDocente.verAlternativasMatriz),
+              verRespuestaCorrecta: Boolean(data.accionesDocente.verRespuestaCorrecta),
             });
           }
         }
@@ -657,6 +661,32 @@ const PersonalizacionMarcaPage = () => {
 
     fetchBranding();
   }, []);
+
+  const persistAccionesDocente = async (
+    nextAcciones: typeof accionesDocente,
+    prevAcciones: typeof accionesDocente,
+    labelNombre: string,
+    habilitado: boolean
+  ) => {
+    try {
+      const docRef = doc(db, 'configuracion', 'branding');
+      await setDoc(
+        docRef,
+        {
+          accionesDocente: nextAcciones,
+          ultimaActualizacion: new Date(),
+        },
+        { merge: true }
+      );
+      toast.success(
+        `${labelNombre} ${habilitado ? 'habilitado' : 'desactivado'} para docentes`
+      );
+    } catch (error) {
+      console.error('Error al actualizar permisos de docente:', error);
+      setAccionesDocente(prevAcciones);
+      toast.error('No se pudo guardar el permiso en Firestore');
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -1954,6 +1984,120 @@ const PersonalizacionMarcaPage = () => {
                         Permite a los docentes hacer clic sobre el nombre del estudiante para rectificar y guardar respuestas (funciona incluso en evaluaciones cerradas). Si está apagado, la edición queda 100% bloqueada.
                       </span>
                     </div>
+                  </label>
+
+                  <label className="flex items-start justify-between gap-3 py-2.5 px-3 cursor-pointer bg-blue-50/50 rounded-xl border border-blue-200/80 mt-2 hover:bg-blue-50 transition-colors">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="block text-sm font-bold text-slate-800">
+                          Ver Alternativas Marcadas en la Matriz
+                        </span>
+                        {accionesDocente.verAlternativasMatriz ? (
+                          <span className="px-2 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 rounded-full border border-emerald-300">
+                            HABILITADO
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 rounded-full border border-slate-200">
+                            BLOQUEADO
+                          </span>
+                        )}
+                      </div>
+                      <span className="block text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Habilita el switch y muestra la alternativa elegida por cada estudiante (A, B, C...) dentro de la grilla de Primaria y Secundaria.
+                      </span>
+                    </div>
+                    <span className="relative inline-flex items-center shrink-0 mt-0.5">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={Boolean(accionesDocente.verAlternativasMatriz)}
+                        checked={Boolean(accionesDocente.verAlternativasMatriz)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const nextAcciones = {
+                            ...accionesDocente,
+                            verAlternativasMatriz: checked,
+                          };
+                          setAccionesDocente(nextAcciones);
+                          void persistAccionesDocente(
+                            nextAcciones,
+                            accionesDocente,
+                            'Ver Alternativas Marcadas en la Matriz',
+                            checked
+                          );
+                        }}
+                        className="sr-only peer"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`w-10 h-5 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-2 transition-colors duration-150 ${
+                          accionesDocente.verAlternativasMatriz ? 'bg-blue-600' : 'bg-slate-300'
+                        }`}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                          accionesDocente.verAlternativasMatriz ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </span>
+                  </label>
+
+                  <label className="flex items-start justify-between gap-3 py-2.5 px-3 cursor-pointer bg-emerald-50/50 rounded-xl border border-emerald-200/80 mt-2 hover:bg-emerald-50 transition-colors">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="block text-sm font-bold text-slate-800">
+                          Ver Respuesta Correcta en el Popup
+                        </span>
+                        {accionesDocente.verRespuestaCorrecta ? (
+                          <span className="px-2 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 rounded-full border border-emerald-300">
+                            HABILITADO
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[10px] font-bold text-slate-500 bg-slate-100 rounded-full border border-slate-200">
+                            BLOQUEADO
+                          </span>
+                        )}
+                      </div>
+                      <span className="block text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Muestra la clave correcta de cada pregunta en la ventana flotante y en el detalle emergente de las celdas.
+                      </span>
+                    </div>
+                    <span className="relative inline-flex items-center shrink-0 mt-0.5">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={Boolean(accionesDocente.verRespuestaCorrecta)}
+                        checked={Boolean(accionesDocente.verRespuestaCorrecta)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          const nextAcciones = {
+                            ...accionesDocente,
+                            verRespuestaCorrecta: checked,
+                          };
+                          setAccionesDocente(nextAcciones);
+                          void persistAccionesDocente(
+                            nextAcciones,
+                            accionesDocente,
+                            'Ver Respuesta Correcta en el Popup',
+                            checked
+                          );
+                        }}
+                        className="sr-only peer"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`w-10 h-5 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 peer-focus-visible:ring-offset-2 transition-colors duration-150 ${
+                          accionesDocente.verRespuestaCorrecta ? 'bg-emerald-600' : 'bg-slate-300'
+                        }`}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                          accionesDocente.verRespuestaCorrecta ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </span>
                   </label>
                 </div>
               </div>
