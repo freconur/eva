@@ -59,12 +59,14 @@ import DirectorLayoutModeSwitch, {
 } from '@/components/reportes/director/DirectorLayoutModeSwitch';
 import DirectorBannerModeSwitch from '@/components/reportes/director/DirectorBannerModeSwitch';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
+import { resolveMatrizGradosForEvaluacion } from '@/features/utils/matrizCampanasUtils';
 import {
   useDirectorTabsConfig,
   DEFAULT_DIRECTOR_TAB_ORDER,
   DEFAULT_DIRECTOR_TAB_LABELS,
   isEvolucionVisibleForRole,
   isEvolucionExportAllowedForRole,
+  isEvolucionCategoriasRingEnabledForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import {
   MdTableChart,
@@ -272,6 +274,8 @@ const Reporte = () => {
     evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
+    evolucionCategoriasRingByRole,
+    evolucionCategoriasRingNivelesByRole,
   } = useDirectorTabsConfig();
 
   // Solo permitir override en entorno de desarrollo (next dev); en builds de producción siempre respeta la configuración del admin en Firestore
@@ -291,6 +295,12 @@ const Reporte = () => {
     evolucionExportByRole,
     'director',
     evolucionExportNivelesByRole,
+    evaluacion
+  );
+  const allowEvolucionCategoriasRing = isEvolucionCategoriasRingEnabledForRole(
+    evolucionCategoriasRingByRole,
+    'director',
+    evolucionCategoriasRingNivelesByRole,
     evaluacion
   );
   const hiddenNavTabs = useMemo<DirectorTabKey[]>(
@@ -332,8 +342,13 @@ const Reporte = () => {
 
   // Baremo de alertas pedagógicas - Oficial y centralizado desde la Matriz de Resultados regional
   const [baremo, setBaremo] = useState<BaremoDecisiones>(DEFAULT_BAREMO_DECISIONES);
-  const [matrizConfigGrados, setMatrizConfigGrados] = useState<Record<string, any>>({});
+  const [matrizDocData, setMatrizDocData] = useState<Record<string, any> | null>(null);
   const [isConfigLoaded, setIsConfigLoaded] = useState<boolean>(false);
+
+  const matrizConfigGrados = useMemo(
+    () => resolveMatrizGradosForEvaluacion(matrizDocData, evaluacion?.id).grados,
+    [matrizDocData, evaluacion?.id]
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -351,9 +366,7 @@ const Reporte = () => {
               medio: Number(data.baremoDecisiones.medio) || DEFAULT_BAREMO_DECISIONES.medio,
             });
           }
-          if (data?.grados) {
-            setMatrizConfigGrados(data.grados);
-          }
+          setMatrizDocData(data || null);
         }
       } catch (e) {
         console.error('Error al cargar baremo oficial del administrador:', e);
@@ -1444,6 +1457,7 @@ const Reporte = () => {
       allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={evolucionQrByRole?.director !== false}
       includePhotosInPdf={evolucionPhotosByRole?.director !== false}
+      showCategoriasOuterRing={allowEvolucionCategoriasRing}
     />
   );
 

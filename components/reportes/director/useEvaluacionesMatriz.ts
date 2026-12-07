@@ -12,6 +12,7 @@ import {
   getEtapasFromConfig,
 } from '@/components/modals/ConfigurarMatrizModal';
 import { toast } from 'react-toastify';
+import { resolveMatrizGradosForEvaluacion } from '@/features/utils/matrizCampanasUtils';
 
 export type EtapaKey = 'edi' | 'ep1' | 'ep2' | 'ep3' | string;
 
@@ -218,7 +219,7 @@ export const useEvaluacionesMatriz = ({
   selectedCategoriaId,
   onSelectEvaluacion,
 }: UseEvaluacionesMatrizProps) => {
-  const [matrizConfigGrados, setMatrizConfigGrados] = useState<Record<string, any>>({});
+  const [matrizDocData, setMatrizDocData] = useState<Record<string, any> | null>(null);
   const [baremoDecisiones, setBaremoDecisiones] = useState<BaremoDecisiones>(DEFAULT_BAREMO_DECISIONES);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
   const [fetchedEvaluationsMap, setFetchedEvaluationsMap] = useState<Record<string, Evaluaciones>>({});
@@ -234,9 +235,7 @@ export const useEvaluacionesMatriz = ({
         const snap = await getDoc(cfgRef);
         if (snap.exists() && isMounted) {
           const data = snap.data();
-          if (data?.grados) {
-            setMatrizConfigGrados(data.grados);
-          }
+          setMatrizDocData(data || null);
           if (data?.baremoDecisiones) {
             setBaremoDecisiones({
               critico: Number(data.baremoDecisiones.critico) || DEFAULT_BAREMO_DECISIONES.critico,
@@ -256,6 +255,13 @@ export const useEvaluacionesMatriz = ({
       isMounted = false;
     };
   }, []);
+
+  const resolvedCampana = useMemo(
+    () => resolveMatrizGradosForEvaluacion(matrizDocData, evaluacion?.id),
+    [matrizDocData, evaluacion?.id]
+  );
+
+  const matrizConfigGrados = resolvedCampana.grados;
 
   // Categoría efectiva: prioriza la seleccionada en las pestañas de área, o la de la evaluación actual
   const effectiveCategoriaId = useMemo(() => {
@@ -469,6 +475,11 @@ export const useEvaluacionesMatriz = ({
     evalEp1,
     evalEp2,
     matrizConfigGrados,
+    campanaActual: {
+      id: resolvedCampana.campanaId,
+      nombre: resolvedCampana.campanaNombre,
+      isDefault: resolvedCampana.isDefaultCampana,
+    },
     baremoDecisiones,
     loadingConfig,
     isEvaluacionConfigurada,

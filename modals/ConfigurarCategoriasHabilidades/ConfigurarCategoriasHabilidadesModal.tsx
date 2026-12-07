@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MdClose,
@@ -6,22 +6,33 @@ import {
   MdDeleteOutline,
   MdCheck,
   MdEdit,
-  MdAssignmentTurnedIn,
-  MdSearch,
   MdWarningAmber,
-  MdArrowBack,
   MdInfoOutline,
   MdTrackChanges,
+  MdPlaylistAdd,
+  MdLabelOutline,
+  MdSearch,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import {
   useCategoriasHabilidadesConfig,
   PALETA_CATEGORIAS_HABILIDADES,
   validarEsquemaCategoriasHabilidades,
-  EvaluacionConConteoPreguntas,
+  buildEsquemaGradoAreaId,
+  obtenerValoresCatalogoParaAreaClave,
+  obtenerClavesCatalogoParaArea,
+  resolverTituloCategoria,
 } from '@/features/hooks/useCategoriasHabilidadesConfig';
+import ValorCatalogoCombobox from './ValorCatalogoCombobox';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import { useAgregarEvaluaciones } from '@/features/hooks/useAgregarEvaluaciones';
+import {
+  categoriaTransform,
+  especialidad,
+  getCategoriasParaGrado,
+} from '@/fuctions/categorias';
 import type {
+  CategoriaHabilidadAtributo,
   CategoriaHabilidadRango,
   EsquemaCategoriasHabilidades,
 } from '@/features/types/types';
@@ -31,47 +42,83 @@ export interface ConfigurarCategoriasHabilidadesModalProps {
   handleClose: () => void;
 }
 
-type ModalViewMode = 'list_edit' | 'assign';
+const formatGradoDisplay = (gradoNum?: number, originalName?: string): string => {
+  if (gradoNum === undefined || gradoNum === null) return originalName || 'Sin grado';
+  if (gradoNum === 12) return 'Inicial 3, 4 y 5 años';
+  if (gradoNum >= 1 && gradoNum <= 6) return `${gradoNum}° Primaria`;
+  if (gradoNum >= 7 && gradoNum <= 11) return `${gradoNum - 6}° Secundaria`;
+  return originalName || `Grado ${gradoNum}`;
+};
+
+const createAtributo = (clave = '', valor = '', idx = 0): CategoriaHabilidadAtributo => ({
+  id: `attr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${idx}`,
+  clave,
+  valor,
+});
+
+const createComunicacionAtributos = (): CategoriaHabilidadAtributo[] => [
+  createAtributo('Tipo textual', '', 0),
+  createAtributo('Género', '', 1),
+  createAtributo('Formato', '', 2),
+];
+
+const createSoloValorAtributos = (): CategoriaHabilidadAtributo[] => [
+  createAtributo('', '', 0),
+];
 
 const createEmptyCategoria = (
   index: number,
   desde: number,
-  hasta: number
+  hasta: number,
+  preset: 'comunicacion' | 'solo_valor' = 'comunicacion'
 ): CategoriaHabilidadRango => ({
-  id: `cat_${Date.now()}_${index}`,
+  id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${index}`,
   nombre: '',
   desde,
   hasta,
   color: PALETA_CATEGORIAS_HABILIDADES[index % PALETA_CATEGORIAS_HABILIDADES.length],
+  atributos:
+    preset === 'comunicacion' ? createComunicacionAtributos() : createSoloValorAtributos(),
 });
 
-const createBlankEsquema = (): EsquemaCategoriasHabilidades => ({
-  id: `esq_${Date.now()}`,
-  nombre: '',
-  totalPreguntas: 25,
-  categorias: [
-    createEmptyCategoria(0, 1, 5),
-    createEmptyCategoria(1, 6, 15),
-    createEmptyCategoria(2, 16, 25),
-  ],
-});
+const createBlankEsquema = (
+  grado?: number,
+  categoriaAreaId?: number,
+  areaNombre?: string
+): EsquemaCategoriasHabilidades => {
+  const gNum = grado ?? 1;
+  const aNum = categoriaAreaId ?? 1;
+  const areaLabel = areaNombre ? areaNombre.toUpperCase() : '';
+  const nombreSugerido = areaLabel
+    ? `${formatGradoDisplay(gNum)} - ${areaLabel}`
+    : formatGradoDisplay(gNum);
+
+  return {
+    id: buildEsquemaGradoAreaId(gNum, aNum),
+    nombre: nombreSugerido,
+    grado: gNum,
+    categoriaAreaId: aNum,
+    categorias: [createEmptyCategoria(0, 1, 5, 'comunicacion')],
+  };
+};
 
 export const ConfigurarCategoriasHabilidadesModal: React.FC<
   ConfigurarCategoriasHabilidadesModalProps
 > = ({ showModal, handleClose }) => {
   const [container, setContainer] = useState<Element | null>(null);
-  const { currentUserData } = useGlobalContext();
+  const { currentUserData, grados = [], categorias = [], evaluaciones = [] } = useGlobalContext();
+  const { getGrades, getCategories } = useAgregarEvaluaciones();
   const {
     esquemas,
+    catalogosPorArea,
     loading,
     isSaving,
     guardarEsquema,
     eliminarEsquema,
-    cargarEvaluacionesConConteo,
-    asignarEsquemaAEvaluaciones,
+    agregarValorCatalogoArea,
+    eliminarValorCatalogoArea,
   } = useCategoriasHabilidadesConfig();
 
-  const [viewMode, setViewMode] = useState<ModalViewMode>('list_edit');
   const [selectedEsquemaId, setSelectedEsquemaId] = useState<string | null>(null);
   const [draftEsquema, setDraftEsquema] = useState<EsquemaCategoriasHabilidades>(() =>
     createBlankEsquema()
@@ -79,46 +126,61 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [errorValidacion, setErrorValidacion] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-  // Estado de evaluaciones para asignación manual
-  const [evaluacionesConConteo, setEvaluacionesConConteo] = useState<
-    EvaluacionConConteoPreguntas[]
-  >([]);
-  const [loadingEvals, setLoadingEvals] = useState<boolean>(false);
-  const [evalsLoadedOnce, setEvalsLoadedOnce] = useState<boolean>(false);
-  const [selectedEvalIds, setSelectedEvalIds] = useState<string[]>([]);
-  const [evalSearch, setEvalSearch] = useState<string>('');
-  const [showAllQuestionCounts, setShowAllQuestionCounts] = useState<boolean>(false);
-
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const [listSearch, setListSearch] = useState<string>('');
 
   useEffect(() => {
     setContainer(document.getElementById('portal-modal') || document.body);
   }, []);
 
-  // Cargar conteo de preguntas de evaluaciones cuando se abre el modal
+  // Garantizar que grados y áreas estén cargados cuando se abre desde Configuración
   useEffect(() => {
     if (!showModal) return;
-    let active = true;
-    const fetchEvals = async () => {
-      setLoadingEvals(true);
-      try {
-        const list = await cargarEvaluacionesConConteo();
-        if (active) {
-          setEvaluacionesConConteo(list);
-          setEvalsLoadedOnce(true);
-        }
-      } catch (err) {
-        console.warn('Error cargando conteo de evaluaciones:', err);
-      } finally {
-        if (active) setLoadingEvals(false);
-      }
-    };
-    fetchEvals();
-    return () => {
-      active = false;
-    };
-  }, [showModal, cargarEvaluacionesConConteo]);
+    if (!Array.isArray(grados) || grados.length === 0) {
+      getGrades();
+    }
+    if (!Array.isArray(categorias) || categorias.length === 0) {
+      getCategories();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showModal]);
+
+  const gradosOrdenados = useMemo(() => {
+    const base =
+      Array.isArray(grados) && grados.length > 0
+        ? grados
+        : [
+            { grado: 12, nombre: 'Inicial 3, 4 y 5 años', nivel: 0 },
+            { grado: 1, nombre: '1° Primaria', nivel: 1 },
+            { grado: 2, nombre: '2° Primaria', nivel: 1 },
+            { grado: 3, nombre: '3° Primaria', nivel: 1 },
+            { grado: 4, nombre: '4° Primaria', nivel: 1 },
+            { grado: 5, nombre: '5° Primaria', nivel: 1 },
+            { grado: 6, nombre: '6° Primaria', nivel: 1 },
+            { grado: 7, nombre: '1° Secundaria', nivel: 2 },
+            { grado: 8, nombre: '2° Secundaria', nivel: 2 },
+            { grado: 9, nombre: '3° Secundaria', nivel: 2 },
+            { grado: 10, nombre: '4° Secundaria', nivel: 2 },
+            { grado: 11, nombre: '5° Secundaria', nivel: 2 },
+          ];
+    return [...base].sort((a, b) => {
+      const nA = Number(a.nivel ?? 1);
+      const nB = Number(b.nivel ?? 1);
+      if (nA !== nB) return nA - nB;
+      return Number(a.grado ?? 0) - Number(b.grado ?? 0);
+    });
+  }, [grados]);
+
+  const categoriasSource = useMemo(
+    () => (Array.isArray(categorias) && categorias.length > 0 ? categorias : especialidad),
+    [categorias]
+  );
+
+  const areasDisponiblesParaGrado = useMemo(() => {
+    const targetGrado = draftEsquema.grado ?? gradosOrdenados[0]?.grado ?? 1;
+    return getCategoriasParaGrado(targetGrado, categoriasSource, evaluaciones).sort((a, b) =>
+      (a.categoria || '').localeCompare(b.categoria || '')
+    );
+  }, [draftEsquema.grado, gradosOrdenados, categoriasSource, evaluaciones]);
 
   // Seleccionar primer esquema existente si no hay borrador activo
   useEffect(() => {
@@ -129,16 +191,31 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
       setDraftEsquema(JSON.parse(JSON.stringify(first)));
       setErrorValidacion(null);
     } else if (!isCreatingNew && esquemas.length === 0 && !selectedEsquemaId) {
+      const defaultGrado = Number(gradosOrdenados[0]?.grado ?? 1);
+      const defaultAreas = getCategoriasParaGrado(defaultGrado, categoriasSource, evaluaciones);
+      const firstArea = defaultAreas[0];
       setIsCreatingNew(true);
-      setDraftEsquema(createBlankEsquema());
+      setDraftEsquema(
+        createBlankEsquema(defaultGrado, firstArea?.id ?? 1, firstArea?.categoria)
+      );
       setErrorValidacion(null);
     }
-  }, [showModal, loading, esquemas, selectedEsquemaId, isCreatingNew]);
+  }, [
+    showModal,
+    loading,
+    esquemas,
+    selectedEsquemaId,
+    isCreatingNew,
+    gradosOrdenados,
+    categoriasSource,
+    evaluaciones,
+  ]);
 
   // Atajo Escape
   useEffect(() => {
     if (!showModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape' && !isSaving) {
         if (confirmDeleteId) {
           setConfirmDeleteId(null);
@@ -151,44 +228,50 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showModal, isSaving, confirmDeleteId, handleClose]);
 
-  const conteoAsignacionesPorEsquema = useMemo(() => {
-    const map: Record<string, EvaluacionConConteoPreguntas[]> = {};
-    evaluacionesConConteo.forEach((ev) => {
-      if (ev.categoriaHabilidadesId) {
-        if (!map[ev.categoriaHabilidadesId]) map[ev.categoriaHabilidadesId] = [];
-        map[ev.categoriaHabilidadesId].push(ev);
-      }
+  const filteredEsquemas = useMemo(() => {
+    const q = listSearch.trim().toLowerCase();
+    if (!q) return esquemas;
+    return esquemas.filter((esq) => {
+      const gradoText = formatGradoDisplay(esq.grado).toLowerCase();
+      const areaText = categoriaTransform(esq.categoriaAreaId, categoriasSource).toLowerCase();
+      const nombreText = (esq.nombre || '').toLowerCase();
+      return gradoText.includes(q) || areaText.includes(q) || nombreText.includes(q);
     });
-    return map;
-  }, [evaluacionesConConteo]);
+  }, [esquemas, listSearch, categoriasSource]);
 
-  const activeAssignEsquema = useMemo(
-    () => esquemas.find((e) => e.id === selectedEsquemaId) || null,
-    [esquemas, selectedEsquemaId]
+  const existingDuplicateMatch = useMemo(() => {
+    if (!draftEsquema.grado || !draftEsquema.categoriaAreaId) return null;
+    const targetId = buildEsquemaGradoAreaId(draftEsquema.grado, draftEsquema.categoriaAreaId);
+    if (!isCreatingNew && selectedEsquemaId === targetId) return null;
+    return esquemas.find((e) => e.id === targetId) || null;
+  }, [draftEsquema.grado, draftEsquema.categoriaAreaId, isCreatingNew, selectedEsquemaId, esquemas]);
+
+  const maxPreviewPregunta = useMemo(() => {
+    const maxHasta = Math.max(
+      1,
+      ...draftEsquema.categorias.map((c) => Number(c.hasta) || 1)
+    );
+    return maxHasta;
+  }, [draftEsquema.categorias]);
+
+  const clavesSugeridasArea = useMemo(
+    () =>
+      obtenerClavesCatalogoParaArea(
+        catalogosPorArea,
+        esquemas,
+        draftEsquema.categoriaAreaId
+      ),
+    [catalogosPorArea, esquemas, draftEsquema.categoriaAreaId]
   );
 
-  // Filtrado de evaluaciones en la vista de asignación manual
-  const filteredEvaluacionesForAssign = useMemo(() => {
-    if (!activeAssignEsquema) return [];
-    const q = evalSearch.trim().toLowerCase();
-    return evaluacionesConConteo.filter((ev) => {
-      if (!showAllQuestionCounts && ev.totalPreguntas !== activeAssignEsquema.totalPreguntas) {
-        return false;
-      }
-      if (!q) return true;
-      const hay = `${ev.nombre || ''} ${ev.añoDelExamen || ''} ${ev.grado || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [evaluacionesConConteo, activeAssignEsquema, evalSearch, showAllQuestionCounts]);
-
-  const compatiblesCount = useMemo(() => {
-    if (!activeAssignEsquema) return 0;
-    return evaluacionesConConteo.filter(
-      (ev) => ev.totalPreguntas === activeAssignEsquema.totalPreguntas
-    ).length;
-  }, [evaluacionesConConteo, activeAssignEsquema]);
-
   if (!showModal || !container) return null;
+
+  const buildSuggestedName = (gradoNum?: number, areaId?: number): string => {
+    if (!gradoNum) return '';
+    const areaName = categoriaTransform(areaId, categoriasSource);
+    const gLabel = formatGradoDisplay(gradoNum);
+    return areaName && areaName !== '-' ? `${gLabel} - ${areaName.toUpperCase()}` : gLabel;
+  };
 
   const handleSelectEsquema = (esq: EsquemaCategoriasHabilidades) => {
     setIsCreatingNew(false);
@@ -196,32 +279,58 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
     setDraftEsquema(JSON.parse(JSON.stringify(esq)));
     setErrorValidacion(null);
     setConfirmDeleteId(null);
-    setViewMode('list_edit');
   };
 
   const handleStartNew = () => {
+    const defaultGrado = Number(gradosOrdenados[0]?.grado ?? 1);
+    const defaultAreas = getCategoriasParaGrado(defaultGrado, categoriasSource, evaluaciones);
+    const unusedArea =
+      defaultAreas.find(
+        (area) => !esquemas.some((e) => e.id === buildEsquemaGradoAreaId(defaultGrado, area.id))
+      ) || defaultAreas[0];
+
     setIsCreatingNew(true);
     setSelectedEsquemaId(null);
-    setDraftEsquema(createBlankEsquema());
+    setDraftEsquema(
+      createBlankEsquema(defaultGrado, unusedArea?.id ?? 1, unusedArea?.categoria)
+    );
     setErrorValidacion(null);
     setConfirmDeleteId(null);
-    setViewMode('list_edit');
-    setTimeout(() => nameInputRef.current?.focus(), 60);
   };
 
-  const handleOpenAssign = (esq: EsquemaCategoriasHabilidades) => {
-    setIsCreatingNew(false);
-    setSelectedEsquemaId(esq.id);
-    setDraftEsquema(JSON.parse(JSON.stringify(esq)));
+  const handleChangeGrado = (newGradoNum: number) => {
     setErrorValidacion(null);
-    setConfirmDeleteId(null);
-    setEvalSearch('');
-    setShowAllQuestionCounts(false);
-    const actualmenteAsignadas = evaluacionesConConteo
-      .filter((ev) => ev.categoriaHabilidadesId === esq.id)
-      .map((ev) => ev.id);
-    setSelectedEvalIds(actualmenteAsignadas);
-    setViewMode('assign');
+    const validAreas = getCategoriasParaGrado(newGradoNum, categoriasSource, evaluaciones);
+    const stillValid = validAreas.some(
+      (a) => Number(a.id) === Number(draftEsquema.categoriaAreaId)
+    );
+    const nextAreaId = stillValid
+      ? Number(draftEsquema.categoriaAreaId)
+      : Number(validAreas[0]?.id ?? 1);
+
+    setDraftEsquema((prev) => {
+      const oldSuggested = buildSuggestedName(prev.grado, prev.categoriaAreaId);
+      const shouldUpdateNombre = !prev.nombre.trim() || prev.nombre.trim() === oldSuggested;
+      return {
+        ...prev,
+        grado: newGradoNum,
+        categoriaAreaId: nextAreaId,
+        nombre: shouldUpdateNombre ? buildSuggestedName(newGradoNum, nextAreaId) : prev.nombre,
+      };
+    });
+  };
+
+  const handleChangeArea = (newAreaId: number) => {
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => {
+      const oldSuggested = buildSuggestedName(prev.grado, prev.categoriaAreaId);
+      const shouldUpdateNombre = !prev.nombre.trim() || prev.nombre.trim() === oldSuggested;
+      return {
+        ...prev,
+        categoriaAreaId: newAreaId,
+        nombre: shouldUpdateNombre ? buildSuggestedName(prev.grado, newAreaId) : prev.nombre,
+      };
+    });
   };
 
   const handleUpdateCategoria = (
@@ -236,14 +345,13 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
     });
   };
 
-  const handleAddCategoria = () => {
+  const handleAddCategoria = (preset: 'comunicacion' | 'solo_valor' = 'solo_valor') => {
     setErrorValidacion(null);
     setDraftEsquema((prev) => {
-      const total = Math.max(1, Number(prev.totalPreguntas) || 1);
       const last = prev.categorias[prev.categorias.length - 1];
-      const nextDesde = last ? Math.min(total, Math.max(1, last.hasta + 1)) : 1;
-      const nextHasta = total;
-      const nueva = createEmptyCategoria(prev.categorias.length, nextDesde, nextHasta);
+      const nextDesde = last ? Math.max(1, (Number(last.hasta) || 0) + 1) : 1;
+      const nextHasta = nextDesde + 4;
+      const nueva = createEmptyCategoria(prev.categorias.length, nextDesde, nextHasta, preset);
       return {
         ...prev,
         categorias: [...prev.categorias, nueva],
@@ -258,6 +366,56 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
       ...prev,
       categorias: prev.categorias.filter((_, i) => i !== idx),
     }));
+  };
+
+  const handleAddAtributo = (catIdx: number, claveDefault = '') => {
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => {
+      const nextCats = [...prev.categorias];
+      const currentAttrs = nextCats[catIdx].atributos || [];
+      nextCats[catIdx] = {
+        ...nextCats[catIdx],
+        atributos: [...currentAttrs, createAtributo(claveDefault, '', currentAttrs.length)],
+      };
+      return { ...prev, categorias: nextCats };
+    });
+  };
+
+  const handleApplyComunicacionTemplate = (catIdx: number) => {
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => {
+      const nextCats = [...prev.categorias];
+      nextCats[catIdx] = {
+        ...nextCats[catIdx],
+        atributos: createComunicacionAtributos(),
+      };
+      return { ...prev, categorias: nextCats };
+    });
+  };
+
+  const handleUpdateAtributo = (
+    catIdx: number,
+    attrIdx: number,
+    patch: Partial<CategoriaHabilidadAtributo>
+  ) => {
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => {
+      const nextCats = [...prev.categorias];
+      const nextAttrs = [...(nextCats[catIdx].atributos || [])];
+      nextAttrs[attrIdx] = { ...nextAttrs[attrIdx], ...patch };
+      nextCats[catIdx] = { ...nextCats[catIdx], atributos: nextAttrs };
+      return { ...prev, categorias: nextCats };
+    });
+  };
+
+  const handleDeleteAtributo = (catIdx: number, attrIdx: number) => {
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => {
+      const nextCats = [...prev.categorias];
+      const nextAttrs = (nextCats[catIdx].atributos || []).filter((_, i) => i !== attrIdx);
+      nextCats[catIdx] = { ...nextCats[catIdx], atributos: nextAttrs };
+      return { ...prev, categorias: nextCats };
+    });
   };
 
   const handleSaveEsquema = async (e: React.FormEvent) => {
@@ -284,18 +442,12 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
   };
 
   const handleConfirmDelete = async (esqId: string) => {
-    const asignadasIds = (conteoAsignacionesPorEsquema[esqId] || []).map((ev) => ev.id);
     const ok = await eliminarEsquema(
       esqId,
-      asignadasIds,
+      [],
       currentUserData?.dni || currentUserData?.nombresApellidos
     );
     if (ok) {
-      setEvaluacionesConConteo((prev) =>
-        prev.map((ev) =>
-          ev.categoriaHabilidadesId === esqId ? { ...ev, categoriaHabilidadesId: null } : ev
-        )
-      );
       setConfirmDeleteId(null);
       if (selectedEsquemaId === esqId) {
         setSelectedEsquemaId(null);
@@ -304,44 +456,15 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
     }
   };
 
-  const handleToggleEvalSelection = (evalId: string) => {
-    setSelectedEvalIds((prev) =>
-      prev.includes(evalId) ? prev.filter((id) => id !== evalId) : [...prev, evalId]
-    );
-  };
-
-  const handleSaveAssignment = async () => {
-    if (!activeAssignEsquema) return;
-    const res = await asignarEsquemaAEvaluaciones(
-      activeAssignEsquema.id,
-      selectedEvalIds,
-      evaluacionesConConteo
-    );
-    if (res.ok) {
-      const selectedSet = new Set(selectedEvalIds);
-      setEvaluacionesConConteo((prev) =>
-        prev.map((ev) => {
-          if (selectedSet.has(ev.id)) {
-            return { ...ev, categoriaHabilidadesId: activeAssignEsquema.id };
-          }
-          if (ev.categoriaHabilidadesId === activeAssignEsquema.id) {
-            return { ...ev, categoriaHabilidadesId: null };
-          }
-          return ev;
-        })
-      );
-      setViewMode('list_edit');
-    }
-  };
-
   const modalContent = (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[10050] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      style={{ zIndex: 10050 }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-categorias-habilidades-title"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Cabecera */}
         <div className="px-5 py-4 sm:px-6 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -353,10 +476,10 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                 id="modal-categorias-habilidades-title"
                 className="text-lg sm:text-xl font-bold text-slate-800 truncate"
               >
-                Categorías de Habilidades (Diana Polar)
+                Categorías de Habilidades por Grado y Área
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 truncate">
-                Crea esquemas de categorías por cantidad de preguntas y asígnalos manualmente a las evaluaciones compatibles.
+                Configura rangos y propiedades flexibles (clave/valor o solo valor) editables en el tiempo.
               </p>
             </div>
           </div>
@@ -375,11 +498,11 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
 
         {/* Cuerpo */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-          {/* Columna izquierda: Lista de esquemas independientes */}
+          {/* Columna izquierda: Configuraciones existentes */}
           <aside className="lg:col-span-4 p-4 sm:p-5 bg-slate-50/40 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Esquemas configurados ({esquemas.length})
+                Configuraciones ({esquemas.length})
               </h3>
               <button
                 type="button"
@@ -392,23 +515,42 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
               </button>
             </div>
 
+            {esquemas.length > 3 && (
+              <div className="relative">
+                <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base" />
+                <input
+                  type="text"
+                  value={listSearch}
+                  onChange={(e) => setListSearch(e.target.value)}
+                  placeholder="Filtrar por grado o área..."
+                  aria-label="Filtrar configuraciones"
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                />
+              </div>
+            )}
+
             {loading ? (
               <div className="flex items-center justify-center py-10 text-slate-400 text-sm gap-2">
                 <RiLoader4Line className="animate-spin text-lg text-blue-600" />
-                <span>Cargando esquemas...</span>
+                <span>Cargando configuraciones...</span>
               </div>
-            ) : esquemas.length === 0 ? (
+            ) : filteredEsquemas.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center">
-                <p className="text-sm font-semibold text-slate-700">Sin esquemas aún</p>
+                <p className="text-sm font-semibold text-slate-700">
+                  {esquemas.length === 0 ? 'Sin configuraciones aún' : 'Sin coincidencias'}
+                </p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Crea tu primer esquema (ej. 25 preguntas para evaluación progresiva) en el panel derecho.
+                  Selecciona un Grado y Área en el panel derecho para comenzar.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-[52vh] overflow-y-auto pr-1">
-                {esquemas.map((esq) => {
+              <div className="space-y-2.5 max-h-[58vh] overflow-y-auto pr-1">
+                {filteredEsquemas.map((esq) => {
                   const isActive = !isCreatingNew && selectedEsquemaId === esq.id;
-                  const asignadas = conteoAsignacionesPorEsquema[esq.id]?.length || 0;
+                  const areaRaw = categoriaTransform(esq.categoriaAreaId, categoriasSource);
+                  const areaUpper = areaRaw && areaRaw !== '-' ? areaRaw.toUpperCase() : null;
+                  const esLegacy = esq.grado === undefined || esq.categoriaAreaId === undefined;
+                  const maxHasta = Math.max(1, ...esq.categorias.map((c) => c.hasta || 1));
 
                   return (
                     <div
@@ -426,23 +568,28 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                           className="text-left flex-1 min-w-0 cursor-pointer"
                         >
                           <div className="font-semibold text-sm text-slate-800 truncate">
-                            {esq.nombre}
+                            {esq.nombre || formatGradoDisplay(esq.grado)}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                              {esq.totalPreguntas} preg.
-                            </span>
+                            {!esLegacy ? (
+                              <>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                  {formatGradoDisplay(esq.grado)}
+                                </span>
+                                {areaUpper && (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {areaUpper}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                Esquema previo
+                              </span>
+                            )}
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600">
-                              {esq.categorias.length} cat.
-                            </span>
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${
-                                asignadas > 0
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {asignadas} asig.
+                              {esq.categorias.length}{' '}
+                              {esq.categorias.length === 1 ? 'bloque' : 'bloques'}
                             </span>
                           </div>
                         </button>
@@ -452,7 +599,7 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                             type="button"
                             onClick={() => handleSelectEsquema(esq)}
                             aria-label={`Editar ${esq.nombre}`}
-                            title="Editar esquema"
+                            title="Editar configuración"
                             className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                           >
                             <MdEdit className="text-base" />
@@ -461,7 +608,7 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                             type="button"
                             onClick={() => setConfirmDeleteId(esq.id)}
                             aria-label={`Eliminar ${esq.nombre}`}
-                            title="Eliminar esquema"
+                            title="Eliminar configuración"
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                           >
                             <MdDeleteOutline className="text-base" />
@@ -469,11 +616,11 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                         </div>
                       </div>
 
-                      {/* Barra mini de categorías */}
+                      {/* Barra mini de bloques */}
                       <div className="mt-2.5 flex h-2 rounded-full overflow-hidden bg-slate-100">
                         {esq.categorias.map((c) => {
                           const span = Math.max(1, c.hasta - c.desde + 1);
-                          const widthPct = (span / Math.max(1, esq.totalPreguntas)) * 100;
+                          const widthPct = (span / maxHasta) * 100;
                           return (
                             <div
                               key={c.id}
@@ -484,25 +631,9 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                         })}
                       </div>
 
-                      {/* Botón rápido de asignación manual */}
-                      <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenAssign(esq)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 transition-colors cursor-pointer"
-                        >
-                          <MdAssignmentTurnedIn className="text-sm" />
-                          <span>Asignar a evaluaciones ({asignadas})</span>
-                        </button>
-                      </div>
-
                       {confirmDeleteId === esq.id && (
                         <div className="mt-2.5 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-2">
-                          <p className="font-medium">
-                            ¿Eliminar este esquema?
-                            {asignadas > 0 &&
-                              ` Se desvinculará de ${asignadas} evaluación(es).`}
-                          </p>
+                          <p className="font-medium">¿Eliminar esta configuración?</p>
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
@@ -529,438 +660,440 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
             )}
           </aside>
 
-          {/* Columna derecha: Editor de esquema O Asignación manual */}
+          {/* Columna derecha: Editor de Grado + Área + Bloques flexibles */}
           <section className="lg:col-span-8 p-4 sm:p-6">
-            {viewMode === 'assign' && activeAssignEsquema ? (
-              <div className="flex flex-col gap-4 h-full">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('list_edit')}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-blue-600 mb-1 cursor-pointer"
-                    >
-                      <MdArrowBack />
-                      <span>Volver a edición del esquema</span>
-                    </button>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-800">
-                      Asignar manualmente: {activeAssignEsquema.nombre}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-500">
-                      Mostrando evaluaciones con exactamente{' '}
-                      <strong className="text-slate-700">
-                        {activeAssignEsquema.totalPreguntas} preguntas
-                      </strong>{' '}
-                      ({compatiblesCount} compatible{compatiblesCount === 1 ? '' : 's'}).
-                    </p>
-                  </div>
+            <form onSubmit={handleSaveEsquema} className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-800">
+                    {isCreatingNew
+                      ? 'Nueva configuración por Grado y Área'
+                      : `Editando: ${draftEsquema.nombre || 'Configuración'}`}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    Define libremente los rangos y sus propiedades. Se aplicará automáticamente a las evaluaciones de ese Grado y Área.
+                  </p>
+                </div>
+              </div>
 
+              {/* Selectores Grado, Área y Nombre */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="esquema-grado"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                  >
+                    Grado
+                  </label>
+                  <select
+                    id="esquema-grado"
+                    value={draftEsquema.grado !== undefined ? String(draftEsquema.grado) : ''}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isNaN(val) && val > 0) {
+                        handleChangeGrado(val);
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  >
+                    {draftEsquema.grado === undefined && (
+                      <option value="">Seleccionar grado</option>
+                    )}
+                    {gradosOrdenados.map((g) => (
+                      <option key={g.grado} value={String(g.grado)}>
+                        {formatGradoDisplay(g.grado, g.nombre)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="esquema-area"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                  >
+                    Área / Categoría
+                  </label>
+                  <select
+                    id="esquema-area"
+                    value={
+                      draftEsquema.categoriaAreaId !== undefined
+                        ? String(draftEsquema.categoriaAreaId)
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isNaN(val) && val > 0) {
+                        handleChangeArea(val);
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  >
+                    {draftEsquema.categoriaAreaId === undefined && (
+                      <option value="">Seleccionar área</option>
+                    )}
+                    {areasDisponiblesParaGrado.map((area) => (
+                      <option key={area.id} value={String(area.id)}>
+                        {(area.categoria || '').toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="esquema-nombre"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                  >
+                    Nombre de referencia
+                  </label>
+                  <input
+                    id="esquema-nombre"
+                    type="text"
+                    value={draftEsquema.nombre}
+                    onChange={(e) => {
+                      setErrorValidacion(null);
+                      setDraftEsquema((prev) => ({ ...prev, nombre: e.target.value }));
+                    }}
+                    placeholder="Ej. 1° Primaria - LEE"
+                    className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              {existingDuplicateMatch && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800">
                   <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                      {selectedEvalIds.length} seleccionada{selectedEvalIds.length === 1 ? '' : 's'}
+                    <MdWarningAmber className="text-base shrink-0 text-amber-600" />
+                    <span>
+                      Ya existe una configuración guardada para este Grado y Área (
+                      <strong>{existingDuplicateMatch.nombre}</strong>). Al guardar se actualizará esa configuración.
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectEsquema(existingDuplicateMatch)}
+                    className="px-2.5 py-1 rounded-md bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Cargar existente
+                  </button>
                 </div>
+              )}
 
-                {/* Buscador y acciones rápidas */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="relative flex-1">
-                    <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg" />
-                    <input
-                      type="text"
-                      value={evalSearch}
-                      onChange={(e) => setEvalSearch(e.target.value)}
-                      placeholder="Buscar evaluación por nombre, año o grado..."
-                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const compatIds = filteredEvaluacionesForAssign
-                          .filter((ev) => ev.totalPreguntas === activeAssignEsquema.totalPreguntas)
-                          .map((ev) => ev.id);
-                        setSelectedEvalIds((prev) => Array.from(new Set([...prev, ...compatIds])));
-                      }}
-                      className="px-3 py-2 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer whitespace-nowrap"
-                    >
-                      Marcar visibles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEvalIds([])}
-                      className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer whitespace-nowrap"
-                    >
-                      Limpiar
-                    </button>
-                  </div>
-                </div>
-
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={showAllQuestionCounts}
-                    onChange={(e) => setShowAllQuestionCounts(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>
-                    Mostrar también evaluaciones con distinta cantidad de preguntas (solo referencia, no compatibles)
+              {/* Vista previa proporcional de rangos */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+                <div className="flex items-center justify-between text-xs text-slate-600 mb-2">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <MdInfoOutline className="text-blue-600 text-sm" />
+                    Vista previa del anillo de habilidades
                   </span>
-                </label>
+                  <span className="font-mono text-slate-500">
+                    Rangos configurados hasta P{maxPreviewPregunta}
+                  </span>
+                </div>
+                <div className="flex h-6 rounded-lg overflow-hidden border border-slate-200 bg-white">
+                  {draftEsquema.categorias.map((c) => {
+                    const span = Math.max(1, c.hasta - c.desde + 1);
+                    const pct = Math.max(6, (span / maxPreviewPregunta) * 100);
+                    const previewLabel =
+                      resolverTituloCategoria(c) || `P${c.desde}-${c.hasta}`;
+                    return (
+                      <div
+                        key={`preview-${c.id}`}
+                        style={{ width: `${pct}%`, backgroundColor: c.color }}
+                        className="flex items-center justify-center px-1.5 text-xs font-bold text-slate-900/90 border-r border-white/70 last:border-r-0 truncate"
+                        title={`${previewLabel} (P${c.desde}–P${c.hasta})`}
+                      >
+                        <span className="truncate">
+                          {previewLabel} ({c.desde}–{c.hasta})
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-                {/* Listado de evaluaciones */}
-                {loadingEvals && !evalsLoadedOnce ? (
-                  <div className="flex items-center justify-center py-12 text-slate-500 text-sm gap-2">
-                    <RiLoader4Line className="animate-spin text-xl text-blue-600" />
-                    <span>Consultando cantidad de preguntas por evaluación...</span>
+              {/* Controles para agregar bloques con plantilla */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Bloques de habilidades y propiedades
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddCategoria('comunicacion')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer"
+                      title="Agrega un bloque con Tipo textual, Género y Formato listos para llenar"
+                    >
+                      <MdPlaylistAdd className="text-base" />
+                      <span>+ Bloque Clave/Valor</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddCategoria('solo_valor')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 cursor-pointer"
+                      title="Agrega un bloque con solo valor (ej. Competencia de Matemática)"
+                    >
+                      <MdAdd className="text-base" />
+                      <span>+ Bloque Solo Valor</span>
+                    </button>
                   </div>
-                ) : filteredEvaluacionesForAssign.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-                    <p className="text-sm font-semibold text-slate-700">
-                      No hay evaluaciones compatibles de {activeAssignEsquema.totalPreguntas} preguntas
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Verifica el total de preguntas configurado en este esquema o ajusta el término de búsqueda.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[38vh] overflow-y-auto pr-1">
-                    {filteredEvaluacionesForAssign.map((ev) => {
-                      const esCompatible =
-                        ev.totalPreguntas === activeAssignEsquema.totalPreguntas;
-                      const isChecked = selectedEvalIds.includes(ev.id);
-                      const otroEsquema =
-                        ev.categoriaHabilidadesId &&
-                        ev.categoriaHabilidadesId !== activeAssignEsquema.id
-                          ? esquemas.find((e) => e.id === ev.categoriaHabilidadesId)
-                          : null;
+                </div>
 
-                      return (
-                        <label
-                          key={ev.id}
-                          className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all ${
-                            !esCompatible
-                              ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-                              : isChecked
-                                ? 'bg-blue-50/60 border-blue-400 cursor-pointer'
-                                : 'bg-white border-slate-200 hover:border-slate-300 cursor-pointer'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
+                {/* Lista editable de bloques */}
+                <div className="space-y-3 max-h-[38vh] overflow-y-auto pr-1">
+                  {draftEsquema.categorias.map((cat, idx) => {
+                    const attrs = cat.atributos || [];
+
+                    return (
+                      <div
+                        key={cat.id}
+                        className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs"
+                      >
+                        {/* Cabecera del bloque: Color, Título resuelto (Tipo textual), Rango De-a, Eliminar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <input
-                              type="checkbox"
-                              disabled={!esCompatible || isSaving}
-                              checked={isChecked}
-                              onChange={() => esCompatible && handleToggleEvalSelection(ev.id)}
-                              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                              type="color"
+                              value={cat.color}
+                              onChange={(e) =>
+                                handleUpdateCategoria(idx, { color: e.target.value })
+                              }
+                              aria-label={`Color del bloque ${idx + 1}`}
+                              title="Color del sector en el anillo"
+                              className="w-8 h-8 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white shrink-0"
                             />
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-slate-800 truncate">
-                                {ev.nombre || 'Evaluación sin nombre'}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
-                                {ev.añoDelExamen && <span>Año {ev.añoDelExamen}</span>}
-                                {ev.grado !== undefined && <span>• Grado {ev.grado}°</span>}
-                                <span>• {ev.totalPreguntas} preguntas</span>
-                                {otroEsquema && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">
-                                    <MdWarningAmber className="text-xs" />
-                                    Actual: {otroEsquema.nombre}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 shrink-0">
+                                Bloque #{idx + 1}
+                              </span>
+                              {(() => {
+                                const resolvedTitle = resolverTituloCategoria(cat);
+                                return resolvedTitle ? (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 truncate">
+                                    {resolvedTitle}
                                   </span>
-                                )}
-                              </div>
+                                ) : (
+                                  <span className="text-xs text-slate-400 italic truncate">
+                                    Toma valor de Tipo textual
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
 
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 ${
-                              esCompatible
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {esCompatible ? 'Compatible' : `${ev.totalPreguntas} preg.`}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-medium text-slate-500">De</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={300}
+                                value={cat.desde}
+                                onChange={(e) => {
+                                  const v = parseInt(e.target.value, 10);
+                                  handleUpdateCategoria(idx, { desde: Number.isNaN(v) ? 0 : v });
+                                }}
+                                aria-label={`Pregunta inicial bloque ${idx + 1}`}
+                                className="w-16 px-2 py-1.5 text-sm font-semibold rounded-lg border border-slate-300 text-center focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                              />
+                            </div>
 
-                <div className="mt-auto pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={() => setViewMode('list_edit')}
-                    className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 cursor-pointer disabled:opacity-50 min-h-[42px]"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSaving || loadingEvals}
-                    onClick={handleSaveAssignment}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm cursor-pointer disabled:opacity-50 min-h-[42px]"
-                  >
-                    {isSaving ? (
-                      <>
-                        <RiLoader4Line className="animate-spin text-base" />
-                        <span>Guardando asignación...</span>
-                      </>
-                    ) : (
-                      <>
-                        <MdCheck className="text-base" />
-                        <span>Guardar asignación</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSaveEsquema} className="flex flex-col gap-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-800">
-                      {isCreatingNew
-                        ? 'Nuevo esquema de categorías'
-                        : `Editando: ${draftEsquema.nombre || 'Esquema'}`}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-500">
-                      Define rangos contiguos desde la pregunta 1 hasta el total de preguntas (ej. 1–3, 4–11, 12–25).
-                    </p>
-                  </div>
-                  {!isCreatingNew && selectedEsquemaId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const found = esquemas.find((e) => e.id === selectedEsquemaId);
-                        if (found) handleOpenAssign(found);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 cursor-pointer"
-                    >
-                      <MdAssignmentTurnedIn className="text-base" />
-                      <span>Asignar manualmente</span>
-                    </button>
-                  )}
-                </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-medium text-slate-500">a</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={300}
+                                value={cat.hasta}
+                                onChange={(e) => {
+                                  const v = parseInt(e.target.value, 10);
+                                  handleUpdateCategoria(idx, { hasta: Number.isNaN(v) ? 0 : v });
+                                }}
+                                aria-label={`Pregunta final bloque ${idx + 1}`}
+                                className="w-16 px-2 py-1.5 text-sm font-semibold rounded-lg border border-slate-300 text-center focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                              />
+                            </div>
 
-                {/* Datos básicos del esquema */}
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                  <div className="sm:col-span-8">
-                    <label
-                      htmlFor="esquema-nombre"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Nombre del esquema
-                    </label>
-                    <input
-                      ref={nameInputRef}
-                      id="esquema-nombre"
-                      type="text"
-                      value={draftEsquema.nombre}
-                      onChange={(e) => {
-                        setErrorValidacion(null);
-                        setDraftEsquema((prev) => ({ ...prev, nombre: e.target.value }));
-                      }}
-                      placeholder="Ej. Evaluación Progresiva LEE (25 preguntas)"
-                      className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label
-                      htmlFor="esquema-total-preguntas"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                    >
-                      Total de preguntas
-                    </label>
-                    <input
-                      id="esquema-total-preguntas"
-                      type="number"
-                      min={1}
-                      max={300}
-                      value={draftEsquema.totalPreguntas}
-                      onChange={(e) => {
-                        setErrorValidacion(null);
-                        const val = parseInt(e.target.value, 10);
-                        setDraftEsquema((prev) => ({
-                          ...prev,
-                          totalPreguntas: Number.isNaN(val) ? 0 : val,
-                        }));
-                      }}
-                      className="w-full px-3.5 py-2.5 text-sm font-semibold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Vista previa proporcional de rangos */}
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-                  <div className="flex items-center justify-between text-xs text-slate-600 mb-2">
-                    <span className="font-semibold flex items-center gap-1.5">
-                      <MdInfoOutline className="text-blue-600 text-sm" />
-                      Vista previa del anillo de categorías
-                    </span>
-                    <span className="font-mono text-slate-500">
-                      P1 → P{draftEsquema.totalPreguntas || 0}
-                    </span>
-                  </div>
-                  <div className="flex h-6 rounded-lg overflow-hidden border border-slate-200 bg-white">
-                    {draftEsquema.categorias.map((c) => {
-                      const total = Math.max(1, draftEsquema.totalPreguntas || 1);
-                      const span = Math.max(0, c.hasta - c.desde + 1);
-                      const pct = Math.max(4, (span / total) * 100);
-                      return (
-                        <div
-                          key={`preview-${c.id}`}
-                          style={{ width: `${pct}%`, backgroundColor: c.color }}
-                          className="flex items-center justify-center px-1.5 text-xs font-bold text-slate-900/90 border-r border-white/70 last:border-r-0 truncate"
-                          title={`${c.nombre || 'Sin nombre'} (P${c.desde}–P${c.hasta})`}
-                        >
-                          <span className="truncate">
-                            {c.nombre ? `${c.nombre} (${c.desde}-${c.hasta})` : `P${c.desde}-${c.hasta}`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Lista editable de categorías */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      Categorías y rangos de preguntas
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAddCategoria}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer"
-                    >
-                      <MdAdd className="text-base" />
-                      <span>Agregar categoría</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5 max-h-[30vh] overflow-y-auto pr-1">
-                    {draftEsquema.categorias.map((cat, idx) => (
-                      <div
-                        key={cat.id}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center p-3 rounded-xl border border-slate-200 bg-white"
-                      >
-                        <div className="sm:col-span-1 flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={cat.color}
-                            onChange={(e) =>
-                              handleUpdateCategoria(idx, { color: e.target.value })
-                            }
-                            aria-label={`Color de categoría ${idx + 1}`}
-                            title="Color del sector en el anillo"
-                            className="w-8 h-8 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white"
-                          />
+                            <button
+                              type="button"
+                              disabled={draftEsquema.categorias.length <= 1}
+                              onClick={() => handleDeleteCategoria(idx)}
+                              aria-label={`Eliminar bloque ${idx + 1}`}
+                              title="Quitar bloque"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <MdDeleteOutline className="text-lg" />
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="sm:col-span-6">
-                          <label className="sr-only">Nombre de categoría</label>
-                          <input
-                            type="text"
-                            value={cat.nombre}
-                            onChange={(e) =>
-                              handleUpdateCategoria(idx, { nombre: e.target.value })
-                            }
-                            placeholder={`Nombre categoría #${idx + 1} (ej. Comprensión literal)`}
-                            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                          />
-                        </div>
+                        {/* Propiedades dinámicas (clave opcional : valor) */}
+                        <div className="pl-2 sm:pl-9 space-y-2 border-l-2 border-slate-100">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                              <MdLabelOutline className="text-sm text-slate-400" />
+                              Propiedades / Detalle ({attrs.length})
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {attrs.length === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyComunicacionTemplate(idx)}
+                                  className="px-2 py-1 rounded-md text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                                >
+                                  Plantilla Lectura
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleAddAtributo(idx, '')}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 cursor-pointer"
+                              >
+                                <MdAdd className="text-xs" />
+                                <span>Agregar propiedad</span>
+                              </button>
+                            </div>
+                          </div>
 
-                        <div className="sm:col-span-2 flex items-center gap-1.5">
-                          <span className="text-xs font-medium text-slate-500">De</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={draftEsquema.totalPreguntas || 300}
-                            value={cat.desde}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              handleUpdateCategoria(idx, { desde: Number.isNaN(v) ? 0 : v });
-                            }}
-                            aria-label={`Pregunta inicial categoría ${idx + 1}`}
-                            className="w-full px-2.5 py-2 text-sm font-semibold rounded-lg border border-slate-300 text-center focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                          />
-                        </div>
+                          {attrs.length > 0 && (
+                            <div className="space-y-1.5">
+                              {attrs.map((attr, aIdx) => {
+                                const areaId = draftEsquema.categoriaAreaId;
+                                const updatedBy =
+                                  currentUserData?.dni || currentUserData?.nombresApellidos;
+                                const valoresDisponibles = obtenerValoresCatalogoParaAreaClave(
+                                  catalogosPorArea,
+                                  esquemas,
+                                  areaId,
+                                  attr.clave
+                                );
 
-                        <div className="sm:col-span-2 flex items-center gap-1.5">
-                          <span className="text-xs font-medium text-slate-500">a</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={draftEsquema.totalPreguntas || 300}
-                            value={cat.hasta}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              handleUpdateCategoria(idx, { hasta: Number.isNaN(v) ? 0 : v });
-                            }}
-                            aria-label={`Pregunta final categoría ${idx + 1}`}
-                            className="w-full px-2.5 py-2 text-sm font-semibold rounded-lg border border-slate-300 text-center focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-1 flex justify-end">
-                          <button
-                            type="button"
-                            disabled={draftEsquema.categorias.length <= 1}
-                            onClick={() => handleDeleteCategoria(idx)}
-                            aria-label={`Eliminar categoría ${idx + 1}`}
-                            title="Quitar categoría"
-                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <MdDeleteOutline className="text-lg" />
-                          </button>
+                                return (
+                                  <div
+                                    key={attr.id}
+                                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                                  >
+                                    <div className="sm:col-span-4">
+                                      <input
+                                        type="text"
+                                        list="habilidades-claves-sugeridas"
+                                        value={attr.clave || ''}
+                                        onChange={(e) =>
+                                          handleUpdateAtributo(idx, aIdx, {
+                                            clave: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Etiqueta / clave (opcional)"
+                                        aria-label={`Clave de propiedad ${aIdx + 1} del bloque ${idx + 1}`}
+                                        className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-7">
+                                      <ValorCatalogoCombobox
+                                        value={attr.valor}
+                                        options={valoresDisponibles}
+                                        onChange={(nextVal) =>
+                                          handleUpdateAtributo(idx, aIdx, {
+                                            valor: nextVal,
+                                          })
+                                        }
+                                        onCreateCatalogValue={
+                                          areaId
+                                            ? async (newVal) => {
+                                                await agregarValorCatalogoArea(
+                                                  areaId,
+                                                  attr.clave,
+                                                  newVal,
+                                                  updatedBy
+                                                );
+                                              }
+                                            : undefined
+                                        }
+                                        onDeleteCatalogValue={
+                                          areaId
+                                            ? async (targetVal) => {
+                                                await eliminarValorCatalogoArea(
+                                                  areaId,
+                                                  attr.clave,
+                                                  targetVal,
+                                                  updatedBy
+                                                );
+                                              }
+                                            : undefined
+                                        }
+                                        placeholder="Seleccionar o crear valor..."
+                                        ariaLabel={`Valor de propiedad ${aIdx + 1} del bloque ${idx + 1}`}
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-1 flex justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteAtributo(idx, aIdx)}
+                                        aria-label={`Quitar propiedad ${aIdx + 1}`}
+                                        title="Quitar propiedad"
+                                        className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      >
+                                        <MdClose className="text-sm" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
+              </div>
 
-                {errorValidacion && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium flex items-start gap-2"
-                  >
-                    <MdWarningAmber className="text-lg shrink-0 mt-0.5" />
-                    <span>{errorValidacion}</span>
-                  </div>
-                )}
+              <datalist id="habilidades-claves-sugeridas">
+                {clavesSugeridasArea.map((k) => (
+                  <option key={k} value={k} />
+                ))}
+              </datalist>
 
-                <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={handleClose}
-                    className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 cursor-pointer disabled:opacity-50 min-h-[42px]"
-                  >
-                    Cerrar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSaving}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm cursor-pointer disabled:opacity-50 min-h-[42px]"
-                  >
-                    {isSaving ? (
-                      <>
-                        <RiLoader4Line className="animate-spin text-base" />
-                        <span>Guardando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <MdCheck className="text-base" />
-                        <span>{isCreatingNew ? 'Crear esquema' : 'Guardar cambios'}</span>
-                      </>
-                    )}
-                  </button>
+              {errorValidacion && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-medium flex items-start gap-2"
+                >
+                  <MdWarningAmber className="text-lg shrink-0 mt-0.5" />
+                  <span>{errorValidacion}</span>
                 </div>
-              </form>
-            )}
+              )}
+
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={handleClose}
+                  className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 cursor-pointer disabled:opacity-50 min-h-[42px]"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm cursor-pointer disabled:opacity-50 min-h-[42px]"
+                >
+                  {isSaving ? (
+                    <>
+                      <RiLoader4Line className="animate-spin text-base" />
+                      <span>Guardando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <MdCheck className="text-base" />
+                      <span>{isCreatingNew ? 'Guardar configuración' : 'Guardar cambios'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       </div>

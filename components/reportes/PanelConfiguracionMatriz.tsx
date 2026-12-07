@@ -10,6 +10,10 @@ import {
   MdErrorOutline,
   MdTableChart,
   MdArrowForward,
+  MdCampaign,
+  MdEdit,
+  MdAdd,
+  MdWarningAmber,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import { Evaluaciones } from '@/features/types/types';
@@ -21,6 +25,10 @@ import {
   GradoConfigAssignment,
   getEtapasFromConfig,
 } from '@/components/modals/ConfigurarMatrizModal';
+import {
+  MatrizCampana,
+  DEFAULT_CAMPANA_ID,
+} from '@/features/hooks/useMatrizResultados';
 import styles from './PanelConfiguracionMatriz.module.css';
 
 interface PanelConfiguracionMatrizProps {
@@ -33,6 +41,12 @@ interface PanelConfiguracionMatrizProps {
   setSelectedCategoria: (categoriaId: number) => void;
   onNavigateToTabla?: () => void;
   loadingConfig?: boolean;
+  campanas?: MatrizCampana[];
+  selectedCampanaId?: string;
+  onSelectCampana?: (campanaId: string) => void;
+  onCreateCampana?: (nombre: string) => Promise<MatrizCampana>;
+  onRenameCampana?: (campanaId: string, nuevoNombre: string) => Promise<void>;
+  onDeleteCampana?: (campanaId: string) => Promise<void>;
 }
 
 export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> = ({
@@ -45,12 +59,30 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
   setSelectedCategoria,
   onNavigateToTabla,
   loadingConfig = false,
+  campanas = [],
+  selectedCampanaId = DEFAULT_CAMPANA_ID,
+  onSelectCampana,
+  onCreateCampana,
+  onRenameCampana,
+  onDeleteCampana,
 }) => {
   const { categorias: contextCategorias } = useGlobalContext();
   const [etapas, setEtapas] = useState<EtapaMatrizConfig[]>([]);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Estados de gestión de campañas independientes
+  const [campanaMode, setCampanaMode] = useState<'idle' | 'create' | 'rename' | 'confirm-delete'>('idle');
+  const [campanaInput, setCampanaInput] = useState<string>('');
+  const [isMutatingCampana, setIsMutatingCampana] = useState<boolean>(false);
+  const [campanaFeedback, setCampanaFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  const activeCampana = useMemo(
+    () => campanas.find((c) => c.id === selectedCampanaId) || campanas[0],
+    [campanas, selectedCampanaId]
+  );
+  const isDefaultCampana = !activeCampana || activeCampana.id === DEFAULT_CAMPANA_ID || Boolean(activeCampana.isDefault);
 
   // Categorías disponibles para el grado actual
   const categoriasDisponibles = getCategoriasParaGrado(
@@ -91,7 +123,92 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
     } else {
       setErrorMessage(null);
     }
-  }, [selectedGrado, selectedCategoria, configGrados]);
+  }, [selectedGrado, selectedCategoria, configGrados, selectedCampanaId]);
+
+  const handleOpenCreateCampana = () => {
+    setCampanaFeedback(null);
+    setCampanaInput('');
+    setCampanaMode('create');
+  };
+
+  const handleOpenRenameCampana = () => {
+    if (!activeCampana) return;
+    setCampanaFeedback(null);
+    setCampanaInput(activeCampana.nombre);
+    setCampanaMode('rename');
+  };
+
+  const handleCancelCampanaAction = () => {
+    setCampanaMode('idle');
+    setCampanaInput('');
+    setCampanaFeedback(null);
+  };
+
+  const handleConfirmCreateCampana = async () => {
+    if (!onCreateCampana || isMutatingCampana) return;
+    setCampanaFeedback(null);
+    setIsMutatingCampana(true);
+    try {
+      const created = await onCreateCampana(campanaInput);
+      setCampanaMode('idle');
+      setCampanaInput('');
+      setCampanaFeedback({
+        type: 'success',
+        text: `Campaña "${created.nombre}" creada. Ya puedes asignarle evaluaciones independientes.`,
+      });
+    } catch (err: any) {
+      setCampanaFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo crear la campaña.',
+      });
+    } finally {
+      setIsMutatingCampana(false);
+    }
+  };
+
+  const handleConfirmRenameCampana = async () => {
+    if (!onRenameCampana || !activeCampana || isMutatingCampana) return;
+    setCampanaFeedback(null);
+    setIsMutatingCampana(true);
+    try {
+      await onRenameCampana(activeCampana.id, campanaInput);
+      setCampanaMode('idle');
+      setCampanaInput('');
+      setCampanaFeedback({
+        type: 'success',
+        text: 'Nombre de campaña actualizado.',
+      });
+    } catch (err: any) {
+      setCampanaFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo renombrar la campaña.',
+      });
+    } finally {
+      setIsMutatingCampana(false);
+    }
+  };
+
+  const handleConfirmDeleteCampana = async () => {
+    if (!onDeleteCampana || !activeCampana || isDefaultCampana || isMutatingCampana) return;
+    setCampanaFeedback(null);
+    setIsMutatingCampana(true);
+    const deletedName = activeCampana.nombre;
+    try {
+      await onDeleteCampana(activeCampana.id);
+      setCampanaMode('idle');
+      setCampanaFeedback({
+        type: 'success',
+        text: `Campaña "${deletedName}" eliminada. Las evaluaciones originales no fueron afectadas.`,
+      });
+    } catch (err: any) {
+      setCampanaFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo eliminar la campaña.',
+      });
+    } finally {
+      setIsMutatingCampana(false);
+    }
+  };
 
   // Filtrar evaluaciones que coincidan con el grado y categoría seleccionados
   const evalsDeGradoYCat = evaluaciones.filter(
@@ -309,7 +426,10 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
         <div className={styles.headerRight}>
           <div className={styles.scopeBadge}>
             <span className={styles.scopeDot} />
-            <span>{nombreGrado} • {nombreCategoria}</span>
+            <span>
+              {activeCampana ? `${activeCampana.nombre} • ` : ''}
+              {nombreGrado} • {nombreCategoria}
+            </span>
           </div>
           {onNavigateToTabla && (
             <button
@@ -324,6 +444,199 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
           )}
         </div>
       </div>
+
+      {/* Gestión de Campañas Independientes */}
+      {campanas.length > 0 && onSelectCampana && (
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <label
+                htmlFor="panel-select-campana"
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-900"
+              >
+                <MdCampaign className="text-base text-indigo-600" />
+                <span>Campaña de Evaluación Independiente:</span>
+              </label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <select
+                  id="panel-select-campana"
+                  value={selectedCampanaId}
+                  onChange={(e) => {
+                    setCampanaMode('idle');
+                    setCampanaFeedback(null);
+                    onSelectCampana(e.target.value);
+                  }}
+                  disabled={loadingConfig || isSaving || isMutatingCampana}
+                  className="min-h-[40px] flex-1 rounded-lg border border-indigo-200 bg-white px-3 text-sm font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  {campanas.map((c) => {
+                    const count = Object.keys(c.grados || {}).length;
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre} {c.isDefault ? '(Principal)' : ''} — {count}{' '}
+                        {count === 1 ? 'área configurada' : 'áreas configuradas'}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {onCreateCampana && (
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateCampana}
+                      disabled={loadingConfig || isSaving || isMutatingCampana}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <MdAdd className="text-lg" />
+                      <span>Nueva Campaña</span>
+                    </button>
+                  )}
+                  {onRenameCampana && activeCampana && (
+                    <button
+                      type="button"
+                      onClick={handleOpenRenameCampana}
+                      disabled={loadingConfig || isSaving || isMutatingCampana}
+                      title="Renombrar campaña seleccionada"
+                      aria-label="Renombrar campaña seleccionada"
+                      className="inline-flex items-center justify-center min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <MdEdit className="text-base" />
+                    </button>
+                  )}
+                  {onDeleteCampana && activeCampana && !isDefaultCampana && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCampanaFeedback(null);
+                        setCampanaMode('confirm-delete');
+                      }}
+                      disabled={loadingConfig || isSaving || isMutatingCampana}
+                      title="Eliminar campaña seleccionada"
+                      aria-label="Eliminar campaña seleccionada"
+                      className="inline-flex items-center justify-center min-h-[40px] px-3 rounded-lg border border-rose-200 bg-white text-rose-600 text-sm font-medium hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <MdDeleteOutline className="text-lg" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-xs text-slate-600">
+                Cada campaña mantiene su propia configuración de grados y áreas sin mezclarse con la campaña principal.
+              </p>
+            </div>
+          </div>
+
+          {/* Formulario inline para crear o renombrar campaña */}
+          {(campanaMode === 'create' || campanaMode === 'rename') && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-indigo-100">
+              <input
+                type="text"
+                value={campanaInput}
+                onChange={(e) => setCampanaInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (campanaMode === 'create') handleConfirmCreateCampana();
+                    else handleConfirmRenameCampana();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleCancelCampanaAction();
+                  }
+                }}
+                placeholder={
+                  campanaMode === 'create'
+                    ? 'Nombre de la nueva campaña (ej. Refuerzo Escolar 2026, Piloto...)'
+                    : 'Nuevo nombre para la campaña'
+                }
+                autoFocus
+                disabled={isMutatingCampana}
+                className="min-h-[40px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={
+                    campanaMode === 'create'
+                      ? handleConfirmCreateCampana
+                      : handleConfirmRenameCampana
+                  }
+                  disabled={isMutatingCampana || !campanaInput.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {isMutatingCampana ? (
+                    <>
+                      <RiLoader4Line className="animate-spin text-base" />
+                      <span>Guardando...</span>
+                    </>
+                  ) : (
+                    <span>{campanaMode === 'create' ? 'Crear Campaña' : 'Guardar Nombre'}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelCampanaAction}
+                  disabled={isMutatingCampana}
+                  className="inline-flex items-center justify-center min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Confirmación explícita para eliminar campaña personalizada */}
+          {campanaMode === 'confirm-delete' && activeCampana && !isDefaultCampana && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
+              <div className="flex items-start gap-2 text-xs text-rose-800">
+                <MdWarningAmber className="text-lg text-rose-600 shrink-0 mt-0.5" />
+                <span>
+                  ¿Eliminar la campaña <strong>{activeCampana.nombre}</strong>? Solo se borrará su asignación en la matriz; las evaluaciones y resultados de estudiantes no se eliminarán.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteCampana}
+                  disabled={isMutatingCampana}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 rounded-lg bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50 transition-colors"
+                >
+                  {isMutatingCampana ? (
+                    <>
+                      <RiLoader4Line className="animate-spin text-base" />
+                      <span>Eliminando...</span>
+                    </>
+                  ) : (
+                    <span>Sí, eliminar</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelCampanaAction}
+                  disabled={isMutatingCampana}
+                  className="inline-flex items-center justify-center min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Mensajes de feedback de campaña */}
+          {campanaFeedback && (
+            <div
+              className={
+                campanaFeedback.type === 'error'
+                  ? 'flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700'
+                  : 'flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700'
+              }
+            >
+              {campanaFeedback.type === 'error' ? <MdErrorOutline /> : <MdCheckCircle />}
+              <span>{campanaFeedback.text}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Selectores de Grado y Área sincronizados */}
       <div className={styles.selectorsRow}>
@@ -468,7 +781,12 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
       {saveSuccess && (
         <div className={styles.successBanner}>
           <MdCheckCircle />
-          <span>¡Asignación guardada con éxito para {nombreGrado} - {nombreCategoria.toUpperCase()}!</span>
+          <span>
+            ¡Asignación guardada con éxito para{' '}
+            {activeCampana ? `${activeCampana.nombre} (` : ''}
+            {nombreGrado} - {nombreCategoria.toUpperCase()}
+            {activeCampana ? ')' : ''}!
+          </span>
         </div>
       )}
 

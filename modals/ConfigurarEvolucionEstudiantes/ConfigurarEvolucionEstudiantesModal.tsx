@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MdClose,
+  MdDonutLarge,
   MdPhotoCamera,
   MdPictureAsPdf,
   MdQrCode2,
@@ -9,6 +10,7 @@ import {
 } from 'react-icons/md';
 import { RiLineChartLine, RiLoader4Line } from 'react-icons/ri';
 import {
+  DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE,
   DEFAULT_EVOLUCION_NIVELES_BY_ROLE,
   DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
   DEFAULT_EVOLUCION_QR_BY_ROLE,
@@ -29,6 +31,8 @@ export interface ConfigurarEvolucionEstudiantesModalProps {
   evolucionExportNivelesByRole?: EvolucionNivelesByRole;
   evolucionQrByRole?: EvolucionExportPermissions;
   evolucionPhotosByRole?: EvolucionExportPermissions;
+  evolucionCategoriasRingByRole?: EvolucionExportPermissions;
+  evolucionCategoriasRingNivelesByRole?: EvolucionNivelesByRole;
   isSaving?: boolean;
   onToggleVisibilityRole?: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
   onToggleNivelRole?: (
@@ -44,6 +48,15 @@ export interface ConfigurarEvolucionEstudiantesModalProps {
   ) => Promise<boolean> | void;
   onToggleQrRole?: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
   onTogglePhotosRole?: (role: EvolucionExportRole, enabled: boolean) => Promise<boolean> | void;
+  onToggleCategoriasRingRole?: (
+    role: EvolucionExportRole,
+    enabled: boolean
+  ) => Promise<boolean> | void;
+  onToggleCategoriasRingNivelRole?: (
+    role: EvolucionExportRole,
+    nivelId: EvolucionNivelId,
+    enabled: boolean
+  ) => Promise<boolean> | void;
 }
 
 interface RoleColumnConfig {
@@ -94,6 +107,8 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
   evolucionExportNivelesByRole = DEFAULT_EVOLUCION_NIVELES_BY_ROLE,
   evolucionQrByRole = DEFAULT_EVOLUCION_QR_BY_ROLE,
   evolucionPhotosByRole = DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
+  evolucionCategoriasRingByRole = DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE,
+  evolucionCategoriasRingNivelesByRole = DEFAULT_EVOLUCION_NIVELES_BY_ROLE,
   isSaving = false,
   onToggleVisibilityRole,
   onToggleNivelRole,
@@ -101,6 +116,8 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
   onToggleExportNivelRole,
   onToggleQrRole,
   onTogglePhotosRole,
+  onToggleCategoriasRingRole,
+  onToggleCategoriasRingNivelRole,
 }) => {
   const [container, setContainer] = useState<Element | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -171,6 +188,15 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
       icon: MdPhotoCamera,
       isEnabled: (role) => evolucionPhotosByRole?.[role] !== false,
       onToggle: (role, nextValue) => onTogglePhotosRole?.(role, nextValue),
+    },
+    {
+      id: 'categorias_ring_by_role',
+      title: 'Anillo exterior de categorías en radar',
+      description:
+        'Muestra u oculta el anillo perimetral de categorías de habilidades en los gráficos radar y diana.',
+      icon: MdDonutLarge,
+      isEnabled: (role) => evolucionCategoriasRingByRole?.[role] !== false,
+      onToggle: (role, nextValue) => onToggleCategoriasRingRole?.(role, nextValue),
     },
   ];
 
@@ -344,6 +370,17 @@ export const ConfigurarEvolucionEstudiantesModal: React.FC<
               roleEnabledMap: evolucionExportByRole,
               nivelesByRole: evolucionExportNivelesByRole,
               onToggleNivel: onToggleExportNivelRole,
+            },
+            {
+              id: 'categorias_ring_niveles',
+              title: 'Niveles de institución para Anillo exterior de categorías (por rol)',
+              description:
+                'Define en qué niveles de evaluación cada rol visualiza el anillo exterior de categorías en los gráficos radar.',
+              disabledBadge: 'Anillo oculto',
+              ariaActionPrefix: 'Habilitar anillo exterior de categorías',
+              roleEnabledMap: evolucionCategoriasRingByRole,
+              nivelesByRole: evolucionCategoriasRingNivelesByRole,
+              onToggleNivel: onToggleCategoriasRingNivelRole,
             },
           ].map((section) => (
             <div

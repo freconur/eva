@@ -51,6 +51,7 @@ import {
   MdKeyboardArrowUp,
 } from 'react-icons/md';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
+import { resolveMatrizGradosForEvaluacion } from '@/features/utils/matrizCampanasUtils';
 import UgelBrechasTab from '@/components/reportes/director/UgelBrechasTab';
 import AdminTendenciasTab from '@/components/reportes/admin/AdminTendenciasTab';
 import EspecialistaEvolucionEstudiantesTab from '@/components/reportes/admin/EspecialistaEvolucionEstudiantesTab';
@@ -58,6 +59,7 @@ import {
   useDirectorTabsConfig,
   isEvolucionVisibleForRole,
   isEvolucionExportAllowedForRole,
+  isEvolucionCategoriasRingEnabledForRole,
 } from '@/components/reportes/director/useDirectorTabsConfig';
 import { regionTexto } from '@/fuctions/regiones';
 
@@ -274,7 +276,11 @@ const Reporte = () => {
   const [elementosVisibles, setElementosVisibles] = useState<string[]>(defaultVisibility);
   const [mounted, setMounted] = useState(false);
   const [isOrganizerOpen, setIsOrganizerOpen] = useState(false);
-  const [matrizConfigGrados, setMatrizConfigGrados] = useState<Record<string, any>>({});
+  const [matrizDocData, setMatrizDocData] = useState<Record<string, any> | null>(null);
+  const matrizConfigGrados = useMemo(
+    () => resolveMatrizGradosForEvaluacion(matrizDocData, evaluacion?.id).grados,
+    [matrizDocData, evaluacion?.id]
+  );
   const [activeTab, setActiveTab] = useState<AdminTabKey>('general');
 
   // Modo de diseño del reporte: 'tabs' (pestañas independientes) o 'cascade' (cascada vertical continua)
@@ -387,6 +393,8 @@ const Reporte = () => {
     evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
+    evolucionCategoriasRingByRole,
+    evolucionCategoriasRingNivelesByRole,
   } = useDirectorTabsConfig();
 
   const isEvolucionHidden =
@@ -403,6 +411,14 @@ const Reporte = () => {
       evolucionExportByRole,
       'especialista',
       evolucionExportNivelesByRole,
+      evaluacion
+    );
+  const allowEvolucionCategoriasRing =
+    isPureAdmin ||
+    isEvolucionCategoriasRingEnabledForRole(
+      evolucionCategoriasRingByRole,
+      'especialista',
+      evolucionCategoriasRingNivelesByRole,
       evaluacion
     );
 
@@ -478,9 +494,7 @@ const Reporte = () => {
         const snap = await getDoc(cfgRef);
         if (snap.exists() && isMounted) {
           const data = snap.data();
-          if (data?.grados) {
-            setMatrizConfigGrados(data.grados);
-          }
+          setMatrizDocData(data || null);
         }
       } catch (err) {
         console.error('Error al cargar configuraciones/matriz_resultados:', err);
@@ -1140,6 +1154,7 @@ const Reporte = () => {
       allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
       includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}
+      showCategoriasOuterRing={allowEvolucionCategoriasRing}
     />
   );
 

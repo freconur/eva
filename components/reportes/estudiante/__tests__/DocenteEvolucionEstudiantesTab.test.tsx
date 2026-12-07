@@ -581,4 +581,182 @@ describe('DocenteEvolucionEstudiantesTab Component', () => {
       );
     });
   });
+
+  it('muestra la Diana Polar por cada sección del docente en la vista Diana por Aula', async () => {
+    const { useDocenteEvolucionEstudiantes } = await import(
+      '../useDocenteEvolucionEstudiantes'
+    );
+    const mockHook = useDocenteEvolucionEstudiantes as jest.Mock;
+    const prevImpl = mockHook.getMockImplementation();
+
+    mockHook.mockReturnValue({
+      estudiantesEvolutivos: [
+        {
+          dni: '11111111',
+          nombres: 'Ana',
+          apellidos: 'Rojas',
+          nombreCompleto: 'Rojas Ana',
+          seccion: '1',
+          grado: 3,
+          puntajeInicial: 10,
+          puntajeFinal: 16,
+          deltaPuntaje: 6,
+          nivelInicial: 'En Inicio',
+          nivelFinal: 'Satisfactorio',
+          estadoTrayectoria: 'superacion',
+          porcentajeAsistencia: 100,
+          diferenciaConAula: 0,
+          etapas: {
+            edi: {
+              etapaKey: 'edi',
+              label: 'EDI (Diagnóstica)',
+              nombreEvaluacion: 'EDI',
+              evaluacionId: 'eval-edi',
+              puntaje: 10,
+              maxPuntaje: 20,
+              nivel: 'En Inicio',
+              nivelColor: '#ef4444',
+              respuestasCorrectas: 1,
+              totalPreguntas: 2,
+              porcentaje: 50,
+              actuacionesResultados: { 1: 2, 2: 1 },
+            },
+            ep1: {
+              etapaKey: 'ep1',
+              label: 'EP1 (Progresiva 1)',
+              nombreEvaluacion: 'EP1',
+              evaluacionId: 'eval-ep1',
+              puntaje: 16,
+              maxPuntaje: 20,
+              nivel: 'Satisfactorio',
+              nivelColor: '#10b981',
+              respuestasCorrectas: 2,
+              totalPreguntas: 2,
+              porcentaje: 80,
+              actuacionesResultados: { 1: 2, 2: 2 },
+            },
+          },
+          historial: [],
+        },
+        {
+          dni: '22222222',
+          nombres: 'Luis',
+          apellidos: 'Vega',
+          nombreCompleto: 'Vega Luis',
+          seccion: '2',
+          grado: 3,
+          puntajeInicial: 8,
+          puntajeFinal: 12,
+          deltaPuntaje: 4,
+          nivelInicial: 'En Inicio',
+          nivelFinal: 'En Proceso',
+          estadoTrayectoria: 'superacion',
+          porcentajeAsistencia: 100,
+          diferenciaConAula: 0,
+          etapas: {
+            edi: {
+              etapaKey: 'edi',
+              label: 'EDI (Diagnóstica)',
+              nombreEvaluacion: 'EDI',
+              evaluacionId: 'eval-edi',
+              puntaje: 8,
+              maxPuntaje: 20,
+              nivel: 'En Inicio',
+              nivelColor: '#ef4444',
+              respuestasCorrectas: 1,
+              totalPreguntas: 2,
+              porcentaje: 40,
+              actuacionesResultados: { 1: 1, 2: 2 },
+            },
+            ep1: {
+              etapaKey: 'ep1',
+              label: 'EP1 (Progresiva 1)',
+              nombreEvaluacion: 'EP1',
+              evaluacionId: 'eval-ep1',
+              puntaje: 12,
+              maxPuntaje: 20,
+              nivel: 'En Proceso',
+              nivelColor: '#f59e0b',
+              respuestasCorrectas: 1,
+              totalPreguntas: 2,
+              porcentaje: 60,
+              actuacionesResultados: { 1: 2, 2: 1 },
+            },
+          },
+          historial: [],
+        },
+      ],
+      etapasConfiguradas: [
+        { key: 'edi', id: 'eval-edi', label: 'EDI (Diagnóstica)', order: 1 },
+        { key: 'ep1', id: 'eval-ep1', label: 'EP1 (Progresiva 1)', order: 2 },
+      ],
+      catalogoActuaciones: [
+        { order: 1, actuacion: 'Identifica datos explícitos' },
+        { order: 2, actuacion: 'Infiere relaciones' },
+      ],
+      kpis: {
+        totalEstudiantes: 2,
+        totalSuperacion: 2,
+        totalEstable: 0,
+        totalAlerta: 0,
+        promedioAulaActual: 14.0,
+        deltaPromedioAula: 5.0,
+        promediosPorEtapa: { edi: 9.0, ep1: 14.0 },
+      },
+      loading: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    try {
+      window.localStorage.removeItem('eva_director_seccion_radar_theme');
+      render(
+        <DocenteEvolucionEstudiantesTab
+          evaluacion={mockEvaluacion}
+          dniDocente="12345678"
+          currentEstudiantes={[]}
+          availableSections={[
+            { id: '1', name: 'Sección A' },
+            { id: '2', name: 'Sección B' },
+          ]}
+          yearSelected={2026}
+          monthSelected={6}
+        />
+      );
+
+      fireEvent.click(screen.getByTestId('docente-view-mode-aula-btn'));
+
+      const aulasContainer = screen.getByTestId('docente-diana-aulas-container');
+      expect(aulasContainer).toHaveTextContent('2 secciones a cargo');
+      const sec1Chart = screen.getByTestId('seccion-radar-chart-1');
+      const sec2Chart = screen.getByTestId('seccion-radar-chart-2');
+      expect(sec1Chart).toHaveTextContent(
+        'Radar de Competencias y Actuaciones Pedagógicas • Sección A (1 estudiante)'
+      );
+      expect(sec2Chart).toHaveTextContent(
+        'Radar de Competencias y Actuaciones Pedagógicas • Sección B (1 estudiante)'
+      );
+      expect(within(sec1Chart).getByTestId('seccion-radar-claro-svg')).toBeInTheDocument();
+
+      // Permite conmutar entre Modo Claro y Modo Oscuro en la sección del docente
+      fireEvent.click(within(sec1Chart).getByRole('button', { name: /modo oscuro/i }));
+      expect(sec1Chart).toHaveTextContent(
+        'Radar Circular Estelar de Competencias • Sección A (1 estudiante)'
+      );
+      expect(within(sec1Chart).queryByTestId('seccion-radar-claro-svg')).not.toBeInTheDocument();
+      expect(within(sec1Chart).getByTestId('seccion-radar-oscuro-svg')).toBeInTheDocument();
+
+      // Al filtrar por Sección B en el selector global, muestra solo su Radar por Aula
+      fireEvent.change(screen.getByDisplayValue('Todas las Secciones'), {
+        target: { value: '2' },
+      });
+      expect(screen.queryByTestId('seccion-radar-chart-1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('seccion-radar-chart-2')).toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem('eva_director_seccion_radar_theme');
+      if (prevImpl) {
+        mockHook.mockImplementation(prevImpl);
+      }
+    }
+  });
 });

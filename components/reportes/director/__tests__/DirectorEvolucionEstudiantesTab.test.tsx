@@ -12,8 +12,19 @@ jest.mock('@/features/hooks/useNivelesActuacionesConfig', () => ({
   determinarNivelActuacion: () => ({ key: 'autonomia', label: 'Autonomía' }),
 }));
 
+const mockResolverCategorias = jest.fn((..._args: any[]) => null as any);
+jest.mock('@/features/hooks/useCategoriasHabilidadesConfig', () => ({
+  useCategoriasHabilidadesConfig: () => ({ esquemas: [] }),
+  resolverCategoriasParaEvaluacion: (...args: any[]) => mockResolverCategorias(...args),
+}));
+
 jest.mock('@/components/reportes/estudiante/DocenteActuacionesRadarChart', () => ({
-  DocenteActuacionesRadarChart: () => <div data-testid="mock-actuaciones-radar" />,
+  DocenteActuacionesRadarChart: (props: any) => (
+    <div
+      data-testid="mock-actuaciones-radar"
+      data-cats-count={props.categoriasHabilidades?.length ?? 0}
+    />
+  ),
   DocenteRadarControls: () => <div data-testid="mock-radar-controls" />,
   loadStoredCardAdjustments: () => ({}),
   saveStoredTextScale: jest.fn(),
@@ -21,7 +32,12 @@ jest.mock('@/components/reportes/estudiante/DocenteActuacionesRadarChart', () =>
 }));
 
 jest.mock('../DirectorSeccionRadarChart', () => ({
-  DirectorSeccionRadarChart: () => <div data-testid="mock-director-seccion-radar" />,
+  DirectorSeccionRadarChart: (props: any) => (
+    <div
+      data-testid="mock-director-seccion-radar"
+      data-cats-count={props.categoriasHabilidades?.length ?? 0}
+    />
+  ),
 }));
 
 const buildMockStudent = (overrides: {
@@ -308,5 +324,130 @@ describe('DirectorEvolucionEstudiantesTab - Aislamiento por grado y docente', ()
     expect(screen.getByText('PEREZ ANA')).toBeInTheDocument();
     expect(screen.getByText(/Estudiante 1 de 1/i)).toBeInTheDocument();
     expect(screen.queryByText('RAMOS LUIS')).not.toBeInTheDocument();
+  });
+
+  it('inicia la Comparativa de Salones en etapa Global con el radar SVG y botón Global activo', () => {
+    render(
+      <DirectorEvolucionEstudiantesTab
+        evaluacion={{
+          id: 'eval-edi-1',
+          nombre: 'EDI 1ro',
+          grado: 1,
+          categoria: 1,
+          añoDelExamen: '2026',
+          mesDelExamen: '4',
+          tipoDeEvaluacion: '1',
+        }}
+        dniDirector="12345678"
+        currentEstudiantes={[]}
+        yearSelected={2026}
+        monthSelected={4}
+      />
+    );
+
+    const globalBtn = screen.getByTestId('comp-etapa-global-btn');
+    expect(globalBtn).toHaveTextContent('Global');
+    expect(globalBtn.className).toContain('bg-slate-900');
+    expect(screen.getByTestId('director-comparativa-radar-container')).toBeInTheDocument();
+    expect(screen.getByTestId('director-comparativa-claro-svg')).toBeInTheDocument();
+  });
+
+  it('propaga categoriasHabilidades hacia el radar de salón y el radar individual de estudiante en el modal', () => {
+    mockResolverCategorias.mockReturnValue({
+      id: 'esq-1',
+      nombre: 'Esquema Test',
+      totalPreguntas: 1,
+      categorias: [
+        { id: 'c1', nombre: 'Cat 1', desde: 1, hasta: 1, color: '#3b82f6' },
+        { id: 'c2', nombre: 'Cat 2', desde: 2, hasta: 2, color: '#10b981' },
+      ],
+    });
+
+    try {
+      render(
+        <DirectorEvolucionEstudiantesTab
+          evaluacion={{
+            id: 'eval-edi-1',
+            nombre: 'EDI 1ro',
+            grado: 1,
+            categoria: 1,
+            añoDelExamen: '2026',
+            mesDelExamen: '4',
+            tipoDeEvaluacion: '1',
+          }}
+          dniDirector="12345678"
+          currentEstudiantes={[]}
+          yearSelected={2026}
+          monthSelected={4}
+        />
+      );
+
+      // Abrir modal de la primera sección
+      const evolucionButtons = screen.getAllByRole('button', { name: /^Evolución$/i });
+      fireEvent.click(evolucionButtons[0]);
+
+      expect(screen.getByTestId('mock-director-seccion-radar')).toHaveAttribute(
+        'data-cats-count',
+        '2'
+      );
+
+      // Cambiar a Vista por Estudiante -> muestra DocenteActuacionesRadarChart con las 2 categorías
+      fireEvent.click(screen.getByRole('tab', { name: /Vista por Estudiante/i }));
+      expect(screen.getByTestId('mock-actuaciones-radar')).toHaveAttribute(
+        'data-cats-count',
+        '2'
+      );
+    } finally {
+      mockResolverCategorias.mockReset();
+      mockResolverCategorias.mockReturnValue(null);
+    }
+  });
+
+  it('oculta el anillo exterior de categorías en todos los gráficos cuando showCategoriasOuterRing es false', () => {
+    mockResolverCategorias.mockReturnValue({
+      id: 'esq-1',
+      nombre: 'Esquema Test',
+      totalPreguntas: 1,
+      categorias: [{ id: 'c1', nombre: 'Cat 1', desde: 1, hasta: 1, color: '#3b82f6' }],
+    });
+
+    try {
+      render(
+        <DirectorEvolucionEstudiantesTab
+          evaluacion={{
+            id: 'eval-edi-1',
+            nombre: 'EDI 1ro',
+            grado: 1,
+            categoria: 1,
+            añoDelExamen: '2026',
+            mesDelExamen: '4',
+            tipoDeEvaluacion: '1',
+          }}
+          dniDirector="12345678"
+          currentEstudiantes={[]}
+          yearSelected={2026}
+          monthSelected={4}
+          showCategoriasOuterRing={false}
+        />
+      );
+
+      expect(screen.queryByTestId('diana-categorias-outer-ring')).not.toBeInTheDocument();
+
+      const evolucionButtons = screen.getAllByRole('button', { name: /^Evolución$/i });
+      fireEvent.click(evolucionButtons[0]);
+      expect(screen.getByTestId('mock-director-seccion-radar')).toHaveAttribute(
+        'data-cats-count',
+        '0'
+      );
+
+      fireEvent.click(screen.getByRole('tab', { name: /Vista por Estudiante/i }));
+      expect(screen.getByTestId('mock-actuaciones-radar')).toHaveAttribute(
+        'data-cats-count',
+        '0'
+      );
+    } finally {
+      mockResolverCategorias.mockReset();
+      mockResolverCategorias.mockReturnValue(null);
+    }
   });
 });

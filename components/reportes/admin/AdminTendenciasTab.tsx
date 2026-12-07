@@ -30,13 +30,8 @@ import {
 import { RiLoader4Line } from 'react-icons/ri';
 import {
   getFirestore,
-  collection,
-  getDocs,
   doc,
   getDoc,
-  query,
-  where,
-  limit,
 } from 'firebase/firestore';
 import { Evaluaciones } from '@/features/types/types';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
@@ -53,6 +48,7 @@ import {
 } from '@/components/reportes/director/useEvaluacionesMatriz';
 import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
 import AcordeonGraficosTendencia from '@/components/reportes/AcordeonGraficosTendencia';
+import { fetchStageConsolidados } from '@/features/utils/fetchStageConsolidados';
 
 // Registrar componentes de Chart.js
 ChartJS.register(
@@ -371,7 +367,17 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
   const fetchSingleEvalBundle = useCallback(
     async (evalIdTarget: string): Promise<EtapaDataBundle> => {
       const db = getFirestore();
-      const targetEval = (evaluacionesDb || []).find((e) => e.id === evalIdTarget);
+      let targetEval = (evaluacionesDb || []).find((e) => e.id === evalIdTarget);
+      if (!targetEval) {
+        try {
+          const evalSnap = await getDoc(doc(db, 'evaluaciones', evalIdTarget));
+          if (evalSnap.exists()) {
+            targetEval = { id: evalSnap.id, ...evalSnap.data() } as Evaluaciones;
+          }
+        } catch {
+          // no crítico
+        }
+      }
       const targetYear = targetEval?.añoDelExamen
         ? Number(targetEval.añoDelExamen)
         : yearSelected || new Date().getFullYear();
@@ -388,105 +394,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         )
       );
 
-      // 1. Cargar directores participantes
-      const directoresList: any[] = [];
-      try {
-        const partSnap = await getDocs(
-          collection(db, `evaluaciones/${evalIdTarget}/consolidados_realtime_directores`)
-        );
-        if (!partSnap.empty) {
-          partSnap.forEach((docSnap) => {
-            directoresList.push({ id: docSnap.id, ...docSnap.data() });
-          });
-        }
-      } catch (e) {
-        // no crítico
-      }
-
-      // 1.1 Si vino vacío, buscar con sufijo de año y mes
-      if (directoresList.length === 0) {
-        for (const testM of candidateMonths) {
-          try {
-            const snapYM = await getDocs(
-              collection(db, `evaluaciones/${evalIdTarget}/consolidados_realtime_directores_${targetYear}_${testM}`)
-            );
-            if (!snapYM.empty) {
-              snapYM.forEach((docSnap) => {
-                directoresList.push({ id: docSnap.id, ...docSnap.data() });
-              });
-              break;
-            }
-          } catch (e) {
-            // continuar
-          }
-        }
-      }
-
-      // 1.2 Fallback a consolidado JSON histórico
-      if (directoresList.length === 0) {
-        for (const testM of candidateMonths) {
-          try {
-            const consolidadoRef = doc(
-              db,
-              `evaluaciones/${evalIdTarget}/consolidados`,
-              `directores_${targetYear}_${testM}`
-            );
-            const consolidadoSnap = await getDoc(consolidadoRef);
-            if (consolidadoSnap.exists()) {
-              const { url } = consolidadoSnap.data();
-              if (url) {
-                const response = await fetch(`${url}?t=${Date.now()}`);
-                const res = await response.json();
-                if (res?.success && Array.isArray(res?.data)) {
-                  directoresList.push(...res.data);
-                  break;
-                }
-              }
-            }
-          } catch (e) {
-            // no crítico
-          }
-        }
-      }
-
-      // 2. Cargar consolidados oficiales de regiones
-      const regionStatsMap = new Map<number, any>();
-      for (const testM of candidateMonths) {
-        try {
-          const regSnap = await getDocs(
-            collection(db, `evaluaciones/${evalIdTarget}/consolidados_realtime_regiones_${targetYear}_${testM}`)
-          );
-          if (!regSnap.empty) {
-            regSnap.forEach((d) => {
-              const data = d.data();
-              const rId = data.region !== undefined && data.region !== null ? Number(data.region) : Number(d.id);
-              if (!isNaN(rId)) {
-                regionStatsMap.set(rId, data);
-              }
-            });
-            break;
-          }
-        } catch (e) {
-          // continuar
-        }
-      }
-
-      if (regionStatsMap.size === 0) {
-        try {
-          const regSnapPlain = await getDocs(
-            collection(db, `evaluaciones/${evalIdTarget}/consolidados_realtime_regiones`)
-          );
-          regSnapPlain.forEach((d) => {
-            const data = d.data();
-            const rId = data.region !== undefined && data.region !== null ? Number(data.region) : Number(d.id);
-            if (!isNaN(rId)) {
-              regionStatsMap.set(rId, data);
-            }
-          });
-        } catch (e) {
-          // no crítico
-        }
-      }
+      // 1 y 2. Cargar en paralelo directores participantes y consolidados oficiales de regiones
+      const { directoresList, regionStatsMap } = await fetchStageConsolidados(
+        db,
+        evalIdTarget,
+        targetYear,
+        candidateMonths
+      );
 
       // 3. Estructurar estadísticas por UGEL (1 a 14)
       const byUgel: Record<number, EtapaUgelStats> = {};
@@ -540,6 +454,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
           regSaved && regSaved.sumaPuntajes !== undefined && Number(regSaved.sumaPuntajes) > 0
             ? Number(regSaved.sumaPuntajes)
             : sumaPuntajesDirs;
+
+        if (sumaPuntajes === 0 && totalEstudiantes > 0 && regSaved) {
+          const regAvg = Number(regSaved.puntajePromedio ?? regSaved.promedioGlobal ?? 0);
+          if (regAvg > 0) {
+            sumaPuntajes = totalEstudiantes * regAvg;
+          }
+        }
 
         let sat = satDirs;
         let proc = procDirs;
@@ -642,16 +563,18 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       setLoadingEtapas(true);
       const updates: Record<string, EtapaDataBundle> = {};
 
-      for (const idTarget of idsParaConsultar) {
-        try {
-          const bundle = await fetchSingleEvalBundle(idTarget);
-          if (isMounted) {
-            updates[idTarget] = bundle;
+      await Promise.all(
+        idsParaConsultar.map(async (idTarget) => {
+          try {
+            const bundle = await fetchSingleEvalBundle(idTarget);
+            if (isMounted) {
+              updates[idTarget] = bundle;
+            }
+          } catch (err) {
+            console.error(`Error al cargar datos longitudinales de etapa ${idTarget}:`, err);
           }
-        } catch (err) {
-          console.error(`Error al cargar datos longitudinales de etapa ${idTarget}:`, err);
-        }
-      }
+        })
+      );
 
       if (isMounted) {
         if (Object.keys(updates).length > 0) {

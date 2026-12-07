@@ -8,8 +8,10 @@ import {
   DEFAULT_EVOLUCION_EXPORT_BY_ROLE,
   DEFAULT_EVOLUCION_QR_BY_ROLE,
   DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
+  DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE,
   isEvolucionVisibleForRole,
   isEvolucionExportAllowedForRole,
+  isEvolucionCategoriasRingEnabledForRole,
   isEvolucionVisibleForEspecialista,
   resolveEvaluacionNivel,
 } from '../useDirectorTabsConfig';
@@ -396,6 +398,86 @@ describe('useDirectorTabsConfig Hook', () => {
       expect.objectContaining({ path: 'configuraciones/reporte_director_tabs' }),
       expect.objectContaining({
         evolucionExportNivelesByRole: { docente: { 2: true } },
+      }),
+      { merge: true }
+    );
+  });
+
+  it('maneja evolucionCategoriasRingByRole, evolucionCategoriasRingNivelesByRole e isEvolucionCategoriasRingEnabledForRole', async () => {
+    const { result } = renderHook(() => useDirectorTabsConfig());
+    expect(result.current.evolucionCategoriasRingByRole).toEqual(
+      DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE
+    );
+    expect(result.current.evolucionCategoriasRingNivelesByRole).toEqual(
+      DEFAULT_EVOLUCION_NIVELES_BY_ROLE
+    );
+
+    act(() => {
+      if (snapshotCallback) {
+        snapshotCallback({
+          exists: () => true,
+          data: () => ({
+            evolucionCategoriasRingByRole: { docente: true, director: false, especialista: true },
+            evolucionCategoriasRingNivelesByRole: {
+              docente: { 0: true, 1: true, 2: false },
+              especialista: { 0: false, 1: true, 2: true },
+            },
+          }),
+        });
+      }
+    });
+
+    expect(
+      isEvolucionCategoriasRingEnabledForRole(
+        result.current.evolucionCategoriasRingByRole,
+        'docente',
+        result.current.evolucionCategoriasRingNivelesByRole,
+        { nivel: 1 }
+      )
+    ).toBe(true);
+    expect(
+      isEvolucionCategoriasRingEnabledForRole(
+        result.current.evolucionCategoriasRingByRole,
+        'docente',
+        result.current.evolucionCategoriasRingNivelesByRole,
+        { nivel: 2 }
+      )
+    ).toBe(false);
+    expect(
+      isEvolucionCategoriasRingEnabledForRole(
+        result.current.evolucionCategoriasRingByRole,
+        'director',
+        result.current.evolucionCategoriasRingNivelesByRole,
+        { nivel: 1 }
+      )
+    ).toBe(false);
+    expect(
+      isEvolucionCategoriasRingEnabledForRole(
+        result.current.evolucionCategoriasRingByRole,
+        'especialista',
+        result.current.evolucionCategoriasRingNivelesByRole,
+        { nivel: 0 }
+      )
+    ).toBe(false);
+
+    await act(async () => {
+      await result.current.saveEvolucionCategoriasRingByRole('director', true);
+      await result.current.saveEvolucionCategoriasRingNivelByRole('docente', 2, true);
+    });
+
+    expect(result.current.evolucionCategoriasRingByRole.director).toBe(true);
+    expect(result.current.evolucionCategoriasRingNivelesByRole.docente[2]).toBe(true);
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'configuraciones/reporte_director_tabs' }),
+      expect.objectContaining({
+        evolucionCategoriasRingByRole: { director: true },
+      }),
+      { merge: true }
+    );
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'configuraciones/reporte_director_tabs' }),
+      expect.objectContaining({
+        evolucionCategoriasRingNivelesByRole: { docente: { 2: true } },
       }),
       { merge: true }
     );

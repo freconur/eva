@@ -43,6 +43,7 @@ import DirectorCategoriaTabs, {
   EmptyCategoriaState,
   formatCategoriaLabel,
 } from './DirectorCategoriaTabs';
+import { fetchConsolidadoJson } from '@/features/utils/fetchConsolidadoJson';
 
 /**
  * Componente de carga localizada para la Matriz de Burbujas / Decisiones UGEL.
@@ -682,8 +683,11 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
             if (consolidadoSnap.exists()) {
               const { url } = consolidadoSnap.data();
               if (url) {
-                const response = await fetch(`${url}?t=${Date.now()}`);
-                const res = await response.json();
+                const res = await fetchConsolidadoJson(
+                  localEvaluacionId,
+                  `directores_${y}_${m}`,
+                  url
+                );
                 if (res?.success && Array.isArray(res?.data)) {
                   directoresList.push(...res.data);
                 }

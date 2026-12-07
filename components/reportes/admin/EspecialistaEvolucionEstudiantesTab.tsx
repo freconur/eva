@@ -45,6 +45,7 @@ export interface EspecialistaEvolucionEstudiantesTabProps {
   allowExportAndPrint?: boolean;
   includeQrInPdf?: boolean;
   includePhotosInPdf?: boolean;
+  showCategoriasOuterRing?: boolean;
 }
 
 const getNivelTexto = (nivel: any): string => {
@@ -82,6 +83,7 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
   allowExportAndPrint = true,
   includeQrInPdf = true,
   includePhotosInPdf = true,
+  showCategoriasOuterRing = true,
 }) => {
   const [selectedDirectorDni, setSelectedDirectorDni] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -304,6 +306,7 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
           allowExportAndPrint={allowExportAndPrint}
           includeQrInPdf={includeQrInPdf}
           includePhotosInPdf={includePhotosInPdf}
+          showCategoriasOuterRing={showCategoriasOuterRing}
         />
       </div>
     );

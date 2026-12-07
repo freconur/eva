@@ -16,6 +16,7 @@ import { gradosDeColegio, regiones } from '@/fuctions/regiones';
 import { currentMonth } from '@/fuctions/dates';
 import { PreguntasRespuestas } from '@/features/types/types';
 import { exportDirectorDocenteDataToExcel } from '@/features/utils/excelExport';
+import { fetchConsolidadoJson } from '@/features/utils/fetchConsolidadoJson';
 
 export const useReporteAdmin = () => {
   const route = useRouter();
@@ -288,6 +289,19 @@ export const useReporteAdmin = () => {
 
   useEffect(() => {
     if (route.query.idEvaluacion && evaluacion?.nivelYPuntaje) {
+      const currentEvalId = String(route.query.idEvaluacion);
+      const expectedMonth = evaluacion?.mesDelExamen ? Number(evaluacion.mesDelExamen) : null;
+      const expectedYear = evaluacion?.añoDelExamen ? Number(evaluacion.añoDelExamen) : null;
+      const isAwaitingInitialPeriodSync =
+        evaluacion?.id === currentEvalId &&
+        syncedId !== currentEvalId &&
+        ((expectedMonth !== null && !isNaN(expectedMonth) && monthSelected !== expectedMonth) ||
+          (expectedYear !== null && !isNaN(expectedYear) && yearSelected !== expectedYear));
+
+      if (isAwaitingInitialPeriodSync) {
+        return;
+      }
+
       getDataGraficoPieChart(
         `${route.query.idEvaluacion}`,
         monthSelected,
@@ -304,7 +318,7 @@ export const useReporteAdmin = () => {
       );
       getEstadisticaGlobal(`${route.query.idEvaluacion}`, monthSelected, yearSelected);
     }
-  }, [route.query.id, route.query.idEvaluacion, currentUserData?.dni, monthSelected, filtros.region, yearSelected, evaluacion]);
+  }, [route.query.id, route.query.idEvaluacion, currentUserData?.dni, monthSelected, filtros.region, yearSelected, evaluacion, syncedId]);
 
   // --- CARGA DE REPORTES PRINCIPALES ---
   const fetchBarGraphicsData = async () => {
@@ -348,10 +362,12 @@ export const useReporteAdmin = () => {
       if (consolidadoSnap.exists()) {
         const { url } = consolidadoSnap.data();
         if (url) {
-          const cacheBuster = `?t=${Date.now()}`;
-          const response = await fetch(url + cacheBuster);
-          const res = await response.json();
-          if (res.success && Array.isArray(res.data)) {
+          const res = await fetchConsolidadoJson(
+            String(idEval),
+            `directores_${yearSelected}_${monthSelected}`,
+            url
+          );
+          if (res?.success && Array.isArray(res.data)) {
             setDataDirectoresBar(res.data);
             return;
           }
@@ -765,10 +781,12 @@ export const useReporteAdmin = () => {
       if (consolidadoSnap.exists()) {
         const { url } = consolidadoSnap.data();
         if (url) {
-          const cacheBuster = `?t=${Date.now()}`;
-          const response = await fetch(url + cacheBuster);
-          const res = await response.json();
-          if (res.success && Array.isArray(res.data)) {
+          const res = await fetchConsolidadoJson(
+            String(idEval),
+            `profesores_${yearSelected}_${monthSelected}`,
+            url
+          );
+          if (res?.success && Array.isArray(res.data)) {
             setFullDocentesData(res.data);
             return;
           }
@@ -884,10 +902,12 @@ export const useReporteAdmin = () => {
         if (consolidadoSnap.exists()) {
           const { url } = consolidadoSnap.data();
           if (url) {
-            const cacheBuster = `?t=${Date.now()}`;
-            const response = await fetch(url + cacheBuster);
-            const res = await response.json();
-            if (res.success && Array.isArray(res.data)) {
+            const res = await fetchConsolidadoJson(
+              String(idEval),
+              `preguntas_${yearSelected}_${monthSelected}`,
+              url
+            );
+            if (res?.success && Array.isArray(res.data)) {
               setDataReportePreguntas(res.data);
               return;
             }
@@ -924,10 +944,12 @@ export const useReporteAdmin = () => {
         if (consolidadoSnap.exists()) {
           const { url } = consolidadoSnap.data();
           if (url) {
-            const cacheBuster = `?t=${Date.now()}`;
-            const response = await fetch(url + cacheBuster);
-            const res = await response.json();
-            if (res.success && Array.isArray(res.data)) {
+            const res = await fetchConsolidadoJson(
+              String(idEval),
+              `directores_${yearSelected}_${monthSelected}`,
+              url
+            );
+            if (res?.success && Array.isArray(res.data)) {
               directoresList = res.data;
             }
           }

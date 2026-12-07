@@ -15,6 +15,7 @@ import {
   MdCategory,
   MdAutoAwesome,
   MdLockOutline,
+  MdCampaign,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import PrivateRouteAdmin from '@/components/layouts/PrivateRoutesAdmin';
@@ -50,6 +51,7 @@ interface CustomSelectOption {
   value: number | string;
   label: string;
   hasConfigBadge?: boolean;
+  badgeText?: string;
 }
 
 interface CustomSelectProps {
@@ -115,7 +117,9 @@ const CustomSelect: React.FC<CustomSelectProps> = ({
             {selectedOption ? selectedOption.label : 'Seleccionar...'}
           </span>
           {selectedOption?.hasConfigBadge && (
-            <span className={styles.badgeConfigurado}>✓ Configurado</span>
+            <span className={styles.badgeConfigurado}>
+              {selectedOption.badgeText || '✓ Configurado'}
+            </span>
           )}
         </div>
         <MdExpandMore
@@ -142,7 +146,9 @@ const CustomSelect: React.FC<CustomSelectProps> = ({
                 <div className={styles.customDropdownOptionContent}>
                   <span>{opt.label}</span>
                   {opt.hasConfigBadge && (
-                    <span className={styles.badgeConfigurado}>✓ Configurado</span>
+                    <span className={styles.badgeConfigurado}>
+                      {opt.badgeText || '✓ Configurado'}
+                    </span>
                   )}
                 </div>
                 {isSelected && <MdCheck className={styles.checkIconOption} />}
@@ -175,6 +181,13 @@ const MatrizResultadosPage = () => {
   const {
     evaluacionesDisponibles,
     loadingEvaluaciones,
+    campanas,
+    selectedCampanaId,
+    selectedCampana,
+    setSelectedCampanaId,
+    createCampana,
+    renameCampana,
+    deleteCampana,
     configGrados,
     loadingConfig,
     selectedGrado,
@@ -257,6 +270,21 @@ const MatrizResultadosPage = () => {
     label: String(y),
     hasConfigBadge: false,
   }));
+
+  const campanaOptions: CustomSelectOption[] = campanas.map((c) => {
+    const configCount = Object.keys(c.grados || {}).length;
+    return {
+      value: c.id,
+      label: c.nombre.toUpperCase(),
+      hasConfigBadge: configCount > 0,
+      badgeText: `${configCount} ${configCount === 1 ? 'área' : 'áreas'}`,
+    };
+  });
+
+  const displayGradoName =
+    selectedCampana && !selectedCampana.isDefault
+      ? `${nombreGrado} - ${nombreCategoria.toUpperCase()} (${selectedCampana.nombre})`
+      : `${nombreGrado} - ${nombreCategoria.toUpperCase()}`;
 
   if (!hasUserLoaded || loadingAcceso) {
     return (
@@ -359,6 +387,18 @@ const MatrizResultadosPage = () => {
         {/* Barra de Filtros y Selección */}
         <section className={styles.toolbarCard}>
           <div className={styles.filtersRow}>
+            {/* Selector de Campaña */}
+            <CustomSelect
+              id="select-campana"
+              label="Campaña:"
+              icon={<MdCampaign />}
+              value={selectedCampanaId}
+              options={campanaOptions}
+              onChange={(val) => setSelectedCampanaId(String(val))}
+              disabled={loadingConfig}
+              className={styles.filterGroup}
+            />
+
             {/* Selector de Grado */}
             <CustomSelect
               id="select-grado"
@@ -412,6 +452,19 @@ const MatrizResultadosPage = () => {
 
           {/* Badges de Información de las Evaluaciones Asignadas (Dinámico) */}
           <div className={styles.evalInfoBar}>
+            {selectedCampana && (
+              <div
+                className={styles.evalBadge}
+                style={{
+                  backgroundColor: selectedCampana.isDefault ? '#eff6ff' : '#f5f3ff',
+                  color: selectedCampana.isDefault ? '#1d4ed8' : '#6d28d9',
+                  border: `1px solid ${selectedCampana.isDefault ? '#bfdbfe' : '#ddd6fe'}`,
+                }}
+              >
+                <MdCampaign />
+                <span>Campaña: {selectedCampana.nombre}</span>
+              </div>
+            )}
             {etapasConfiguradas.length > 0 ? (
               etapasConfiguradas.map((etapa) => {
                 const evalItem = evaluacionesPorEtapa.find((e) => e.etapa.id === etapa.id)?.evaluacion;
@@ -512,6 +565,12 @@ const MatrizResultadosPage = () => {
             setSelectedCategoria={setSelectedCategoria}
             onNavigateToTabla={() => setMainViewMode('tabla')}
             loadingConfig={loadingConfig}
+            campanas={campanas}
+            selectedCampanaId={selectedCampanaId}
+            onSelectCampana={setSelectedCampanaId}
+            onCreateCampana={createCampana}
+            onRenameCampana={renameCampana}
+            onDeleteCampana={deleteCampana}
           />
         )}
 
@@ -527,7 +586,7 @@ const MatrizResultadosPage = () => {
             evaluacionesPorEtapa={evaluacionesPorEtapa}
             preguntas={preguntasUnificadas}
             onReload={reloadMatriz}
-            gradoName={`${nombreGrado} - ${nombreCategoria.toUpperCase()}`}
+            gradoName={displayGradoName}
             yearSelected={yearSelected}
             isSingleUgelView={isSingleUgelScope}
           />
@@ -544,7 +603,7 @@ const MatrizResultadosPage = () => {
             etapas={etapasConfiguradas}
             evaluacionesPorEtapa={evaluacionesPorEtapa}
             preguntas={preguntasUnificadas}
-            gradoName={`${nombreGrado} - ${nombreCategoria.toUpperCase()}`}
+            gradoName={displayGradoName}
             onReload={reloadMatriz}
             baremo={baremoDecisiones}
             onSaveBaremo={isAdminMatriz ? saveBaremoDecisiones : undefined}
@@ -564,6 +623,7 @@ const MatrizResultadosPage = () => {
           onSaveConfig={saveGradoConfig}
           initialGradoId={selectedGrado}
           initialCategoriaId={selectedCategoria}
+          campanaNombre={selectedCampana?.nombre}
         />
       )}
 
@@ -571,7 +631,7 @@ const MatrizResultadosPage = () => {
       <DiagnosticoIAModal
         isOpen={isIaModalOpen}
         onClose={() => setIsIaModalOpen(false)}
-        gradoName={`${nombreGrado} - ${nombreCategoria.toUpperCase()}`}
+        gradoName={displayGradoName}
         yearSelected={yearSelected}
         evaluacionEdi={evaluacionEdi}
         evaluacionEp1={evaluacionEp1}

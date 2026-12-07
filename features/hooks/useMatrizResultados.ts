@@ -8,6 +8,8 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
+  deleteField,
   orderBy,
   limit,
 } from 'firebase/firestore';
@@ -22,6 +24,7 @@ import {
   BaremoDecisiones,
   DEFAULT_BAREMO_DECISIONES,
 } from '@/components/modals/ConfigurarBaremoModal';
+import { fetchStageConsolidados } from '@/features/utils/fetchStageConsolidados';
 
 export interface NivelComparativoStat {
   id?: string;
@@ -89,6 +92,97 @@ export interface SingleEvalDataResult {
 const CONFIG_DOC_PATH = 'configuraciones';
 const CONFIG_DOC_ID = 'matriz_resultados';
 
+export const DEFAULT_CAMPANA_ID = 'default';
+export const DEFAULT_CAMPANA_NAME = 'Campaña Principal';
+
+export interface MatrizCampana {
+  id: string;
+  nombre: string;
+  grados: Record<string, GradoConfigAssignment>;
+  createdAt?: string;
+  updatedAt?: string;
+  isDefault?: boolean;
+}
+
+/**
+ * Construye el mapa ordenado de campañas a partir del documento `configuraciones/matriz_resultados`,
+ * manteniendo las configuraciones existentes de `data.grados` intactas en la campaña principal.
+ */
+export const buildCampanasFromDoc = (
+  data?: Record<string, any> | null
+): { campanasMap: Record<string, MatrizCampana>; campanasList: MatrizCampana[] } => {
+  const defaultGrados: Record<string, GradoConfigAssignment> =
+    data?.grados && typeof data.grados === 'object' ? data.grados : {};
+  const defaultNombre =
+    typeof data?.defaultCampanaNombre === 'string' && data.defaultCampanaNombre.trim()
+      ? data.defaultCampanaNombre.trim()
+      : DEFAULT_CAMPANA_NAME;
+
+  const defaultCampana: MatrizCampana = {
+    id: DEFAULT_CAMPANA_ID,
+    nombre: defaultNombre,
+    grados: defaultGrados,
+    isDefault: true,
+  };
+
+  const campanasMap: Record<string, MatrizCampana> = {
+    [DEFAULT_CAMPANA_ID]: defaultCampana,
+  };
+
+  const customCampanas: MatrizCampana[] = [];
+  if (data?.campanas && typeof data.campanas === 'object') {
+    Object.entries(data.campanas).forEach(([id, rawVal]) => {
+      if (!id || id === DEFAULT_CAMPANA_ID || !rawVal || typeof rawVal !== 'object') return;
+      const val = rawVal as Partial<MatrizCampana>;
+      const campana: MatrizCampana = {
+        id,
+        nombre:
+          typeof val.nombre === 'string' && val.nombre.trim() ? val.nombre.trim() : id,
+        grados: val.grados && typeof val.grados === 'object' ? val.grados : {},
+        createdAt: val.createdAt,
+        updatedAt: val.updatedAt,
+        isDefault: false,
+      };
+      campanasMap[id] = campana;
+      customCampanas.push(campana);
+    });
+  }
+
+  customCampanas.sort((a, b) => {
+    if (a.createdAt && b.createdAt) {
+      return a.createdAt.localeCompare(b.createdAt);
+    }
+    return a.nombre.localeCompare(b.nombre, 'es');
+  });
+
+  return {
+    campanasMap,
+    campanasList: [defaultCampana, ...customCampanas],
+  };
+};
+
+/**
+ * Genera un identificador seguro para Firestore a partir del nombre de la campaña.
+ */
+export const generateCampanaId = (nombre: string, existingIds: string[]): string => {
+  const baseSlug = nombre
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+
+  const prefix = baseSlug || 'campana';
+  let candidate = `${prefix}_${Date.now().toString(36)}`;
+  let counter = 1;
+  while (candidate === DEFAULT_CAMPANA_ID || existingIds.includes(candidate)) {
+    candidate = `${prefix}_${Date.now().toString(36)}_${counter}`;
+    counter += 1;
+  }
+  return candidate;
+};
+
 // =========================================================================
 // CONTROL DE LIBERACIÓN TEMPORAL DE EVALUACIONES EDI (MARZO)
 // =========================================================================
@@ -112,8 +206,44 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
   const [loadingEvaluaciones, setLoadingEvaluaciones] = useState<boolean>(true);
 
   // Configuración persistente por grado y categoría: { [`${gradoId}_${categoriaId}`]: { ediId, ep1Id, ep2Id } }
-  const [configGrados, setConfigGrados] = useState<Record<string, GradoConfigAssignment>>({});
+  // Configuración persistente por campaña: la principal conserva `data.grados` intacto
+  const [campanasMap, setCampanasMap] = useState<Record<string, MatrizCampana>>({
+    [DEFAULT_CAMPANA_ID]: {
+      id: DEFAULT_CAMPANA_ID,
+      nombre: DEFAULT_CAMPANA_NAME,
+      grados: {},
+      isDefault: true,
+    },
+  });
+  const [selectedCampanaId, setSelectedCampanaId] = useState<string>(DEFAULT_CAMPANA_ID);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
+
+  const campanas = useMemo(() => {
+    const defaultItem = campanasMap[DEFAULT_CAMPANA_ID] || {
+      id: DEFAULT_CAMPANA_ID,
+      nombre: DEFAULT_CAMPANA_NAME,
+      grados: {},
+      isDefault: true,
+    };
+    const customItems = Object.values(campanasMap)
+      .filter((c) => c.id !== DEFAULT_CAMPANA_ID)
+      .sort((a, b) => {
+        if (a.createdAt && b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+        return a.nombre.localeCompare(b.nombre, 'es');
+      });
+    return [defaultItem, ...customItems];
+  }, [campanasMap]);
+
+  const selectedCampana = useMemo(
+    () => campanasMap[selectedCampanaId] || campanasMap[DEFAULT_CAMPANA_ID],
+    [campanasMap, selectedCampanaId]
+  );
+
+  // Configuración por grado y categoría de la campaña activa
+  const configGrados = useMemo(
+    () => selectedCampana?.grados || {},
+    [selectedCampana]
+  );
 
   // Baremo de alertas y priorización para el módulo de decisiones pedagógicas
   const [baremoDecisiones, setBaremoDecisiones] = useState<BaremoDecisiones>(DEFAULT_BAREMO_DECISIONES);
@@ -219,8 +349,18 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
               medio: Number(data.baremoDecisiones.medio) || DEFAULT_BAREMO_DECISIONES.medio,
             });
           }
-          if (data && data.grados) {
-            setConfigGrados(data.grados);
+          if (data && (data.grados || data.campanas || data.defaultCampanaNombre)) {
+            const { campanasMap: loadedCampanas } = buildCampanasFromDoc(data);
+            setCampanasMap(loadedCampanas);
+
+            const urlCampana =
+              typeof router.query.campana === 'string' ? router.query.campana : null;
+            const resolvedCampanaId =
+              urlCampana && loadedCampanas[urlCampana] ? urlCampana : DEFAULT_CAMPANA_ID;
+            setSelectedCampanaId(resolvedCampanaId);
+
+            const activeGrados = loadedCampanas[resolvedCampanaId]?.grados || {};
+            const configuredKeys = Object.keys(activeGrados);
 
             const urlGrado = router.query.grado ? Number(router.query.grado) : null;
             const urlCat = router.query.categoria ? Number(router.query.categoria) : null;
@@ -229,23 +369,19 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
             if (urlGrado) {
               resolvedGrado = urlGrado;
               setSelectedGrado(urlGrado);
-            } else {
-              const configuredKeys = Object.keys(data.grados);
-              if (configuredKeys.length > 0) {
-                const firstKey = configuredKeys[0];
-                const gId = Number(firstKey.split('_')[0]);
-                if (!isNaN(gId)) {
-                  resolvedGrado = gId;
-                  setSelectedGrado(gId);
-                }
+            } else if (configuredKeys.length > 0) {
+              const firstKey = configuredKeys[0];
+              const gId = Number(firstKey.split('_')[0]);
+              if (!isNaN(gId)) {
+                resolvedGrado = gId;
+                setSelectedGrado(gId);
               }
             }
 
             if (urlCat) {
               setSelectedCategoria(urlCat);
             } else {
-              // Si hay una categoría configurada para el grado resuelto, preseleccionarla
-              const matchingKey = Object.keys(data.grados).find((k) =>
+              const matchingKey = configuredKeys.find((k) =>
                 k.startsWith(`${resolvedGrado}_`)
               );
               if (matchingKey) {
@@ -267,8 +403,13 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     fetchConfig();
   }, []);
 
-  // Sincronizar URL si cambian los queries grado o categoria (respetando grados permitidos)
+  // Sincronizar URL si cambian los queries campana, grado o categoria (respetando grados permitidos)
   useEffect(() => {
+    const urlCampana =
+      typeof router.query.campana === 'string' ? router.query.campana : null;
+    if (urlCampana && campanasMap[urlCampana] && urlCampana !== selectedCampanaId) {
+      setSelectedCampanaId(urlCampana);
+    }
     const urlGrado = router.query.grado ? Number(router.query.grado) : null;
     if (
       urlGrado &&
@@ -281,7 +422,7 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     if (urlCat && urlCat !== selectedCategoria) {
       setSelectedCategoria(urlCat);
     }
-  }, [router.query.grado, router.query.categoria, allowedGradoIds]);
+  }, [router.query.campana, router.query.grado, router.query.categoria, allowedGradoIds, campanasMap]);
 
   // Ajusta automáticamente el grado seleccionado si el usuario está restringido por nivel educativo
   useEffect(() => {
@@ -319,6 +460,29 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     evaluacionesDisponibles,
     selectedCategoria,
   ]);
+
+  // Cambiar campaña y actualizar URL
+  const handleSelectCampana = useCallback(
+    (campanaId: string) => {
+      const targetId = campanasMap[campanaId] ? campanaId : DEFAULT_CAMPANA_ID;
+      setSelectedCampanaId(targetId);
+      const nextQuery = { ...router.query } as Record<string, any>;
+      if (targetId === DEFAULT_CAMPANA_ID) {
+        delete nextQuery.campana;
+      } else {
+        nextQuery.campana = targetId;
+      }
+      router.push(
+        {
+          pathname: router.pathname,
+          query: nextQuery,
+        },
+        undefined,
+        { shallow: true }
+      );
+    },
+    [router, campanasMap]
+  );
 
   // Cambiar grado y actualizar URL
   const handleSelectGrado = useCallback(
@@ -409,11 +573,181 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         ...configGrados,
         [key]: cleanAssignment,
       };
-      await setDoc(cfgRef, { grados: updatedGrados }, { merge: true });
-      setConfigGrados(updatedGrados);
+
+      const targetCampanaId = campanasMap[selectedCampanaId]
+        ? selectedCampanaId
+        : DEFAULT_CAMPANA_ID;
+
+      if (targetCampanaId === DEFAULT_CAMPANA_ID) {
+        await setDoc(cfgRef, { grados: updatedGrados }, { merge: true });
+      } else {
+        const existingCamp = campanasMap[targetCampanaId];
+        await setDoc(
+          cfgRef,
+          {
+            campanas: {
+              [targetCampanaId]: {
+                id: existingCamp.id,
+                nombre: existingCamp.nombre,
+                createdAt: existingCamp.createdAt || new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                grados: updatedGrados,
+              },
+            },
+          },
+          { merge: true }
+        );
+      }
+
+      setCampanasMap((prev) => ({
+        ...prev,
+        [targetCampanaId]: {
+          ...prev[targetCampanaId],
+          grados: updatedGrados,
+          updatedAt: new Date().toISOString(),
+        },
+      }));
     } catch (err) {
       console.error('Error al guardar configuración de grado y categoría:', err);
       throw err;
+    }
+  };
+
+  // Crear una nueva campaña independiente en Firestore
+  const createCampana = async (nombre: string): Promise<MatrizCampana> => {
+    const cleanName = nombre.trim();
+    if (!cleanName) {
+      throw new Error('Ingresa un nombre válido para la campaña.');
+    }
+
+    const existeNombre = Object.values(campanasMap).some(
+      (c) => c.nombre.toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existeNombre) {
+      throw new Error(`Ya existe una campaña llamada "${cleanName}".`);
+    }
+
+    const id = generateCampanaId(cleanName, Object.keys(campanasMap));
+    const now = new Date().toISOString();
+    const newCampana: MatrizCampana = {
+      id,
+      nombre: cleanName,
+      grados: {},
+      createdAt: now,
+      updatedAt: now,
+      isDefault: false,
+    };
+
+    const cfgRef = doc(db, CONFIG_DOC_PATH, CONFIG_DOC_ID);
+    await setDoc(
+      cfgRef,
+      {
+        campanas: {
+          [id]: {
+            id,
+            nombre: cleanName,
+            grados: {},
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      },
+      { merge: true }
+    );
+
+    setCampanasMap((prev) => ({ ...prev, [id]: newCampana }));
+    setSelectedCampanaId(id);
+
+    const nextQuery = { ...router.query, campana: id };
+    router.push(
+      {
+        pathname: router.pathname,
+        query: nextQuery,
+      },
+      undefined,
+      { shallow: true }
+    );
+
+    return newCampana;
+  };
+
+  // Renombrar una campaña existente
+  const renameCampana = async (campanaId: string, nuevoNombre: string): Promise<void> => {
+    const cleanName = nuevoNombre.trim();
+    if (!cleanName) {
+      throw new Error('El nombre de la campaña no puede estar vacío.');
+    }
+
+    const existeNombre = Object.values(campanasMap).some(
+      (c) => c.id !== campanaId && c.nombre.toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existeNombre) {
+      throw new Error(`Ya existe otra campaña llamada "${cleanName}".`);
+    }
+
+    const cfgRef = doc(db, CONFIG_DOC_PATH, CONFIG_DOC_ID);
+    const now = new Date().toISOString();
+
+    if (campanaId === DEFAULT_CAMPANA_ID) {
+      await setDoc(cfgRef, { defaultCampanaNombre: cleanName }, { merge: true });
+    } else {
+      await setDoc(
+        cfgRef,
+        {
+          campanas: {
+            [campanaId]: {
+              nombre: cleanName,
+              updatedAt: now,
+            },
+          },
+        },
+        { merge: true }
+      );
+    }
+
+    setCampanasMap((prev) => {
+      if (!prev[campanaId]) return prev;
+      return {
+        ...prev,
+        [campanaId]: {
+          ...prev[campanaId],
+          nombre: cleanName,
+          updatedAt: now,
+        },
+      };
+    });
+  };
+
+  // Eliminar una campaña personalizada (nunca permite eliminar la campaña principal)
+  const deleteCampana = async (campanaId: string): Promise<void> => {
+    if (campanaId === DEFAULT_CAMPANA_ID) {
+      throw new Error('No se puede eliminar la campaña principal.');
+    }
+    if (!campanasMap[campanaId]) return;
+
+    const cfgRef = doc(db, CONFIG_DOC_PATH, CONFIG_DOC_ID);
+    await updateDoc(cfgRef, {
+      [`campanas.${campanaId}`]: deleteField(),
+    });
+
+    setCampanasMap((prev) => {
+      const next = { ...prev };
+      delete next[campanaId];
+      return next;
+    });
+
+    if (selectedCampanaId === campanaId) {
+      setSelectedCampanaId(DEFAULT_CAMPANA_ID);
+      const nextQuery = { ...router.query } as Record<string, any>;
+      delete nextQuery.campana;
+      router.push(
+        {
+          pathname: router.pathname,
+          query: nextQuery,
+        },
+        undefined,
+        { shallow: true }
+      );
     }
   };
 
@@ -478,104 +812,13 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         )
       );
 
-      // 1. Cargar directores desde subcolección de la evaluación
-      let directoresList: any[] = [];
-
-      // A) Subcolección consolidados_realtime_directores
-      try {
-        const qParticipantes = collection(db, `evaluaciones/${evalId}/consolidados_realtime_directores`);
-        const partSnap = await getDocs(qParticipantes);
-        if (!partSnap.empty) {
-          partSnap.forEach((docSnap) => {
-            directoresList.push({ id: docSnap.id, ...docSnap.data() });
-          });
-        }
-      } catch (e) {
-        // no crítico
-      }
-
-      // B) Si está vacío, intentar colecciones con sufijo de año y mes
-      if (directoresList.length === 0) {
-        for (const testM of candidateMonths) {
-          try {
-            const snapYM = await getDocs(
-              collection(db, `evaluaciones/${evalId}/consolidados_realtime_directores_${y}_${testM}`)
-            );
-            if (!snapYM.empty) {
-              snapYM.forEach((docSnap) => {
-                directoresList.push({ id: docSnap.id, ...docSnap.data() });
-              });
-              break;
-            }
-          } catch (e) {
-            // continuar
-          }
-        }
-      }
-
-      // C) Si sigue vacío, buscar en consolidados en Storage
-      if (directoresList.length === 0) {
-        for (const testM of candidateMonths) {
-          try {
-            const consolidadoRef = doc(db, `evaluaciones/${evalId}/consolidados`, `directores_${y}_${testM}`);
-            const consolidadoSnap = await getDoc(consolidadoRef);
-            if (consolidadoSnap.exists()) {
-              const { url } = consolidadoSnap.data();
-              if (url) {
-                const cacheBuster = `?t=${Date.now()}`;
-                const response = await fetch(url + cacheBuster);
-                const res = await response.json();
-                if (res.success && Array.isArray(res.data)) {
-                  directoresList = res.data;
-                  break;
-                }
-              }
-            }
-          } catch (e) {
-            // no crítico
-          }
-        }
-      }
-
-      // 2. Cargar consolidados oficiales de regiones desde la subcolección de la evaluación
-      const regionStatsMap = new Map<number, any>();
-      for (const testM of candidateMonths) {
-        try {
-          const regSnap = await getDocs(
-            collection(db, `evaluaciones/${evalId}/consolidados_realtime_regiones_${y}_${testM}`)
-          );
-          if (!regSnap.empty) {
-            regSnap.forEach((d) => {
-              const data = d.data();
-              const rId = data.region !== undefined && data.region !== null ? Number(data.region) : Number(d.id);
-              if (!isNaN(rId)) {
-                regionStatsMap.set(rId, data);
-              }
-            });
-            break;
-          }
-        } catch (e) {
-          // continuar
-        }
-      }
-
-      // Si no se encontró por mes, intentar sin sufijo de mes
-      if (regionStatsMap.size === 0) {
-        try {
-          const regSnapPlain = await getDocs(
-            collection(db, `evaluaciones/${evalId}/consolidados_realtime_regiones`)
-          );
-          regSnapPlain.forEach((d) => {
-            const data = d.data();
-            const rId = data.region !== undefined && data.region !== null ? Number(data.region) : Number(d.id);
-            if (!isNaN(rId)) {
-              regionStatsMap.set(rId, data);
-            }
-          });
-        } catch (e) {
-          // no crítico
-        }
-      }
+      // 1 y 2. Cargar en paralelo directores participantes y consolidados oficiales de regiones
+      const { directoresList, regionStatsMap } = await fetchStageConsolidados(
+        db,
+        evalId,
+        y,
+        candidateMonths
+      );
 
       // 3. Resolver directores sin región buscando en estudiantes-evaluados
       const directoresSinRegion = directoresList.filter((d) => {
@@ -664,11 +907,12 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         let sumaPuntajesDirs = 0;
 
         dirsDeUgel.forEach((d) => {
-          totalEstudiantesDirs += Number(d.totalEstudiantes || 0);
+          const t = Number(d.totalEstudiantes || 0);
+          totalEstudiantesDirs += t;
           sumaPuntajesDirs +=
             d.sumaPuntajes !== undefined
               ? Number(d.sumaPuntajes || 0)
-              : Number(d.totalEstudiantes || 0) * Number(d.puntajePromedio || 0);
+              : t * Number(d.promedioGlobal ?? d.puntajePromedio ?? 0);
         });
 
         const totalEstudiantes =
@@ -990,6 +1234,13 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
   return {
     evaluacionesDisponibles,
     loadingEvaluaciones,
+    campanas,
+    selectedCampanaId,
+    selectedCampana,
+    setSelectedCampanaId: handleSelectCampana,
+    createCampana,
+    renameCampana,
+    deleteCampana,
     configGrados: effectiveConfigGrados,
     loadingConfig,
     selectedGrado,

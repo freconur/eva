@@ -39,6 +39,8 @@ import {
   Tooltip,
   Legend,
   Filler,
+  RadialLinearScale,
+  RadarController,
 } from 'chart.js';
 import {
   useDocenteEvolucionEstudiantes,
@@ -65,6 +67,8 @@ import {
   resolverCategoriasParaEvaluacion,
 } from '@/features/hooks/useCategoriasHabilidadesConfig';
 import { converSeccion, getGradoTexto } from '@/fuctions/regiones';
+import { SeccionRadarChart } from '@/components/reportes/shared/SeccionRadarChart';
+import { buildSeccionesDetalleListForDocente } from '@/components/reportes/shared/seccionAnalyticsUtils';
 
 ChartJS.register(
   CategoryScale,
@@ -74,7 +78,9 @@ ChartJS.register(
   Title,
   Tooltip,
   Legend,
-  Filler
+  Filler,
+  RadialLinearScale,
+  RadarController
 );
 
 interface DocenteEvolucionEstudiantesTabProps {
@@ -94,6 +100,7 @@ interface DocenteEvolucionEstudiantesTabProps {
   allowExportAndPrint?: boolean;
   includeQrInPdf?: boolean;
   includePhotosInPdf?: boolean;
+  showCategoriasOuterRing?: boolean;
 }
 
 export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiantesTabProps> = ({
@@ -113,6 +120,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
   allowExportAndPrint = true,
   includeQrInPdf = true,
   includePhotosInPdf = true,
+  showCategoriasOuterRing = true,
 }) => {
   const {
     estudiantesEvolutivos,
@@ -136,19 +144,20 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
 
   const { esquemas: esquemasCategoriasHabilidades } = useCategoriasHabilidadesConfig();
   const categoriasHabilidadesActivas = useMemo(() => {
+    if (!showCategoriasOuterRing) return undefined;
     const esquema = resolverCategoriasParaEvaluacion(
       esquemasCategoriasHabilidades,
       evaluacion,
       catalogoActuaciones.length
     );
     return esquema ? esquema.categorias : undefined;
-  }, [esquemasCategoriasHabilidades, evaluacion, catalogoActuaciones.length]);
+  }, [esquemasCategoriasHabilidades, evaluacion, catalogoActuaciones.length, showCategoriasOuterRing]);
 
   // Filtros locales
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedSeccion, setSelectedSeccion] = useState<string>('');
   const [trayectoriaFilter, setTrayectoriaFilter] = useState<'todos' | 'superacion' | 'estable' | 'alerta'>('todos');
-  const [viewMode, setViewMode] = useState<'matrix' | 'split'>('matrix'); // Por defecto se muestra la Matriz General
+  const [viewMode, setViewMode] = useState<'matrix' | 'split' | 'aula'>('matrix'); // Por defecto se muestra la Matriz General
   const [visualMode, setVisualMode] = useState<'line' | 'radar'>('line');
   const [selectedStudentDni, setSelectedStudentDni] = useState<string | null>(null);
 
@@ -298,6 +307,28 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
   const spotlightResults = useMemo(() => {
     return searchAndRankStudents(estudiantesEvolutivos, spotlightQuery);
   }, [estudiantesEvolutivos, spotlightQuery]);
+
+  // Analíticas consolidadas por cada sección o aula a cargo del docente para la Diana Polar
+  const seccionesAulaAnalytics = useMemo(() => {
+    const baseAlumnos = selectedSeccion
+      ? estudiantesEvolutivos.filter((est) => est.seccion === selectedSeccion)
+      : estudiantesEvolutivos;
+
+    return buildSeccionesDetalleListForDocente({
+      estudiantes: baseAlumnos,
+      etapasConfiguradas,
+      catalogoActuaciones,
+      availableSections,
+      docenteNombre: nombreDocente,
+    });
+  }, [
+    estudiantesEvolutivos,
+    selectedSeccion,
+    etapasConfiguradas,
+    catalogoActuaciones,
+    availableSections,
+    nombreDocente,
+  ]);
 
   // Estudiante actualmente seleccionado para la Ficha Detallada
   const activeStudent = useMemo(() => {
@@ -976,7 +1007,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
           )}
         </div>
 
-        {/* Conmutador de Vistas: Dividida vs Matriz Completa */}
+        {/* Conmutador de Vistas: Dividida vs Matriz Completa vs Diana por Aula */}
         <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 shrink-0 self-end sm:self-auto">
           <button
             type="button"
@@ -1004,11 +1035,70 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
             <MdTableRows className="w-3.5 h-3.5" />
             <span>Matriz General</span>
           </button>
+          <button
+            type="button"
+            data-testid="docente-view-mode-aula-btn"
+            onClick={() => setViewMode('aula')}
+            className={`flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+              viewMode === 'aula'
+                ? 'bg-white text-blue-700 shadow-2xs font-bold'
+                : 'text-slate-500 hover:text-slate-700'
+            }`}
+            title="Radar de Competencias consolidado por cada sección o aula a cargo (Modo Claro y Oscuro)"
+          >
+            <TbChartRadar className="w-3.5 h-3.5" />
+            <span>Radar por Aula</span>
+          </button>
         </div>
       </div>
 
       {/* 3. Contenido Principal */}
-      {filteredStudents.length === 0 ? (
+      {viewMode === 'aula' ? (
+        <div data-testid="docente-diana-aulas-container" className="space-y-5">
+          {/* Resumen superior de secciones a cargo */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="text-xs font-bold text-slate-700">
+                {seccionesAulaAnalytics.length}{' '}
+                {seccionesAulaAnalytics.length === 1 ? 'sección a cargo' : 'secciones a cargo'}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-medium">
+              Alterna entre Modo Claro y Modo Oscuro en cada sección para analizar los resultados del aula
+            </span>
+          </div>
+
+          {seccionesAulaAnalytics.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 text-center p-6">
+              <MdInfoOutline className="w-10 h-10 text-slate-400 mb-2" />
+              <h4 className="text-sm font-bold text-slate-700">
+                No hay resultados disponibles para mostrar en el Radar por Aula
+              </h4>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm">
+                Verifica que existan estudiantes evaluados o limpia el filtro de sección seleccionado.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {seccionesAulaAnalytics.map((secAnalytics) => (
+                <SeccionRadarChart
+                  key={`docente-sec-radar-${secAnalytics.id}`}
+                  catalogoActuaciones={catalogoActuaciones}
+                  seccionData={secAnalytics}
+                  etapasConfiguradas={etapasConfiguradas}
+                  activeStages={activeStages}
+                  seccionLabel={`${secAnalytics.label} (${secAnalytics.totalEstudiantes} ${
+                    secAnalytics.totalEstudiantes === 1 ? 'estudiante' : 'estudiantes'
+                  })`}
+                  onToggleStage={toggleStage}
+                  categoriasHabilidades={categoriasHabilidadesActivas}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : filteredStudents.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 text-center p-6">
           <MdInfoOutline className="w-10 h-10 text-slate-400 mb-2" />
           <h4 className="text-sm font-bold text-slate-700">No se encontraron estudiantes con los filtros seleccionados</h4>

@@ -1,6 +1,11 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
+
+jest.mock('@/firebase/firebase.config', () => ({
+  db: {},
+}));
+
 import {
   DirectorSeccionRadarDarkChart,
   getEvaluacionColor,
@@ -113,6 +118,8 @@ describe('DirectorSeccionRadarDarkChart', () => {
       />
     );
 
+    // Salir de Solo Global y alternar EP1
+    fireEvent.click(screen.getByTestId('toggle-solo-global-dark-btn'));
     const btnEp1 = screen.getByTitle(/Alternar EP1 \(Proceso 1\)/i);
     fireEvent.click(btnEp1);
 
@@ -165,5 +172,47 @@ describe('DirectorSeccionRadarDarkChart', () => {
     // Contenedor con clase bg-white
     const whiteContainer = container.querySelector('.bg-white');
     expect(whiteContainer).toBeInTheDocument();
+    expect(screen.getByTestId('radar-oscuro-global-polygon')).toBeInTheDocument();
+  });
+
+  test('en modo completo inicia en Solo Global y permite alternar Promedio Global al ver etapas', () => {
+    render(
+      <DirectorSeccionRadarDarkChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="6to A"
+      />
+    );
+
+    const toggleDarkGlobal = screen.getByTestId('toggle-promedio-global-dark-btn');
+    expect(toggleDarkGlobal).toHaveTextContent('Promedio Global');
+    expect(screen.getByTestId('radar-oscuro-global-polygon')).toBeInTheDocument();
+
+    // Salir de Solo Global y ocultar la curva de Promedio Global dejando solo etapas
+    fireEvent.click(screen.getByTestId('toggle-solo-global-dark-btn'));
+    fireEvent.click(toggleDarkGlobal);
+    expect(screen.queryByTestId('radar-oscuro-global-polygon')).not.toBeInTheDocument();
+  });
+
+  test('inicia en Solo Global en modo completo ocultando curvas individuales de etapas', () => {
+    render(
+      <DirectorSeccionRadarDarkChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="6to A"
+      />
+    );
+
+    const soloGlobalBtn = screen.getByTestId('toggle-solo-global-dark-btn');
+    expect(soloGlobalBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('radar-oscuro-global-polygon')).toBeInTheDocument();
+    // No renderiza polígonos de etapa (3 colores de borde), solo el polígono global (#0f172a)
+    const polygons = document.querySelectorAll('polygon');
+    expect(polygons).toHaveLength(1);
+    expect(polygons[0]).toHaveAttribute('data-testid', 'radar-oscuro-global-polygon');
   });
 });

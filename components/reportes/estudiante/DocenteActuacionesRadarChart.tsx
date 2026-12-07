@@ -1,4 +1,10 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import React, {
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+  useEffect,
+} from 'react';
 import {
   EstudianteEvolutivo,
   ActuacionCatalogoItem,
@@ -25,92 +31,46 @@ import {
   determinarNivelActuacion,
 } from '@/features/hooks/useNivelesActuacionesConfig';
 import type { CategoriaHabilidadRango } from '@/features/types/types';
+import {
+  CATEGORIA_AUTONOMIA_COLOR,
+  CATEGORIA_NO_AUTONOMIA_COLOR,
+  DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY,
+  loadSavedCategoriaPopupPosition,
+  saveSavedCategoriaPopupPosition,
+  computeCategoriaAutonomiaStats,
+  getContrastTextColor,
+  wrapCategoryLabelLines,
+  describeAnnularSector,
+  describeArcLine,
+  computeOuterCategoriaSectors,
+  createCategoriaInteractionStore,
+  CategoriasOuterRingSvg,
+  CategoriaFormulaInfoButton,
+  CategoriaPopupOverlay,
+  type SavedCategoriaPopupPosition,
+  type OuterCategoriaAutonomiaStats,
+  type OuterCategoriaSector,
+  type CategoriaInteractionStore,
+} from '@/components/reportes/shared/CategoriasOuterRingSvg';
 
-export interface OuterCategoriaSector {
-  cat: CategoriaHabilidadRango;
-  startDeg: number;
-  endDeg: number;
-  midDeg: number;
-}
-
-/**
- * Devuelve color de texto con contraste suficiente sobre un color hexadecimal.
- */
-export function getContrastTextColor(hexColor: string): string {
-  const cleaned = (hexColor || '').replace('#', '').trim();
-  if (cleaned.length !== 6 && cleaned.length !== 3) return '#0f172a';
-  const fullHex =
-    cleaned.length === 3
-      ? cleaned
-          .split('')
-          .map((ch) => ch + ch)
-          .join('')
-      : cleaned;
-  const r = parseInt(fullHex.slice(0, 2), 16);
-  const g = parseInt(fullHex.slice(2, 4), 16);
-  const b = parseInt(fullHex.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '#0f172a';
-  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-  return luminance > 158 ? '#0f172a' : '#ffffff';
-}
-
-/**
- * Divide un nombre de categoría en líneas compactas para que encaje dentro de su sector anular.
- */
-export function wrapCategoryLabelLines(
-  text: string,
-  maxCharsPerLine: number,
-  maxLines: number = 3
-): string[] {
-  const words = (text || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const limit = Math.max(5, maxCharsPerLine);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    if (!current) {
-      current = word.length > limit ? `${word.slice(0, limit - 1)}…` : word;
-    } else if ((current + ' ' + word).length <= limit) {
-      current = `${current} ${word}`;
-    } else {
-      lines.push(current);
-      current = word.length > limit ? `${word.slice(0, limit - 1)}…` : word;
-    }
-  }
-  if (current) lines.push(current);
-
-  if (lines.length <= maxLines) return lines;
-  const truncated = lines.slice(0, maxLines);
-  const last = truncated[maxLines - 1];
-  truncated[maxLines - 1] = last.length >= limit ? `${last.slice(0, limit - 1)}…` : `${last}…`;
-  return truncated;
-}
-
-/**
- * Calcula los sectores angulares del anillo exterior de categorías alineados con las cuñas de la Diana.
- */
-export function computeOuterCategoriaSectors(
-  categorias: CategoriaHabilidadRango[],
-  actsGeometry: { act: { order: number }; startDeg: number; endDeg: number }[]
-): OuterCategoriaSector[] {
-  if (!Array.isArray(categorias) || categorias.length === 0 || actsGeometry.length === 0) {
-    return [];
-  }
-
-  const sectores: OuterCategoriaSector[] = [];
-  for (const cat of categorias) {
-    const matching = actsGeometry.filter(
-      (g) => g.act.order >= cat.desde && g.act.order <= cat.hasta
-    );
-    if (matching.length === 0) continue;
-    const startDeg = Math.min(...matching.map((g) => g.startDeg));
-    const endDeg = Math.max(...matching.map((g) => g.endDeg));
-    const midDeg = (startDeg + endDeg) / 2;
-    sectores.push({ cat, startDeg, endDeg, midDeg });
-  }
-  return sectores;
-}
+export {
+  CATEGORIA_AUTONOMIA_COLOR,
+  CATEGORIA_NO_AUTONOMIA_COLOR,
+  DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY,
+  loadSavedCategoriaPopupPosition,
+  saveSavedCategoriaPopupPosition,
+  computeCategoriaAutonomiaStats,
+  getContrastTextColor,
+  wrapCategoryLabelLines,
+  describeAnnularSector,
+  describeArcLine,
+  computeOuterCategoriaSectors,
+};
+export type {
+  SavedCategoriaPopupPosition,
+  OuterCategoriaAutonomiaStats,
+  OuterCategoriaSector,
+};
 
 export interface CustomCardAdjustment {
   dx: number;
@@ -581,38 +541,6 @@ export function formatSmartRadarLabel(
   }
 
   return lines;
-}
-
-/**
- * Genera la ruta SVG (path data) para un sector anular (celda de diana polar / radial)
- * delimitado por radio interior, radio exterior, ángulo inicial y ángulo final en grados.
- */
-export function describeAnnularSector(
-  cx: number,
-  cy: number,
-  innerR: number,
-  outerR: number,
-  startDeg: number,
-  endDeg: number
-): string {
-  const rad = Math.PI / 180;
-  const actualEndDeg = endDeg - startDeg >= 360 ? startDeg + 359.999 : endDeg;
-  const a1 = startDeg * rad;
-  const a2 = actualEndDeg * rad;
-
-  const x1 = cx + outerR * Math.cos(a1);
-  const y1 = cy + outerR * Math.sin(a1);
-  const x2 = cx + outerR * Math.cos(a2);
-  const y2 = cy + outerR * Math.sin(a2);
-
-  const x3 = cx + innerR * Math.cos(a2);
-  const y3 = cy + innerR * Math.sin(a2);
-  const x4 = cx + innerR * Math.cos(a1);
-  const y4 = cy + innerR * Math.sin(a1);
-
-  const largeArc = actualEndDeg - startDeg > 180 ? 1 : 0;
-
-  return `M ${x1} ${y1} A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${innerR} ${innerR} 0 ${largeArc} 0 ${x4} ${y4} Z`;
 }
 
 /**
@@ -1240,12 +1168,10 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
   } | null>(null);
   const [isEvolutionPlaying, setIsEvolutionPlaying] = useState<boolean>(false);
   const [evolutionStep, setEvolutionStep] = useState<number>(1);
-  const [hoveredCategoriaTooltip, setHoveredCategoriaTooltip] = useState<{
-    subKey: string;
-    cat: CategoriaHabilidadRango;
-    x: number;
-    y: number;
-  } | null>(null);
+  // Store aislado para hover/pin/drag del anillo exterior sin re-renderizar todo el gráfico
+  const [categoriaInteractionStore] = useState<CategoriaInteractionStore>(() =>
+    createCategoriaInteractionStore()
+  );
 
   // Feature: Dividir en 2 gráficos (mitad y mitad, aplicable tanto a diseño columnas como flotante)
   const [internalSplitInTwo, setInternalSplitInTwo] = useState<boolean>(false);
@@ -1427,10 +1353,13 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
   const totalActive = activeEtapasList.length;
 
-  // Manejo de la reproducción animada paso a paso para el diseño Diana Polar
+  // Manejo de la reproducción animada paso a paso para el diseño Diana Polar:
+  // Paso 0: presenta todas las preguntas sobre la diana vacía
+  // Pasos 1..N: llena progresivamente cada evaluación/etapa con animación circular
   useEffect(() => {
     if (!isEvolutionPlaying) return;
-    const interval = setInterval(() => {
+    const delayMs = evolutionStep === 0 ? 600 : 1450;
+    const timer = setTimeout(() => {
       setEvolutionStep((prev) => {
         if (prev >= activeEtapasList.length) {
           setIsEvolutionPlaying(false);
@@ -1438,15 +1367,15 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
         }
         return prev + 1;
       });
-    }, 1100);
-    return () => clearInterval(interval);
-  }, [isEvolutionPlaying, activeEtapasList.length]);
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [isEvolutionPlaying, evolutionStep, activeEtapasList.length]);
 
   const handleToggleEvolutionPlay = () => {
     if (isEvolutionPlaying) {
       setIsEvolutionPlaying(false);
     } else {
-      setEvolutionStep(1);
+      setEvolutionStep(0);
       setIsEvolutionPlaying(true);
     }
   };
@@ -2176,111 +2105,58 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
     });
   }, [orderedActuaciones, activeEtapasList, student, nivelesActuacionGlobal]);
 
-  // Renderizado del anillo exterior de categorías de habilidades alrededor de la Diana Polar
+  // Renderizado memoizado del anillo exterior de categorías alrededor de la Diana Polar
   const renderCategoriasOuterRing = (
     cx: number,
     cy: number,
     rCatInner: number,
     rCatOuter: number,
     actsGeometry: { act: { order: number }; startDeg: number; endDeg: number }[],
-    subKey: string
+    subKey: string,
+    stagesCount?: number
   ) => {
     if (!categoriasHabilidades || categoriasHabilidades.length === 0) return null;
-    const sectores = computeOuterCategoriaSectors(categoriasHabilidades, actsGeometry);
-    if (sectores.length === 0) return null;
 
-    const ringThick = rCatOuter - rCatInner;
-    const rText = rCatInner + ringThick * 0.5;
+    const effectiveStagesCount =
+      stagesCount ?? (isEvolutionPlaying ? evolutionStep : activeEtapasList.length);
+    const etapasEvaluadas = activeEtapasList.slice(0, Math.max(0, effectiveStagesCount));
 
     return (
-      <g key={`diana-categorias-ring-${subKey}`} data-testid="diana-categorias-outer-ring">
-        {/* Separador sutil entre la zona blanca de badges y el anillo exterior */}
-        <circle
-          cx={cx}
-          cy={cy}
-          r={rCatInner}
-          fill="none"
-          stroke="#e2e8f0"
-          strokeWidth={1}
-          pointerEvents="none"
-        />
-
-        {sectores.map((sec) => {
-          const d = describeAnnularSector(
-            cx,
-            cy,
-            rCatInner,
-            rCatOuter,
-            sec.startDeg,
-            sec.endDeg
-          );
-          const spanDeg = Math.max(1, sec.endDeg - sec.startDeg);
-          const radMid = (sec.midDeg * Math.PI) / 180;
-          const lx = cx + rText * Math.cos(radMid);
-          const ly = cy + rText * Math.sin(radMid);
-          const textColor = getContrastTextColor(sec.cat.color);
-
-          // Estimar espacio disponible a lo largo del arco para dimensionar el texto
-          const arcLength = rText * ((spanDeg * Math.PI) / 180);
-          const effectiveBoxW = Math.min(Math.max(arcLength * 0.8, 44), 170);
-          const fontSize =
-            spanDeg < 22 ? 8.5 : spanDeg < 38 ? 10 : spanDeg < 65 ? 11.5 : 13;
-          const maxCharsPerLine = Math.max(6, Math.floor(effectiveBoxW / (fontSize * 0.56)));
-          const lines = wrapCategoryLabelLines(sec.cat.nombre, maxCharsPerLine, 3);
-          const lineHeight = fontSize * 1.18;
-          const startY = ly - ((lines.length - 1) * lineHeight) / 2;
-          const isHoveredCat =
-            hoveredCategoriaTooltip?.subKey === subKey &&
-            hoveredCategoriaTooltip?.cat.id === sec.cat.id;
-
-          return (
-            <g
-              key={`outer-cat-${subKey}-${sec.cat.id}`}
-              data-testid={`diana-categoria-sector-${sec.cat.id}`}
-              className="cursor-pointer transition-opacity duration-150"
-              onMouseEnter={() =>
-                setHoveredCategoriaTooltip({
-                  subKey,
-                  cat: sec.cat,
-                  x: lx,
-                  y: ly,
-                })
-              }
-              onMouseLeave={() => setHoveredCategoriaTooltip(null)}
-            >
-              <path
-                d={d}
-                fill={sec.cat.color}
-                stroke="#ffffff"
-                strokeWidth={2}
-                opacity={isHoveredCat ? 1 : 0.94}
-              >
-                <title>
-                  {sec.cat.nombre} (Preguntas {sec.cat.desde}–{sec.cat.hasta})
-                </title>
-              </path>
-              <text
-                x={lx}
-                y={startY}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={textColor}
-                fontSize={fontSize}
-                fontWeight="700"
-                pointerEvents="none"
-              >
-                {lines.map((line, lIdx) => (
-                  <tspan key={lIdx} x={lx} y={startY + lIdx * lineHeight}>
-                    {line}
-                  </tspan>
-                ))}
-              </text>
-            </g>
-          );
-        })}
-      </g>
+      <CategoriasOuterRingSvg
+        key={`diana-categorias-ring-${subKey}`}
+        cx={cx}
+        cy={cy}
+        rCatInner={rCatInner}
+        rCatOuter={rCatOuter}
+        actsGeometry={actsGeometry}
+        subKey={subKey}
+        categoriasHabilidades={categoriasHabilidades}
+        etapasEvaluadas={etapasEvaluadas}
+        totalEtapasCount={activeEtapasList.length}
+        student={student}
+        nivelesActuacionGlobal={nivelesActuacionGlobal}
+        store={categoriaInteractionStore}
+      />
     );
   };
+
+  // Popup unificado de Categoría (hover instantáneo o fijado mediante clic con soporte drag & drop)
+  const renderCategoriaPopupOverlay = (
+    targetSubKey: string,
+    vbMinX: number,
+    vbWidth: number,
+    vbMinY: number = vbMinX,
+    vbHeight: number = vbWidth
+  ) => (
+    <CategoriaPopupOverlay
+      targetSubKey={targetSubKey}
+      vbMinX={vbMinX}
+      vbWidth={vbWidth}
+      vbMinY={vbMinY}
+      vbHeight={vbHeight}
+      store={categoriaInteractionStore}
+    />
+  );
 
   // Renderizado del núcleo SVG de Diana Polar para el centro conmutable (Diseño 1 y Diseño 2)
   const renderDianaCenterCore = (
@@ -3074,6 +2950,7 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                 </>
               )}
             </svg>
+            {renderCategoriaPopupOverlay(`col-${subKey}`, 0, 720)}
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2 mt-2">
               <p className="text-[11px] text-slate-400 text-center font-medium">
@@ -3680,6 +3557,7 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
             );
           })}
         </svg>
+        {renderCategoriaPopupOverlay(`flot-${subKey}`, 0, svgWidth, 0, subSvgHeight)}
       </div>
     );
   };
@@ -3940,13 +3818,21 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
             }}
           >
             {selectedAct && trayectoriaInfo
-              ? trayectoriaInfo.steps.map((st) => {
+              ? trayectoriaInfo.steps.map((st, idx) => {
                   const isSuccess = st.val === 2;
+                  const isStageReached = !isEvolutionPlaying || idx < evolutionStep;
+                  const isStageCurrent = isEvolutionPlaying && idx === evolutionStep - 1;
                   return (
                     <div
                       key={`detail-card-${st.key}`}
                       data-testid={`detail-card-${st.key}`}
-                      className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between p-4 sm:p-5 border-t-4 transition-all text-left"
+                      className={`w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between p-4 sm:p-5 border-t-4 transition-all duration-300 text-left ${
+                        isStageCurrent
+                          ? 'ring-2 ring-blue-500/60 shadow-md scale-[1.01]'
+                          : !isStageReached
+                          ? 'opacity-45'
+                          : ''
+                      }`}
                       style={{ borderTopColor: isSuccess ? st.color : '#f43f5e' }}
                     >
                       <div>
@@ -3976,9 +3862,9 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                       </div>
                       <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all duration-500"
+                          className="h-full rounded-full transition-all duration-700 ease-out"
                           style={{
-                            width: isSuccess ? '100%' : '0%',
+                            width: isStageReached && isSuccess ? '100%' : '0%',
                             backgroundColor: isSuccess ? st.color : '#f43f5e',
                           }}
                         />
@@ -3986,52 +3872,62 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                     </div>
                   );
                 })
-              : globalResumenInfo.stageSummaries.map((st) => (
-                  <div
-                    key={`global-card-${st.key}`}
-                    data-testid={`global-card-${st.key}`}
-                    className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between p-4 sm:p-5 border-t-4 transition-all text-left"
-                    style={{ borderTopColor: st.color }}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: st.color }}
+              : globalResumenInfo.stageSummaries.map((st, idx) => {
+                  const isStageReached = !isEvolutionPlaying || idx < evolutionStep;
+                  const isStageCurrent = isEvolutionPlaying && idx === evolutionStep - 1;
+                  return (
+                    <div
+                      key={`global-card-${st.key}`}
+                      data-testid={`global-card-${st.key}`}
+                      className={`w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between p-4 sm:p-5 border-t-4 transition-all duration-300 text-left ${
+                        isStageCurrent
+                          ? 'ring-2 ring-blue-500/60 shadow-md scale-[1.01]'
+                          : !isStageReached
+                          ? 'opacity-45'
+                          : ''
+                      }`}
+                      style={{ borderTopColor: st.color }}
+                    >
+                      <div>
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          <span className="truncate">
+                            {st.key.toUpperCase()} · {st.label}
+                          </span>
+                        </div>
+                        <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-1 flex items-baseline gap-2">
+                          <span>{st.pctFormatted}</span>
+                          <span className="sr-only">{st.aciertos}/{st.total}</span>
+                        </div>
+                        <div className="text-xs text-slate-400 font-medium">
+                          Índice de desarrollo · {st.autonomiaCount} en autonomía
+                        </div>
+                      </div>
+                      {/* Barra de progreso visual con track suave */}
+                      <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-700 ease-out"
+                          style={{
+                            width: isStageReached ? `${Math.min(100, Math.max(0, st.pct))}%` : '0%',
+                            backgroundColor: st.color,
+                          }}
                         />
-                        <span className="truncate">
-                          {st.key.toUpperCase()} · {st.label}
-                        </span>
-                      </div>
-                      <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-1 flex items-baseline gap-2">
-                        <span>{st.pctFormatted}</span>
-                        <span className="sr-only">{st.aciertos}/{st.total}</span>
-                      </div>
-                      <div className="text-xs text-slate-400 font-medium">
-                        Índice de desarrollo · {st.autonomiaCount} en autonomía
                       </div>
                     </div>
-                    {/* Barra de progreso visual con track suave */}
-                    <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, st.pct))}%`,
-                          backgroundColor: st.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
           </div>
         </div>
 
         {/* Cuerpo principal en 2 columnas: Diana a la izquierda y Buscador + Tabla a la derecha */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Columna Izquierda: Rueda Diana Polar SVG con Cabecera y Reproductor */}
-          <div className="lg:col-span-6 flex flex-col rounded-3xl border border-slate-200/80 bg-white shadow-2xs overflow-hidden">
+          <div className="lg:col-span-6 flex flex-col rounded-3xl border border-slate-200/80 bg-white shadow-2xs overflow-visible">
             {/* Cabecera estilo Radar del Aprendizaje */}
-            <div className="w-full bg-gradient-to-r from-blue-900 via-indigo-700 to-indigo-600 px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
+            <div className="w-full rounded-t-[23px] bg-gradient-to-r from-blue-900 via-indigo-700 to-indigo-600 px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs relative">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-amber-300 text-sm sm:text-base font-bold">✦</span>
@@ -4043,35 +3939,78 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                   {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleToggleEvolutionPlay}
-                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-300 transform active:scale-95 shadow-md cursor-pointer shrink-0 ${
-                  isEvolutionPlaying
-                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300/60 shadow-emerald-500/30'
-                    : 'bg-white/20 hover:bg-white/30 text-white border border-white/30 hover:border-white/50 backdrop-blur-xs'
-                }`}
-                title={isEvolutionPlaying ? 'Pausar evolución' : 'Reproducir evolución'}
-              >
-                {isEvolutionPlaying ? (
-                  <>
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
-                    </span>
-                    <MdPause className="text-sm" />
-                    <span>Pausar ({evolutionStep}/{activeEtapasList.length})</span>
-                  </>
-                ) : (
-                  <>
-                    <MdPlayArrow className="text-base text-amber-300" />
-                    <span>Reproducir evolución</span>
-                  </>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleEvolutionPlay}
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-300 transform active:scale-95 shadow-md cursor-pointer shrink-0 ${
+                    isEvolutionPlaying
+                      ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300/60 shadow-emerald-500/30'
+                      : 'bg-white/20 hover:bg-white/30 text-white border border-white/30 hover:border-white/50 backdrop-blur-xs'
+                  }`}
+                  title={isEvolutionPlaying ? 'Pausar evolución' : 'Reproducir evolución'}
+                >
+                  {isEvolutionPlaying ? (
+                    <>
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+                      </span>
+                      <MdPause className="text-sm" />
+                      <span>Pausar ({evolutionStep}/{activeEtapasList.length})</span>
+                    </>
+                  ) : (
+                    <>
+                      <MdPlayArrow className="text-base text-amber-300" />
+                      <span>Reproducir evolución</span>
+                    </>
+                  )}
+                </button>
+                {hasCategoriaRing && (
+                  <CategoriaFormulaInfoButton
+                    autonomiaColor={
+                      nivelesActuacionGlobal.find(
+                        (n) =>
+                          n.key === 'autonomia' ||
+                          n.nombre?.toLowerCase().includes('autonom')
+                      )?.color || CATEGORIA_AUTONOMIA_COLOR
+                    }
+                  />
                 )}
-              </button>
+              </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center p-2 sm:p-4 bg-slate-50/40">
+            {isEvolutionPlaying && (
+              <div
+                data-testid="diana-evolution-status"
+                className="px-5 py-2 bg-indigo-50/90 border-b border-indigo-100 flex items-center justify-between gap-3 text-xs text-indigo-900"
+              >
+                <div className="flex items-center gap-2 min-w-0 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-indigo-600 animate-ping shrink-0" />
+                  <span className="truncate">
+                    {evolutionStep === 0
+                      ? `Mostrando las ${M} preguntas antes de iniciar...`
+                      : `Evaluación ${evolutionStep} de ${activeEtapasList.length}: ${
+                          activeEtapasList[evolutionStep - 1]?.label ||
+                          activeEtapasList[evolutionStep - 1]?.key?.toUpperCase() ||
+                          ''
+                        } — llenando progreso`}
+                  </span>
+                </div>
+                <div className="w-28 h-1.5 bg-indigo-200/80 rounded-full overflow-hidden shrink-0">
+                  <div
+                    className="h-full bg-indigo-600 rounded-full transition-all duration-500 ease-out"
+                    style={{
+                      width: `${Math.round(
+                        (evolutionStep / Math.max(1, activeEtapasList.length)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col items-center justify-center p-2 sm:p-4 bg-slate-50/40 rounded-b-[23px]">
               <div
                 className={`w-full ${
                   hasCategoriaRing ? 'max-w-[600px]' : 'max-w-[540px]'
@@ -4084,6 +4023,16 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                 style={{ overflow: 'visible' }}
               >
                 <defs>
+                  <style>{`
+                    @keyframes dianaRingSweepFill {
+                      0% {
+                        stroke-dashoffset: var(--diana-sweep-len);
+                      }
+                      100% {
+                        stroke-dashoffset: 0;
+                      }
+                    }
+                  `}</style>
                   {/* Filtro de sombra suave para badges activos */}
                   <filter id="diana-active-glow" x="-20%" y="-20%" width="140%" height="140%">
                     <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#2563eb" floodOpacity="0.45" />
@@ -4091,6 +4040,47 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                   <filter id="diana-badge-shadow" x="-20%" y="-20%" width="140%" height="140%">
                     <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="#000000" floodOpacity="0.12" />
                   </filter>
+                  {isEvolutionPlaying && evolutionStep >= 1 && (() => {
+                    const activeStageIdx = evolutionStep - 1;
+                    const activeInnerR = rHub + activeStageIdx * ringThickness;
+                    const activeOuterR = activeInnerR + ringThickness;
+                    const activeMidR = (activeInnerR + activeOuterR) / 2;
+                    const activeCircumference = 2 * Math.PI * activeMidR;
+                    return (
+                      <mask
+                        id={`diana-evo-mask-${subKey}-${activeStageIdx}`}
+                        maskUnits="userSpaceOnUse"
+                        x={cx - rMax - 12}
+                        y={cy - rMax - 12}
+                        width={(rMax + 12) * 2}
+                        height={(rMax + 12) * 2}
+                      >
+                        <circle
+                          key={`evo-mask-circle-${subKey}-${evolutionStep}`}
+                          cx={0}
+                          cy={0}
+                          r={activeMidR}
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth={ringThickness + 6}
+                          strokeDasharray={activeCircumference}
+                          strokeLinecap="butt"
+                          transform={
+                            isAntihorario
+                              ? `translate(${cx}, ${cy}) scale(-1, 1) rotate(-90)`
+                              : `translate(${cx}, ${cy}) rotate(-90)`
+                          }
+                          style={
+                            {
+                              '--diana-sweep-len': `${activeCircumference}`,
+                              animation:
+                                'dianaRingSweepFill 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                            } as React.CSSProperties
+                          }
+                        />
+                      </mask>
+                    );
+                  })()}
                 </defs>
 
                 {/* Círculo de guía exterior */}
@@ -4104,16 +4094,47 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                   strokeDasharray="2 2"
                 />
 
+                {/* 0. Pistas base de preguntas y evaluaciones visibles desde el inicio durante la reproducción */}
+                {isEvolutionPlaying &&
+                  activeEtapasList.map((etapaTrack, kTrack) => {
+                    const innerR = rHub + kTrack * ringThickness;
+                    const outerR = innerR + ringThickness;
+                    return (
+                      <g
+                        key={`diana-track-ring-${subKey}-${etapaTrack.key}-${kTrack}`}
+                        pointerEvents="none"
+                      >
+                        {actsGeometry.map(({ act, startDeg, endDeg }) => (
+                          <path
+                            key={`track-${subKey}-${etapaTrack.key}-${act.order}`}
+                            data-testid={`diana-track-${etapaTrack.key}-${act.order}`}
+                            d={describeAnnularSector(cx, cy, innerR, outerR, startDeg, endDeg)}
+                            fill="#f8fafc"
+                            stroke="#e2e8f0"
+                            strokeWidth={1}
+                          />
+                        ))}
+                      </g>
+                    );
+                  })}
+
                 {/* 1. Celdas anulares concéntricas por evaluación y actuación */}
                 {Array.from({ length: kStagesCount }).map((_, k) => {
                   const etapa = activeEtapasList[k];
                   if (!etapa) return null;
                   const innerR = rHub + k * ringThickness;
                   const outerR = innerR + ringThickness;
-                  const etapaColor = getEtapaColorConfig(etapa.key, k);
+                  const isCurrentlyFilling = isEvolutionPlaying && k === evolutionStep - 1;
 
                   return (
-                    <g key={`diana-ring-${subKey}-${etapa.key}-${k}`}>
+                    <g
+                      key={`diana-ring-${subKey}-${etapa.key}-${k}`}
+                      mask={
+                        isCurrentlyFilling
+                          ? `url(#diana-evo-mask-${subKey}-${k})`
+                          : undefined
+                      }
+                    >
                       {actsGeometry.map(({ act, startDeg, endDeg, midDeg }) => {
                         const val = student.etapas[etapa.key]?.actuacionesResultados?.[act.order];
                         let fillColor = '#f1f5f9'; // Sin datos
@@ -4293,14 +4314,23 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                   const by = cy + rBadges * Math.sin(rad);
                   const isSelected = selectedDianaOrder === act.order;
 
-                  const superadasAct = activeEtapasList.filter(
+                  const evalEtapasForBadges = isEvolutionPlaying
+                    ? activeEtapasList.slice(0, evolutionStep)
+                    : activeEtapasList;
+                  const superadasAct = evalEtapasForBadges.filter(
                     (et) => student.etapas[et.key]?.actuacionesResultados?.[act.order] === 2
                   ).length;
-                  const nivelBadge = determinarNivelActuacion(
-                    superadasAct,
-                    activeEtapasList.length,
-                    nivelesActuacionGlobal
-                  );
+                  const nivelBadge =
+                    evalEtapasForBadges.length > 0
+                      ? determinarNivelActuacion(
+                          superadasAct,
+                          activeEtapasList.length,
+                          nivelesActuacionGlobal
+                        )
+                      : {
+                          color: '#94a3b8',
+                          nombre: 'Pendiente',
+                        };
 
                   return (
                     <g
@@ -4390,38 +4420,11 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
                 {/* 5. Anillo exterior opcional de Categorías de Habilidades (solo si la evaluación tiene esquema asignado) */}
                 {hasCategoriaRing &&
-                  renderCategoriasOuterRing(cx, cy, 278, 368, actsGeometry, subKey)}
+                  renderCategoriasOuterRing(cx, cy, 278, 368, actsGeometry, subKey, kStagesCount)}
               </svg>
 
-              {/* Tooltip instantáneo al hacer hover sobre un sector de categoría exterior */}
-              {hoveredCategoriaTooltip && hoveredCategoriaTooltip.subKey === subKey && (
-                <div
-                  data-testid="diana-categoria-tooltip"
-                  className="absolute z-30 pointer-events-none select-none transition-opacity duration-75"
-                  style={{
-                    left: `${Math.min(
-                      Math.max(((hoveredCategoriaTooltip.x - dianaVbMin) / dianaVbSize) * 100, 18),
-                      82
-                    )}%`,
-                    top: `${((hoveredCategoriaTooltip.y - dianaVbMin) / dianaVbSize) * 100}%`,
-                    transform: 'translate(-50%, -115%)',
-                  }}
-                >
-                  <div className="bg-slate-900/95 backdrop-blur-xs text-white px-3 py-1.5 rounded-xl shadow-2xl border border-slate-700/80 flex items-center gap-2 whitespace-nowrap text-xs font-semibold">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/50"
-                      style={{ backgroundColor: hoveredCategoriaTooltip.cat.color }}
-                    />
-                    <span className="font-bold text-white">
-                      {hoveredCategoriaTooltip.cat.nombre}
-                    </span>
-                    <span className="opacity-40">•</span>
-                    <span className="text-slate-300">
-                      Preguntas {hoveredCategoriaTooltip.cat.desde}–{hoveredCategoriaTooltip.cat.hasta}
-                    </span>
-                  </div>
-                </div>
-              )}
+              {/* Tooltip o popup fijable/arrastrable sobre sector de categoría exterior */}
+              {renderCategoriaPopupOverlay(subKey, dianaVbMin, dianaVbSize)}
 
               {/* Tooltip instantáneo al hacer hover sobre el número encerrado en el círculo perimetral */}
               {hoveredBadgeTooltip && hoveredBadgeTooltip.subKey === subKey && (

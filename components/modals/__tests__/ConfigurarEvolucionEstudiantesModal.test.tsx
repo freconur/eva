@@ -22,6 +22,8 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
     const mockToggleExportNivelRole = jest.fn();
     const mockToggleQr = jest.fn();
     const mockTogglePhotos = jest.fn();
+    const mockToggleCategoriasRingRole = jest.fn();
+    const mockToggleCategoriasRingNivelRole = jest.fn();
     render(
       <ConfigurarEvolucionEstudiantesModal
         showModal={true}
@@ -40,12 +42,20 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
         }}
         evolucionQrByRole={{ docente: false, director: true, especialista: true }}
         evolucionPhotosByRole={{ docente: true, director: false, especialista: false }}
+        evolucionCategoriasRingByRole={{ docente: true, director: true, especialista: true }}
+        evolucionCategoriasRingNivelesByRole={{
+          docente: { 0: true, 1: false, 2: true },
+          director: { 0: true, 1: true, 2: false },
+          especialista: { 0: false, 1: true, 2: true },
+        }}
         onToggleVisibilityRole={mockToggleVisibilityRole}
         onToggleNivelRole={mockToggleNivelRole}
         onToggleExportRole={mockToggleExport}
         onToggleExportNivelRole={mockToggleExportNivelRole}
         onToggleQrRole={mockToggleQr}
         onTogglePhotosRole={mockTogglePhotos}
+        onToggleCategoriasRingRole={mockToggleCategoriasRingRole}
+        onToggleCategoriasRingNivelRole={mockToggleCategoriasRingNivelRole}
       />
     );
 
@@ -55,6 +65,9 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText('Niveles de institución para Descargar PDF e Imprimir (por rol)')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Niveles de institución para Anillo exterior de categorías (por rol)')
     ).toBeInTheDocument();
 
     const docentePrimariaSwitch = screen.getByRole('switch', {
@@ -128,6 +141,20 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
 
     fireEvent.click(directorPhotosSwitch);
     expect(mockTogglePhotos).toHaveBeenCalledWith('director', true);
+
+    const directorRingRoleSwitch = screen.getByRole('switch', {
+      name: /Anillo exterior de categorías en radar para Directores/i,
+    });
+    const docenteRingPrimariaSwitch = screen.getByRole('switch', {
+      name: /Habilitar anillo exterior de categorías para Docentes en Primaria/i,
+    });
+    expect(docenteRingPrimariaSwitch).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(directorRingRoleSwitch);
+    expect(mockToggleCategoriasRingRole).toHaveBeenCalledWith('director', false);
+
+    fireEvent.click(docenteRingPrimariaSwitch);
+    expect(mockToggleCategoriasRingNivelRole).toHaveBeenCalledWith('docente', 1, true);
   });
 
   it('cierra el modal al presionar Escape', () => {
@@ -145,13 +172,14 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
-  it('deshabilita los switches de nivel según el permiso padre de cada rol (visibilidad o descarga PDF)', () => {
+  it('deshabilita los switches de nivel según el permiso padre de cada rol (visibilidad, descarga PDF o anillo)', () => {
     render(
       <ConfigurarEvolucionEstudiantesModal
         showModal={true}
         handleClose={jest.fn()}
         evolucionVisibilityByRole={{ docente: true, director: false, especialista: false }}
         evolucionExportByRole={{ docente: false, director: true, especialista: false }}
+        evolucionCategoriasRingByRole={{ docente: false, director: true, especialista: false }}
         onToggleExportRole={jest.fn()}
       />
     );
@@ -181,5 +209,15 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
         name: /Habilitar descarga PDF e impresión para Especialistas en Primaria/i,
       })
     ).toBeDisabled();
+    expect(
+      screen.getByRole('switch', {
+        name: /Habilitar anillo exterior de categorías para Docentes en Primaria/i,
+      })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('switch', {
+        name: /Habilitar anillo exterior de categorías para Directores en Primaria/i,
+      })
+    ).not.toBeDisabled();
   });
 });

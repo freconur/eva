@@ -109,6 +109,7 @@ interface ConfigurarMatrizModalProps {
   onSaveConfig: (gradoId: number, categoriaId: number, config: GradoConfigAssignment) => Promise<void>;
   initialGradoId?: number;
   initialCategoriaId?: number;
+  campanaNombre?: string;
 }
 
 export const ConfigurarMatrizModal: React.FC<ConfigurarMatrizModalProps> = ({
@@ -119,6 +120,7 @@ export const ConfigurarMatrizModal: React.FC<ConfigurarMatrizModalProps> = ({
   onSaveConfig,
   initialGradoId = 2,
   initialCategoriaId = 2,
+  campanaNombre,
 }) => {
   const { categorias: contextCategorias } = useGlobalContext();
   const [mounted, setMounted] = useState<boolean>(false);
@@ -419,6 +421,7 @@ export const ConfigurarMatrizModal: React.FC<ConfigurarMatrizModalProps> = ({
             <div>
               <h2 className={styles.title}>Configurar Evaluaciones por Grado y Área</h2>
               <p className={styles.subtitle}>
+                {campanaNombre ? `Campaña: ${campanaNombre} • ` : ''}
                 Asigna y gestiona las etapas evaluativas (EDI, EP1, EP2, EP3...) para este grado y categoría
               </p>
             </div>

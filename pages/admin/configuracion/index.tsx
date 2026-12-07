@@ -30,12 +30,16 @@ const ConfiguracionPage = () => {
     evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
+    evolucionCategoriasRingByRole,
+    evolucionCategoriasRingNivelesByRole,
     saveEvolucionVisibilityByRole,
     saveEvolucionNivelByRole,
     saveEvolucionExportByRole,
     saveEvolucionExportNivelByRole,
     saveEvolucionQrByRole,
     saveEvolucionPhotosByRole,
+    saveEvolucionCategoriasRingByRole,
+    saveEvolucionCategoriasRingNivelByRole,
     isSaving,
   } = useDirectorTabsConfig();
   const {
@@ -80,6 +84,8 @@ const ConfiguracionPage = () => {
           evolucionExportNivelesByRole={evolucionExportNivelesByRole}
           evolucionQrByRole={evolucionQrByRole}
           evolucionPhotosByRole={evolucionPhotosByRole}
+          evolucionCategoriasRingByRole={evolucionCategoriasRingByRole}
+          evolucionCategoriasRingNivelesByRole={evolucionCategoriasRingNivelesByRole}
           isSaving={isSaving}
           onToggleVisibilityRole={saveEvolucionVisibilityByRole}
           onToggleNivelRole={saveEvolucionNivelByRole}
@@ -87,6 +93,8 @@ const ConfiguracionPage = () => {
           onToggleExportNivelRole={saveEvolucionExportNivelByRole}
           onToggleQrRole={saveEvolucionQrByRole}
           onTogglePhotosRole={saveEvolucionPhotosByRole}
+          onToggleCategoriasRingRole={saveEvolucionCategoriasRingByRole}
+          onToggleCategoriasRingNivelRole={saveEvolucionCategoriasRingNivelByRole}
         />
       )}
       {showMatrizAccesoModal && (

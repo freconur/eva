@@ -42,6 +42,7 @@ import useEvaluacionesBannerConfig from '@/components/evaluaciones/useEvaluacion
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/firebase/firebase.config'
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz'
+import { mergeAllCampanasGradosForPresence } from '@/features/utils/matrizCampanasUtils'
 
 const Evaluaciones = () => {
   const router = useRouter()
@@ -251,9 +252,7 @@ const Evaluaciones = () => {
         const snap = await getDoc(cfgRef)
         if (snap.exists() && isMounted) {
           const data = snap.data()
-          if (data?.grados) {
-            setMatrizConfigGrados(data.grados)
-          }
+          setMatrizConfigGrados(mergeAllCampanasGradosForPresence(data))
         }
       } catch (err) {
         console.error('Error al cargar configuraciones/matriz_resultados:', err)

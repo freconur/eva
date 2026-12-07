@@ -67,6 +67,12 @@ export const DEFAULT_EVOLUCION_PHOTOS_BY_ROLE: EvolucionExportPermissions = {
   especialista: true,
 };
 
+export const DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE: EvolucionExportPermissions = {
+  docente: true,
+  director: true,
+  especialista: true,
+};
+
 export type EvolucionNivelId = 0 | 1 | 2;
 export type EvolucionNivelesConfig = Record<EvolucionNivelId, boolean>;
 export type EvolucionNivelesByRole = Record<EvolucionExportRole, EvolucionNivelesConfig>;
@@ -149,6 +155,21 @@ export const isEvolucionExportAllowedForRole = (
     evaluacion
   );
 
+export const isEvolucionCategoriasRingEnabledForRole = (
+  evolucionCategoriasRingByRole: Partial<EvolucionExportPermissions> | undefined,
+  role: EvolucionExportRole,
+  evolucionCategoriasRingNivelesByRole?: Partial<
+    Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>
+  >,
+  evaluacion?: any
+): boolean =>
+  isRoleEnabledForEvaluacionNivel(
+    evolucionCategoriasRingByRole,
+    role,
+    evolucionCategoriasRingNivelesByRole,
+    evaluacion
+  );
+
 export const isEvolucionVisibleForEspecialista = (
   evolucionVisibilityByRole: Partial<EvolucionExportPermissions> | undefined,
   evolucionEspecialistaNiveles: Partial<EvolucionNivelesConfig> | undefined,
@@ -173,6 +194,10 @@ export interface DirectorTabsConfig {
   evolucionExportNivelesByRole?: Partial<Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>>;
   evolucionQrByRole?: Partial<EvolucionExportPermissions>;
   evolucionPhotosByRole?: Partial<EvolucionExportPermissions>;
+  evolucionCategoriasRingByRole?: Partial<EvolucionExportPermissions>;
+  evolucionCategoriasRingNivelesByRole?: Partial<
+    Record<EvolucionExportRole, Partial<EvolucionNivelesConfig>>
+  >;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -207,6 +232,10 @@ export const useDirectorTabsConfig = () => {
   const [evolucionPhotosByRole, setEvolucionPhotosByRole] = useState<EvolucionExportPermissions>(
     DEFAULT_EVOLUCION_PHOTOS_BY_ROLE
   );
+  const [evolucionCategoriasRingByRole, setEvolucionCategoriasRingByRole] =
+    useState<EvolucionExportPermissions>(DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE);
+  const [evolucionCategoriasRingNivelesByRole, setEvolucionCategoriasRingNivelesByRole] =
+    useState<EvolucionNivelesByRole>(DEFAULT_EVOLUCION_NIVELES_BY_ROLE);
   const [categoriaLabels, setCategoriaLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -297,6 +326,25 @@ export const useDirectorTabsConfig = () => {
             setEvolucionPhotosByRole({
               ...DEFAULT_EVOLUCION_PHOTOS_BY_ROLE,
               ...data.evolucionPhotosByRole,
+            });
+          }
+          if (data?.evolucionCategoriasRingByRole) {
+            setEvolucionCategoriasRingByRole({
+              ...DEFAULT_EVOLUCION_CATEGORIAS_RING_BY_ROLE,
+              ...data.evolucionCategoriasRingByRole,
+            });
+          }
+          if (data?.evolucionCategoriasRingNivelesByRole) {
+            setEvolucionCategoriasRingNivelesByRole({
+              docente: normalizeEvolucionNivelesConfig(
+                data.evolucionCategoriasRingNivelesByRole.docente
+              ),
+              director: normalizeEvolucionNivelesConfig(
+                data.evolucionCategoriasRingNivelesByRole.director
+              ),
+              especialista: normalizeEvolucionNivelesConfig(
+                data.evolucionCategoriasRingNivelesByRole.especialista
+              ),
             });
           }
           if (data?.categorias) {
@@ -502,7 +550,8 @@ export const useDirectorTabsConfig = () => {
         | 'evolucionVisibilityByRole'
         | 'evolucionExportByRole'
         | 'evolucionQrByRole'
-        | 'evolucionPhotosByRole',
+        | 'evolucionPhotosByRole'
+        | 'evolucionCategoriasRingByRole',
       role: EvolucionExportRole,
       enabled: boolean,
       setter: Dispatch<SetStateAction<EvolucionExportPermissions>>,
@@ -602,9 +651,24 @@ export const useDirectorTabsConfig = () => {
     [saveEvolucionRoleSetting]
   );
 
+  const saveEvolucionCategoriasRingByRole = useCallback(
+    (role: EvolucionExportRole, enabled: boolean) =>
+      saveEvolucionRoleSetting(
+        'evolucionCategoriasRingByRole',
+        role,
+        enabled,
+        setEvolucionCategoriasRingByRole,
+        'Anillo exterior de categorías en radar'
+      ),
+    [saveEvolucionRoleSetting]
+  );
+
   const saveEvolucionNivelSetting = useCallback(
     async (
-      field: 'evolucionNivelesByRole' | 'evolucionExportNivelesByRole',
+      field:
+        | 'evolucionNivelesByRole'
+        | 'evolucionExportNivelesByRole'
+        | 'evolucionCategoriasRingNivelesByRole',
       role: EvolucionExportRole,
       nivelId: EvolucionNivelId,
       enabled: boolean,
@@ -696,6 +760,19 @@ export const useDirectorTabsConfig = () => {
     [saveEvolucionNivelSetting]
   );
 
+  const saveEvolucionCategoriasRingNivelByRole = useCallback(
+    (role: EvolucionExportRole, nivelId: EvolucionNivelId, enabled: boolean) =>
+      saveEvolucionNivelSetting(
+        'evolucionCategoriasRingNivelesByRole',
+        role,
+        nivelId,
+        enabled,
+        setEvolucionCategoriasRingNivelesByRole,
+        'Anillo exterior de categorías en radar'
+      ),
+    [saveEvolucionNivelSetting]
+  );
+
   const saveEvolucionEspecialistaNivel = useCallback(
     (nivelId: EvolucionNivelId, enabled: boolean) =>
       saveEvolucionNivelByRole('especialista', nivelId, enabled),
@@ -713,6 +790,8 @@ export const useDirectorTabsConfig = () => {
     evolucionExportNivelesByRole,
     evolucionQrByRole,
     evolucionPhotosByRole,
+    evolucionCategoriasRingByRole,
+    evolucionCategoriasRingNivelesByRole,
     categoriaLabels,
     loading,
     isSaving,
@@ -728,6 +807,8 @@ export const useDirectorTabsConfig = () => {
     saveEvolucionExportByRole,
     saveEvolucionQrByRole,
     saveEvolucionPhotosByRole,
+    saveEvolucionCategoriasRingByRole,
+    saveEvolucionCategoriasRingNivelByRole,
   };
 };
 

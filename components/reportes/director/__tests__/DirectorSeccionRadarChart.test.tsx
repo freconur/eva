@@ -9,17 +9,9 @@ jest.mock('@/firebase/firebase.config', () => ({
 import {
   DirectorSeccionRadarChart,
   determinarNivelSalonHabilidad,
+  getSeccionRadarEtapaPalette,
 } from '../DirectorSeccionRadarChart';
-
-// Mock de react-chartjs-2 para Radar
-jest.mock('react-chartjs-2', () => ({
-  Radar: (props: any) => (
-    <div data-testid="mock-radar-chart">
-      <div data-testid="radar-labels">{props.data?.labels?.join(',')}</div>
-      <div data-testid="radar-datasets-count">{props.data?.datasets?.length}</div>
-    </div>
-  ),
-}));
+import type { CategoriaHabilidadRango } from '@/features/types/types';
 
 describe('DirectorSeccionRadarChart', () => {
   const mockCatalogoActuaciones = [
@@ -101,8 +93,11 @@ describe('DirectorSeccionRadarChart', () => {
 
     expect(screen.getByText(/Radar de Competencias y Actuaciones Pedagógicas • Sección 1° A/i)).toBeInTheDocument();
     
-    // Vértices del radar limpios: '1,2,3'
-    expect(screen.getByTestId('radar-labels')).toHaveTextContent('1,2,3');
+    // Vértices del radar SVG Modo Claro: ['1', '2', '3']
+    expect(screen.getByTestId('seccion-radar-claro-svg')).toBeInTheDocument();
+    expect(
+      screen.getAllByTestId('radar-claro-vertex-label').map((el) => el.textContent)
+    ).toEqual(['1', '2', '3']);
 
     // Tabla de la derecha: columnas presentes
     expect(screen.getByText('Habilidad Evaluada')).toBeInTheDocument();
@@ -162,7 +157,8 @@ describe('DirectorSeccionRadarChart', () => {
     // Ahora se renderiza el diseño circular estelar en Modo Oscuro
     expect(screen.getByText(/Radar Circular Estelar de Competencias/i)).toBeInTheDocument();
 
-    // Verifica que los botones de alternar etapa estén presentes con sus checkboxes
+    // Verifica que al salir de Solo Global, alternar una etapa llama onToggleStage
+    fireEvent.click(screen.getByTestId('toggle-solo-global-btn'));
     const btnEtapaEDI = screen.getByTitle(/Alternar Diagnóstica \(EDI\)/i);
     expect(btnEtapaEDI).toBeInTheDocument();
     fireEvent.click(btnEtapaEDI);
@@ -205,5 +201,331 @@ describe('DirectorSeccionRadarChart', () => {
 
     expect(screen.getByText(/Radar del Aprendizaje · 3 habilidades/i)).toBeInTheDocument();
     expect(screen.getByText(/Tres momentos de aprendizaje, 3 caminos de progreso/i)).toBeInTheDocument();
+  });
+
+  test('asigna el color violeta configurado (#7c3aed) a EP3 en el gráfico, leyenda y tabla', () => {
+    expect(getSeccionRadarEtapaPalette('ep3', 3).border).toBe('#7c3aed');
+    expect(getSeccionRadarEtapaPalette('EP3', 3).border).toBe('#7c3aed');
+
+    render(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={{
+          ...mockSeccionData,
+          etapas: {
+            ...mockSeccionData.etapas,
+            ep3: {
+              etapaKey: 'ep3',
+              etapaLabel: 'Proceso 3 (EP3)',
+              totalParticipantes: 25,
+              promedioPuntaje: 19,
+              promedioPorcentaje: 95,
+              promedioCorrectas: 19,
+              maxPuntaje: 20,
+              tasaLogroPorActuacion: { 1: 95, 2: 92, 3: 90 },
+            },
+          },
+        }}
+        etapasConfiguradas={[
+          ...mockEtapasConfiguradas,
+          { key: 'ep3', label: 'Proceso 3 (EP3)' },
+        ]}
+        activeStages={{ ...mockActiveStages, ep3: true }}
+        seccionLabel="Sección 1° A"
+        variant="claro"
+      />
+    );
+
+    // Salir de Solo Global para verificar las curvas individuales y columnas de cada etapa
+    fireEvent.click(screen.getByTestId('toggle-solo-global-btn'));
+
+    expect(
+      screen
+        .getAllByTestId('radar-claro-stage-polygon')
+        .map((el) => el.getAttribute('stroke'))
+    ).toEqual(['#2563eb', '#d97706', '#059669', '#7c3aed']);
+    const ep3LegendBtn = screen.getByTitle('Alternar Proceso 3 (EP3)');
+    expect(ep3LegendBtn.querySelector('span')).toHaveStyle({ backgroundColor: '#7c3aed' });
+    const ep3CellPill = screen.getByTitle('Proceso 3 (EP3): 95% de acierto');
+    expect(ep3CellPill).toHaveStyle({ backgroundColor: '#7c3aed' });
+  });
+
+  test('renderiza el anillo exterior de categorías por aula en Modo Claro y Modo Oscuro con regla Opción A', () => {
+    const categoriasHabilidades: CategoriaHabilidadRango[] = [
+      { id: 'cat-num', nombre: 'Conteo y Suma', desde: 1, hasta: 2, color: '#3b82f6' },
+      { id: 'cat-mult', nombre: 'Multiplicativo', desde: 3, hasta: 3, color: '#a855f7' },
+    ];
+
+    // Con mockSeccionData: act 1 tiene prom=(60+75+92)/3 = 75.6% -> Consolidación; act 2 = 68% -> Iniciándose; act 3 = 47.6% -> Por desarrollo
+    // Pasamos 5 estudiantes reales por fila para comprobar Opción A (4 autonómicos de 5 en act 1 = 80%, 0 de 5 en act 2 -> total 4/10 = 40% Aut / 60% No Aut)
+    const estudiantesAula: any[] = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        dni: `a-${i}`,
+        nombres: `A${i}`,
+        apellidos: 'Test',
+        nombresApellidos: `A${i} Test`,
+        nombreCompleto: `A${i} Test`,
+        seccion: '1',
+        grado: 3,
+        puntajeInicial: 10,
+        puntajeFinal: 20,
+        deltaPuntaje: 10,
+        nivelInicial: 'En Inicio',
+        nivelFinal: 'Satisfactorio',
+        estadoTrayectoria: 'superacion',
+        porcentajeAsistencia: 100,
+        diferenciaConAula: 0,
+        etapas: {
+          edi: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+          ep1: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+          ep2: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+        },
+        historial: [],
+      })),
+      {
+        dni: 'a-last',
+        nombres: 'ALast',
+        apellidos: 'Test',
+        nombresApellidos: 'ALast Test',
+        nombreCompleto: 'ALast Test',
+        seccion: '1',
+        grado: 3,
+        puntajeInicial: 10,
+        puntajeFinal: 12,
+        deltaPuntaje: 2,
+        nivelInicial: 'En Inicio',
+        nivelFinal: 'En Proceso',
+        estadoTrayectoria: 'estable',
+        porcentajeAsistencia: 100,
+        diferenciaConAula: 0,
+        etapas: {
+          edi: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+          ep1: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+          ep2: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+        },
+        historial: [],
+      },
+    ];
+
+    const { rerender } = render(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        estudiantes={estudiantesAula}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="Sección 1° A"
+        variant="claro"
+        categoriasHabilidades={categoriasHabilidades}
+      />
+    );
+
+    expect(screen.getByTestId('seccion-radar-claro-svg')).toBeInTheDocument();
+    expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
+    expect(screen.getByTestId('diana-categoria-sector-cat-num')).toBeInTheDocument();
+
+    // Regla Opción A en cat-num: act 1 (4/5 Aut) + act 2 (0/5 Aut) = 4/10 = 40% Autonomía y 60% Restante
+    fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-num'));
+    const popupClaro = screen.getByTestId('diana-categoria-pinned-popup');
+    expect(popupClaro).toHaveTextContent('Conteo y Suma');
+    expect(popupClaro).toHaveTextContent('40%');
+    expect(popupClaro).toHaveTextContent('60%');
+
+    // Botón de fórmula con texto de nivel aula
+    fireEvent.click(screen.getByTestId('diana-categoria-formula-info-btn'));
+    expect(screen.getByTestId('diana-categoria-formula-popover')).toHaveTextContent(
+      /35 estudiantes/i
+    );
+
+    // También debe renderizarse en Modo Oscuro manteniendo el anillo exterior y popup
+    rerender(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        estudiantes={estudiantesAula}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="Sección 1° A"
+        variant="oscuro"
+        categoriasHabilidades={categoriasHabilidades}
+      />
+    );
+
+    expect(screen.getByTestId('seccion-radar-oscuro-svg')).toBeInTheDocument();
+    expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-mult'));
+    const popupOscuro = screen.getByTestId('diana-categoria-pinned-popup');
+    expect(popupOscuro).toHaveTextContent('Multiplicativo');
+    expect(popupOscuro).toHaveTextContent('80%');
+    expect(popupOscuro).toHaveTextContent('20%');
+  });
+
+  test('muestra y permite alternar el Promedio Global consolidado en Modo Claro y Modo Oscuro', () => {
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
+    render(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="Sección 1° A"
+      />
+    );
+
+    // Con mockSeccionData: act 1=(60+75+92)/3=75.7%, act 2=(52+68+84)/3=68%, act 3=(40+45+58)/3=47.7% -> prom=63.8%
+    const toggleBtn = screen.getByTestId('toggle-promedio-global-btn');
+    expect(toggleBtn).toHaveTextContent('Promedio Global');
+    expect(toggleBtn).toHaveTextContent('(63.8%)');
+    expect(screen.getByTestId('radar-claro-global-polygon')).toBeInTheDocument();
+
+    // Salir de Solo Global para probar ocultar/mostrar la curva de Promedio Global junto a las etapas
+    fireEvent.click(screen.getByTestId('toggle-solo-global-btn'));
+
+    // Ocultar Promedio Global en Modo Claro
+    fireEvent.click(toggleBtn);
+    expect(screen.queryByTestId('radar-claro-global-polygon')).not.toBeInTheDocument();
+
+    // Volver a activar y cambiar a Modo Oscuro -> mantiene el polígono de Promedio Global
+    fireEvent.click(toggleBtn);
+    expect(screen.getByTestId('radar-claro-global-polygon')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Modo Oscuro/i }));
+    expect(screen.getByTestId('radar-oscuro-global-polygon')).toBeInTheDocument();
+
+    // Ocultarlo desde el toggle sincronizado también lo oculta en Modo Oscuro
+    fireEvent.click(toggleBtn);
+    expect(screen.queryByTestId('radar-oscuro-global-polygon')).not.toBeInTheDocument();
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
+  });
+
+  test('en modo Solo Global oculta curvas individuales, mantiene Promedio Global, anillo Variante A y columna GLOBAL en tabla', () => {
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
+    const categoriasHabilidades: CategoriaHabilidadRango[] = [
+      { id: 'cat-num', nombre: 'Conteo y Suma', desde: 1, hasta: 2, color: '#3b82f6' },
+      { id: 'cat-mult', nombre: 'Multiplicativo', desde: 3, hasta: 3, color: '#a855f7' },
+    ];
+
+    const estudiantesAula: any[] = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        dni: `sg-${i}`,
+        nombres: `S${i}`,
+        apellidos: 'Test',
+        nombresApellidos: `S${i} Test`,
+        nombreCompleto: `S${i} Test`,
+        seccion: '1',
+        grado: 3,
+        puntajeInicial: 10,
+        puntajeFinal: 20,
+        deltaPuntaje: 10,
+        nivelInicial: 'En Inicio',
+        nivelFinal: 'Satisfactorio',
+        estadoTrayectoria: 'superacion',
+        porcentajeAsistencia: 100,
+        diferenciaConAula: 0,
+        etapas: {
+          edi: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+          ep1: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+          ep2: { actuacionesResultados: { 1: 2, 2: 1, 3: 2 } },
+        },
+        historial: [],
+      })),
+      {
+        dni: 'sg-last',
+        nombres: 'SLast',
+        apellidos: 'Test',
+        nombresApellidos: 'SLast Test',
+        nombreCompleto: 'SLast Test',
+        seccion: '1',
+        grado: 3,
+        puntajeInicial: 10,
+        puntajeFinal: 12,
+        deltaPuntaje: 2,
+        nivelInicial: 'En Inicio',
+        nivelFinal: 'En Proceso',
+        estadoTrayectoria: 'estable',
+        porcentajeAsistencia: 100,
+        diferenciaConAula: 0,
+        etapas: {
+          edi: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+          ep1: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+          ep2: { actuacionesResultados: { 1: 1, 2: 1, 3: 1 } },
+        },
+        historial: [],
+      },
+    ];
+
+    render(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        estudiantes={estudiantesAula}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="Sección 1° A"
+        categoriasHabilidades={categoriasHabilidades}
+      />
+    );
+
+    // Inicia automáticamente en modo Solo Global
+    const soloGlobalBtn = screen.getByTestId('toggle-solo-global-btn');
+    expect(soloGlobalBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryAllByTestId('radar-claro-stage-polygon')).toHaveLength(0);
+    expect(screen.getByTestId('radar-claro-global-polygon')).toBeInTheDocument();
+    expect(screen.getByTestId('th-tabla-global')).toHaveTextContent('GLOBAL');
+    expect(screen.getByTestId('cell-global-1')).toHaveTextContent('75.7%');
+
+    // Anillo mantiene cálculo global Variante A (cat-num: 4/10 = 40% Autonomía)
+    expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-num'));
+    expect(screen.getByTestId('diana-categoria-pinned-popup')).toHaveTextContent('40%');
+
+    // Al cambiar a Modo Oscuro sigue en Solo Global
+    fireEvent.click(screen.getByRole('button', { name: /Modo Oscuro/i }));
+    expect(screen.queryAllByTestId('radar-oscuro-stage-polygon')).toHaveLength(0);
+    expect(screen.getByTestId('radar-oscuro-global-polygon')).toBeInTheDocument();
+    expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
+
+    // Hacer clic en una etapa sale automáticamente de Solo Global y muestra todas las curvas
+    fireEvent.click(screen.getByTitle(/Salir de Solo Global y mostrar Diagnóstica \(EDI\)/i));
+    expect(screen.getAllByTestId('radar-oscuro-stage-polygon')).toHaveLength(3);
+    expect(screen.queryByTestId('th-tabla-global')).not.toBeInTheDocument();
+
+    // Volver a pulsar Solo Global reactiva la vista exclusiva global
+    fireEvent.click(soloGlobalBtn);
+    expect(screen.queryAllByTestId('radar-oscuro-stage-polygon')).toHaveLength(0);
+    expect(screen.getByTestId('th-tabla-global')).toBeInTheDocument();
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
+  });
+
+  test('sincroniza hover desde fila de la tabla hacia overlay ligero SVG en Modo Claro y Modo Oscuro', () => {
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
+    render(
+      <DirectorSeccionRadarChart
+        catalogoActuaciones={mockCatalogoActuaciones}
+        seccionData={mockSeccionData}
+        etapasConfiguradas={mockEtapasConfiguradas}
+        activeStages={mockActiveStages}
+        seccionLabel="Sección 1° A"
+      />
+    );
+
+    const row2 = screen.getByTestId('radar-table-row-2');
+    expect(screen.queryByTestId('claro-radar-hover-overlay')).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(row2);
+    expect(screen.getByTestId('claro-radar-hover-overlay')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(row2);
+    expect(screen.queryByTestId('claro-radar-hover-overlay')).not.toBeInTheDocument();
+
+    // En Modo Oscuro también resalta instantáneamente vía overlay ligero
+    fireEvent.click(screen.getByRole('button', { name: /Modo Oscuro/i }));
+    const row3 = screen.getByTestId('radar-table-row-3');
+    fireEvent.mouseEnter(row3);
+    expect(screen.getByTestId('dark-radar-hover-overlay')).toBeInTheDocument();
+
+    fireEvent.mouseLeave(row3);
+    expect(screen.queryByTestId('dark-radar-hover-overlay')).not.toBeInTheDocument();
+    window.localStorage.removeItem('eva_director_seccion_radar_theme');
   });
 });

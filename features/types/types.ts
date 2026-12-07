@@ -250,18 +250,29 @@ export type PreguntasRespuestas = {
   preguntaDocente?: string;
   puntaje?: string;
 };
+export type CatalogosValoresPorArea = Record<string, Record<string, string[]>>;
+
+export type CategoriaHabilidadAtributo = {
+  id: string;
+  clave?: string;
+  valor: string;
+};
+
 export type CategoriaHabilidadRango = {
   id: string;
   nombre: string;
   desde: number;
   hasta: number;
   color: string;
+  atributos?: CategoriaHabilidadAtributo[];
 };
 
 export type EsquemaCategoriasHabilidades = {
   id: string;
   nombre: string;
-  totalPreguntas: number;
+  grado?: number;
+  categoriaAreaId?: number;
+  totalPreguntas?: number;
   categorias: CategoriaHabilidadRango[];
   updatedAt?: string;
   updatedBy?: string;

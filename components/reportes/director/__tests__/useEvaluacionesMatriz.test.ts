@@ -150,4 +150,70 @@ describe('useEvaluacionesMatriz y helpers dinámicos', () => {
     });
     expect(onSelectEvaluacion).toHaveBeenCalledWith('eval-mat-ep3', 10, 2);
   });
+
+  it('detecta automáticamente una campaña personalizada cuando la evaluación pertenece a data.campanas sin mezclarla con la principal', async () => {
+    mockGetDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({
+        grados: {
+          '2_2': {
+            etapas: [
+              { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica / de Inicio', evaluacionId: 'principal-edi' },
+              { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'principal-ep1' },
+            ],
+          },
+        },
+        campanas: {
+          refuerzo_2026: {
+            id: 'refuerzo_2026',
+            nombre: 'Refuerzo Escolar 2026',
+            grados: {
+              '2_2': {
+                etapas: [
+                  { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica / de Inicio', evaluacionId: 'refuerzo-edi' },
+                  { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'refuerzo-ep1' },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    });
+
+    const onSelectEvaluacion = jest.fn();
+    const evaluacionesDb: any[] = [
+      { id: 'principal-edi', nombre: 'Principal EDI', grado: 2, categoria: 2, mesDelExamen: 3 },
+      { id: 'refuerzo-edi', nombre: 'Refuerzo EDI', grado: 2, categoria: 2, mesDelExamen: 5 },
+      { id: 'refuerzo-ep1', nombre: 'Refuerzo EP1', grado: 2, categoria: 2, mesDelExamen: 8 },
+    ];
+
+    const { result } = renderHook(() =>
+      useEvaluacionesMatriz({
+        grado: 2,
+        evaluacion: evaluacionesDb[1], // refuerzo-edi
+        evaluacionesDb,
+        selectedCategoriaId: 2,
+        onSelectEvaluacion,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loadingConfig).toBe(false);
+    });
+
+    expect(result.current.isEvaluacionConfigurada).toBe(true);
+    expect(result.current.campanaActual).toEqual({
+      id: 'refuerzo_2026',
+      nombre: 'Refuerzo Escolar 2026',
+      isDefault: false,
+    });
+    expect(result.current.selectedEtapa).toBe('edi');
+    expect(result.current.evalByEtapa.edi?.id).toBe('refuerzo-edi');
+    expect(result.current.evalByEtapa.ep1?.id).toBe('refuerzo-ep1');
+
+    act(() => {
+      result.current.handleSelectEtapa('ep1');
+    });
+    expect(onSelectEvaluacion).toHaveBeenCalledWith('refuerzo-ep1', 8, 2);
+  });
 });

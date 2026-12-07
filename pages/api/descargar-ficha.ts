@@ -7,6 +7,10 @@ import {
   EstudianteEvolutivoPDFProps,
   EtapaHistorialEstudiante,
 } from '@/features/utils/exportarFichaEvolutivaEstudiantePDF';
+import {
+  isEvaluacionInGradosMap,
+  resolveMatrizGradosForEvaluacion,
+} from '@/features/utils/matrizCampanasUtils';
 
 /**
  * Obtiene la instancia de Firestore autenticada de Firebase Admin
@@ -144,7 +148,7 @@ export default async function handler(
       const matrizDoc = await db.collection('configuraciones').doc('matriz_resultados').get();
       if (matrizDoc.exists) {
         const matrizData = matrizDoc.data();
-        const gradosMap = matrizData?.grados || {};
+        const { grados: gradosMap } = resolveMatrizGradosForEvaluacion(matrizData, strEvalId);
         let assignment: any = null;
 
         const currentGrado = evalData.grado;
@@ -155,10 +159,7 @@ export default async function handler(
         }
         if (!assignment) {
           for (const asgn of Object.values(gradosMap) as any[]) {
-            if (
-              asgn &&
-              (asgn.ediId === strEvalId || asgn.ep1Id === strEvalId || asgn.ep2Id === strEvalId)
-            ) {
+            if (asgn && isEvaluacionInGradosMap(strEvalId, { single: asgn })) {
               assignment = asgn;
               break;
             }
@@ -166,14 +167,33 @@ export default async function handler(
         }
 
         if (assignment) {
-          if (assignment.ediId) {
-            etapasConfiguradas.push({ key: 'edi', id: assignment.ediId, label: 'EDI (Diagnóstica)', order: 1 });
-          }
-          if (assignment.ep1Id) {
-            etapasConfiguradas.push({ key: 'ep1', id: assignment.ep1Id, label: 'EP1 (Progresiva 1)', order: 2 });
-          }
-          if (assignment.ep2Id) {
-            etapasConfiguradas.push({ key: 'ep2', id: assignment.ep2Id, label: 'EP2 (Progresiva 2)', order: 3 });
+          if (Array.isArray(assignment.etapas) && assignment.etapas.length > 0) {
+            assignment.etapas.forEach((et: any, index: number) => {
+              const idEt = String(et?.evaluacionId || '').trim();
+              if (!idEt) return;
+              const key = String(et?.id || et?.codigo || `ep${index + 1}`).toLowerCase();
+              const label =
+                key === 'edi'
+                  ? 'EDI (Diagnóstica)'
+                  : key === 'ep1'
+                  ? 'EP1 (Progresiva 1)'
+                  : key === 'ep2'
+                  ? 'EP2 (Progresiva 2)'
+                  : key === 'es'
+                  ? 'ES (Salida)'
+                  : `${String(et?.codigo || key).toUpperCase()}${et?.nombre ? ` (${et.nombre})` : ''}`;
+              etapasConfiguradas.push({ key, id: idEt, label, order: index + 1 });
+            });
+          } else {
+            if (assignment.ediId) {
+              etapasConfiguradas.push({ key: 'edi', id: assignment.ediId, label: 'EDI (Diagnóstica)', order: 1 });
+            }
+            if (assignment.ep1Id) {
+              etapasConfiguradas.push({ key: 'ep1', id: assignment.ep1Id, label: 'EP1 (Progresiva 1)', order: 2 });
+            }
+            if (assignment.ep2Id) {
+              etapasConfiguradas.push({ key: 'ep2', id: assignment.ep2Id, label: 'EP2 (Progresiva 2)', order: 3 });
+            }
           }
         }
       }

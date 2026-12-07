@@ -12,6 +12,10 @@ import {
   RADAR_DIRECTION_STORAGE_KEY,
   getCoincidentRadiusOffset,
   computeOuterCategoriaSectors,
+  computeCategoriaAutonomiaStats,
+  CATEGORIA_AUTONOMIA_COLOR,
+  CATEGORIA_NO_AUTONOMIA_COLOR,
+  DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY,
 } from '../DocenteActuacionesRadarChart';
 import { EstudianteEvolutivo, ActuacionCatalogoItem } from '../useDocenteEvolucionEstudiantes';
 
@@ -1464,8 +1468,8 @@ describe('DocenteActuacionesRadarChart Component', () => {
       expect(screen.getByTestId('diana-categoria-sector-cat-2')).toBeInTheDocument();
       expect(outerRing).toHaveTextContent('Literal');
       expect(outerRing).toHaveTextContent('Inferencial');
-      // Sin porcentajes en las etiquetas del anillo
-      expect(outerRing.textContent).not.toMatch(/%/);
+      expect(screen.getByTestId('diana-categoria-pct-cat-1')).toHaveTextContent('100%');
+      expect(screen.getByTestId('diana-categoria-faltante-pct-cat-2')).toHaveTextContent('0% (100%)');
 
       const svg = screen.getByTestId('diana-polar-svg');
       expect(svg).toHaveAttribute('viewBox', '-100 -100 780 780');
@@ -1497,6 +1501,323 @@ describe('DocenteActuacionesRadarChart Component', () => {
       expect(resA[0].endDeg).toBe(-90);
       expect(resA[1].startDeg).toBe(-450);
       expect(resA[1].endDeg).toBe(-210);
+    });
+
+    it('muestra atributos clave/valor y solo-valor en el tooltip del anillo exterior al hacer hover', () => {
+      const categoriasConAtributos = [
+        {
+          id: 'cat-atr-1',
+          nombre: 'Texto 1',
+          desde: 1,
+          hasta: 1,
+          color: '#3b82f6',
+          atributos: [
+            { id: 'a1', clave: 'Tipo textual', valor: 'Narrativo' },
+            { id: 'a2', clave: '', valor: 'Resuelve problemas de cantidad' },
+          ],
+        },
+      ];
+
+      render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={categoriasConAtributos}
+        />
+      );
+
+      const sector = screen.getByTestId('diana-categoria-sector-cat-atr-1');
+      fireEvent.mouseEnter(sector);
+
+      const tooltip = screen.getByTestId('diana-categoria-tooltip');
+      expect(tooltip).toHaveTextContent('Texto 1');
+      expect(tooltip).toHaveTextContent('Tipo textual:');
+      expect(tooltip).toHaveTextContent('Narrativo');
+      expect(tooltip).toHaveTextContent('Resuelve problemas de cantidad');
+      expect(tooltip).toHaveTextContent('100% Autonomía (1/1)');
+    });
+
+    it('divide proporcionalmente el arco exterior según Autonomía (100%, 50%/50% rojo y 0% rojo)', () => {
+      const categoriasMix = [
+        { id: 'cat-100', nombre: 'Bloque 100', desde: 1, hasta: 1, color: '#3b82f6' },
+        { id: 'cat-0', nombre: 'Bloque 0', desde: 2, hasta: 3, color: '#a78bfa' },
+      ];
+
+      const { rerender } = render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={categoriasMix}
+        />
+      );
+
+      // 1/1 Autonomía -> 100% verde de Autonomía (ignorando el color propio del bloque)
+      expect(CATEGORIA_AUTONOMIA_COLOR).toBe('#8cb346');
+      expect(screen.getByTestId('diana-categoria-autonomia-arc-cat-100')).toHaveAttribute(
+        'fill',
+        CATEGORIA_AUTONOMIA_COLOR
+      );
+      expect(screen.queryByTestId('diana-categoria-faltante-arc-cat-100')).not.toBeInTheDocument();
+
+      // 0/2 Autonomía -> 100% rojo
+      expect(screen.getByTestId('diana-categoria-faltante-arc-cat-0')).toHaveAttribute(
+        'fill',
+        CATEGORIA_NO_AUTONOMIA_COLOR
+      );
+      expect(screen.queryByTestId('diana-categoria-autonomia-arc-cat-0')).not.toBeInTheDocument();
+
+      // Caso 50% / 50%: bloque que cubre pregunta 1 (Autonomía) y pregunta 2 (no Autonomía)
+      rerender(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={[
+            { id: 'cat-50', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#f5b041' },
+          ]}
+        />
+      );
+
+      const autoArc = screen.getByTestId('diana-categoria-autonomia-arc-cat-50');
+      const failArc = screen.getByTestId('diana-categoria-faltante-arc-cat-50');
+      const gradArc = screen.getByTestId('diana-categoria-gradient-arc-cat-50');
+      expect(autoArc).toHaveAttribute('fill', CATEGORIA_AUTONOMIA_COLOR);
+      expect(failArc).toHaveAttribute('fill', CATEGORIA_NO_AUTONOMIA_COLOR);
+      expect(gradArc).toBeInTheDocument();
+      const autoPctLabel = screen.getByTestId('diana-categoria-pct-cat-50');
+      const faltantePctLabel = screen.getByTestId('diana-categoria-faltante-pct-cat-50');
+      expect(autoPctLabel).toHaveTextContent('50%');
+      expect(autoPctLabel).toHaveAttribute('fill', '#0f172a');
+      expect(faltantePctLabel).toHaveTextContent('50%');
+      expect(faltantePctLabel).toHaveAttribute('fill', '#ffffff');
+
+      fireEvent.mouseEnter(screen.getByTestId('diana-categoria-sector-cat-50'));
+      const tooltip = screen.getByTestId('diana-categoria-tooltip');
+      expect(tooltip).toHaveTextContent('50% Autonomía (1/2)');
+      expect(tooltip).toHaveTextContent('50% faltante');
+    });
+
+    it('usa rojo #9f1414, resalta el sector en hover y permite fijar/arrastrar el popup al hacer click', () => {
+      window.localStorage.removeItem(DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY);
+      expect(CATEGORIA_NO_AUTONOMIA_COLOR).toBe('#9f1414');
+
+      const { unmount } = render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={[
+            { id: 'cat-pin', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#f5b041' },
+            { id: 'cat-other', nombre: 'Expositivo', desde: 3, hasta: 3, color: '#3b82f6' },
+          ]}
+        />
+      );
+
+      const sector = screen.getByTestId('diana-categoria-sector-cat-pin');
+      expect(sector).toHaveAttribute('data-active', 'false');
+      const animatedGroup = sector.querySelector('g') as SVGGElement;
+      expect(animatedGroup.style.transform).toBe('scale(1)');
+      expect(animatedGroup.style.transition).toContain('220ms');
+
+      fireEvent.mouseEnter(sector);
+      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toBe(sector);
+      expect(sector).toHaveAttribute('data-active', 'true');
+      expect(animatedGroup.style.transform).toBe('scale(1.032)');
+      expect(screen.getByTestId('diana-categoria-tooltip')).toBeInTheDocument();
+
+      fireEvent.mouseLeave(screen.getByTestId('diana-categoria-sector-cat-pin'));
+      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toHaveAttribute('data-active', 'false');
+      expect(animatedGroup.style.transform).toBe('scale(1)');
+      expect(screen.queryByTestId('diana-categoria-tooltip')).not.toBeInTheDocument();
+
+      // Click fija el popup abierto y mantiene el sector activo aunque salga el cursor
+      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-pin'));
+      const pinnedPopup = screen.getByTestId('diana-categoria-pinned-popup');
+      expect(pinnedPopup).toHaveTextContent('Narrativo');
+      expect(pinnedPopup).toHaveTextContent('50% Autonomía (1/2)');
+      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toHaveAttribute('data-active', 'true');
+
+      // Drag & drop del popup mediante la barra superior
+      const dragHandle = screen.getByTestId('diana-categoria-drag-handle');
+      fireEvent.mouseDown(dragHandle, { clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { clientX: 160, clientY: 135 });
+      fireEvent.mouseUp(window);
+
+      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('60px');
+      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('35px');
+
+      // Permite hacer hover en preguntas individuales sin cerrar el popup fijado
+      const questionSector = screen.getByTestId('diana-sector-edi-1');
+      fireEvent.mouseEnter(questionSector);
+      expect(screen.getByTestId('diana-categoria-pinned-popup')).toBeInTheDocument();
+
+      // Cerrar mediante Escape y verificar que al volver a abrir recuerda su ubicación
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('diana-categoria-pinned-popup')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-pin'));
+      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('60px');
+      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('35px');
+
+      // También persiste al volver a montar el componente y al seleccionar otra categoría
+      unmount();
+      render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={[
+            { id: 'cat-pin', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#f5b041' },
+            { id: 'cat-other', nombre: 'Expositivo', desde: 3, hasta: 3, color: '#3b82f6' },
+          ]}
+        />
+      );
+      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-other'));
+      const reopenedPopup = screen.getByTestId('diana-categoria-pinned-popup');
+      expect(reopenedPopup).toHaveTextContent('Expositivo');
+      expect(reopenedPopup.style.transform).toContain('60px');
+      expect(reopenedPopup.style.transform).toContain('35px');
+
+      // Doble clic en barra de arrastre restablece la ubicación por defecto y cerrar con botón funciona
+      fireEvent.doubleClick(screen.getByTestId('diana-categoria-drag-handle'));
+      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('0px');
+      expect(window.localStorage.getItem(DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY)).toBeNull();
+
+      fireEvent.click(screen.getByLabelText('Cerrar detalle de categoría'));
+      expect(screen.queryByTestId('diana-categoria-pinned-popup')).not.toBeInTheDocument();
+    });
+
+    it('reproducción de evolución muestra primero las preguntas y luego llena cada evaluación con animación progresiva', () => {
+      jest.useFakeTimers();
+      try {
+        render(
+          <DocenteActuacionesRadarChart
+            student={mockStudent}
+            etapasConfiguradas={mockEtapas}
+            catalogoActuaciones={mockCatalogo}
+            layoutMode="diana"
+            categoriasHabilidades={[
+              { id: 'cat-evo', nombre: 'Narrativo', desde: 1, hasta: 3, color: '#3b82f6' },
+            ]}
+          />
+        );
+
+        const playBtn = screen.getByRole('button', { name: /reproducir evolución/i });
+        fireEvent.click(playBtn);
+
+        // Paso 0: primero muestra las preguntas y pistas vacías, sin rellenar evaluaciones todavía
+        expect(screen.getByTestId('diana-evolution-status')).toHaveTextContent(
+          'Mostrando las 3 preguntas antes de iniciar'
+        );
+        expect(screen.getByTestId('diana-track-edi-1')).toBeInTheDocument();
+        expect(screen.getByTestId('diana-track-ep1-1')).toBeInTheDocument();
+        expect(screen.getByTestId('diana-track-ep2-1')).toBeInTheDocument();
+        expect(screen.getByTestId('diana-badge-1')).toBeInTheDocument();
+        expect(screen.getByTestId('diana-badge-2')).toBeInTheDocument();
+        expect(screen.getByTestId('diana-badge-3')).toBeInTheDocument();
+        expect(screen.queryByTestId('diana-sector-edi-1')).not.toBeInTheDocument();
+        expect(screen.getByTestId('diana-categoria-waiting-arc-cat-evo')).toBeInTheDocument();
+
+        // Avanza a Etapa 1 (EDI) -> aparece el primer anillo con máscara de llenado circular
+        act(() => {
+          jest.advanceTimersByTime(600);
+        });
+        expect(screen.getByTestId('diana-evolution-status')).toHaveTextContent('Evaluación 1 de 3');
+        const ediCell = screen.getByTestId('diana-sector-edi-1');
+        expect(ediCell).toBeInTheDocument();
+        expect(ediCell.parentElement).toHaveAttribute(
+          'mask',
+          expect.stringContaining('diana-evo-mask-')
+        );
+        expect(screen.queryByTestId('diana-sector-ep1-1')).not.toBeInTheDocument();
+
+        // Avanza a Etapa 2 (EP1) -> EDI queda fijo sin máscara y EP1 se llena con máscara
+        act(() => {
+          jest.advanceTimersByTime(1450);
+        });
+        expect(screen.getByTestId('diana-evolution-status')).toHaveTextContent('Evaluación 2 de 3');
+        expect(screen.getByTestId('diana-sector-edi-1').parentElement).not.toHaveAttribute('mask');
+        expect(screen.getByTestId('diana-sector-ep1-1').parentElement).toHaveAttribute(
+          'mask',
+          expect.stringContaining('diana-evo-mask-')
+        );
+
+        // Avanza a Etapa 3 (EP2) y finaliza reproducción
+        act(() => {
+          jest.advanceTimersByTime(1450);
+        });
+        expect(screen.getByTestId('diana-evolution-status')).toHaveTextContent('Evaluación 3 de 3');
+        expect(screen.getByTestId('diana-sector-ep2-1').parentElement).toHaveAttribute(
+          'mask',
+          expect.stringContaining('diana-evo-mask-')
+        );
+
+        act(() => {
+          jest.advanceTimersByTime(1450);
+        });
+        expect(screen.queryByTestId('diana-evolution-status')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /reproducir evolución/i })).toBeInTheDocument();
+        expect(screen.getByTestId('diana-sector-ep2-1').parentElement).not.toHaveAttribute('mask');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('muestra icono informativo explicando el cálculo de porcentajes de categoría en cabecera y popup', () => {
+      window.localStorage.removeItem(DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY);
+      const { rerender } = render(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+        />
+      );
+
+      // Sin categorías no se muestra el icono de explicación de porcentajes
+      expect(screen.queryByTestId('diana-categoria-formula-info-btn')).not.toBeInTheDocument();
+
+      rerender(
+        <DocenteActuacionesRadarChart
+          student={mockStudent}
+          etapasConfiguradas={mockEtapas}
+          catalogoActuaciones={mockCatalogo}
+          layoutMode="diana"
+          categoriasHabilidades={[
+            { id: 'cat-help', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#3b82f6' },
+          ]}
+        />
+      );
+
+      const infoBtn = screen.getByTestId('diana-categoria-formula-info-btn');
+      expect(infoBtn).toBeInTheDocument();
+      fireEvent.click(infoBtn);
+
+      const formulaPopover = screen.getByTestId('diana-categoria-formula-popover');
+      expect(formulaPopover).toHaveTextContent('¿Cómo se calcula el porcentaje?');
+      expect(formulaPopover).toHaveTextContent(
+        '% Autonomía = (Preguntas en Autonomía ÷ Total del bloque) × 100'
+      );
+      expect(formulaPopover).toHaveTextContent('50% verde');
+      expect(formulaPopover).toHaveTextContent('50% rojo');
+
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('diana-categoria-formula-popover')).not.toBeInTheDocument();
+
+      // También dentro del popup fijado de categoría hay botón para ver el cálculo exacto del bloque
+      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-help'));
+      const popupInfoBtn = screen.getByTestId('diana-categoria-popup-formula-btn');
+      fireEvent.click(popupInfoBtn);
+
+      const formulaNote = screen.getByTestId('diana-categoria-popup-formula-note');
+      expect(formulaNote).toHaveTextContent('(1 en Autonomía ÷ 2 preguntas) × 100 = 50%');
     });
   });
 });
