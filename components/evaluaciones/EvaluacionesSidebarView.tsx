@@ -13,14 +13,18 @@ import {
 import { DndContext, closestCenter } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import SortableRow from './SortableRow'
+import EvaluacionesTableBodyRows from './EvaluacionesTableBodyRows'
 import { getNivelGrado } from '@/features/hooks/useEvaluacionesFilters'
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz'
+import { categoriaTransform } from '@/fuctions/categorias'
+import { groupEvaluacionesByUgel } from '@/features/utils/ugelOrganization'
 import styles from './evaluacionesSidebar.module.css'
 import tableStyles from '../../pages/admin/evaluaciones/evaluaciones.module.css'
 
 interface EvaluacionesSidebarViewProps {
   evaluaciones: any[]
   orderedEvaluaciones: any[]
+  categorias?: any[]
   matrizConfigGrados?: Record<string, any>
   selectedYear: string
   currentYear: string
@@ -28,9 +32,12 @@ interface EvaluacionesSidebarViewProps {
   setSelectedGrado: (grado: string) => void
   selectedMonth: string
   selectedCategoria: string
+  selectedUgel?: string
+  groupByUgel?: boolean
+  onFilterByUgel?: (ugelValue: string) => void
   searchQuery?: string
   setSearchQuery?: (query: string) => void
-  updateQueryParams: (year: string, grado: string, month?: string, categoria?: string, search?: string) => void
+  updateQueryParams: (year: string, grado: string, month?: string, categoria?: string, search?: string, ugel?: string) => void
   grados: any[]
   gradosFiltrados: any[]
   tieneAccesoAEvaluacion: (eva: any) => boolean
@@ -72,6 +79,13 @@ const formatGradoLabel = (gradoNum: number, originalName?: string): string => {
   return originalName || `Grado ${gradoNum}`
 }
 
+const formatCollapsedGradoLabel = (gradoNum: number, originalName?: string): string => {
+  if (gradoNum === 12) return 'INI'
+  if (gradoNum >= 1 && gradoNum <= 6) return `${gradoNum}°P`
+  if (gradoNum >= 7 && gradoNum <= 11) return `${gradoNum - 6}°S`
+  return (originalName || `G${gradoNum}`).slice(0, 4).toUpperCase()
+}
+
 const getNivelLabel = (nivelId: number | string): string => {
   const n = Number(nivelId)
   if (n === 0) return 'Inicial'
@@ -83,6 +97,7 @@ const getNivelLabel = (nivelId: number | string): string => {
 const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
   evaluaciones,
   orderedEvaluaciones,
+  categorias,
   matrizConfigGrados,
   selectedYear,
   currentYear,
@@ -90,6 +105,9 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
   setSelectedGrado,
   selectedMonth,
   selectedCategoria,
+  selectedUgel = 'all',
+  groupByUgel = false,
+  onFilterByUgel,
   searchQuery,
   setSearchQuery,
   updateQueryParams,
@@ -254,6 +272,21 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
     return list
   }, [orderedEvaluaciones, searchQuery, filterSearch])
 
+  const sidebarVisibleColumns = useMemo<Record<string, boolean>>(
+    () => ({ ...visibleColumns, grado: false }),
+    [visibleColumns]
+  )
+
+  const sidebarGroupedEvaluaciones = useMemo(
+    () => groupEvaluacionesByUgel(displayedEvaluaciones),
+    [displayedEvaluaciones]
+  )
+
+  const sidebarTableColSpan =
+    1 +
+    (currentUserData?.perfil?.rol === 4 ? 1 : 0) +
+    Object.values(sidebarVisibleColumns).filter(Boolean).length
+
   return (
     <div className={`${styles.sidebarLayout} ${isPanelCollapsed ? styles.collapsed : ''}`}>
       {/* ── Panel Izquierdo: Árbol de Exploración ── */}
@@ -352,31 +385,51 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
             })}
           </nav>
         ) : (
-          <div className={styles.collapsedShortcuts}>
+          <nav className={styles.collapsedShortcuts} aria-label="Selector rápido de grados">
             {nivelesGroups.map(group => {
               let tagClass = styles.tagPrimaria
               if (group.nivel === 0) tagClass = styles.tagInicial
               if (group.nivel === 2) tagClass = styles.tagSecundaria
 
               return (
-                <button
-                  key={group.nivel}
-                  type="button"
-                  onClick={() => {
-                    setIsPanelCollapsed(false)
-                    setTreeOpen(prev => ({ ...prev, [String(group.nivel)]: true }))
-                    const firstGrado = group.grados[0]
-                    if (firstGrado) handleSelectGrado(firstGrado.grado)
-                  }}
-                  className={styles.quickNivelDot}
-                  title={`Expandir y ver ${group.nombre}`}
-                  aria-label={group.nombre}
-                >
-                  <span className={`${styles.treeNivelTag} ${tagClass}`} />
-                </button>
+                <div key={group.nivel} className={styles.collapsedNivelGroup}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPanelCollapsed(false)
+                      setTreeOpen(prev => ({ ...prev, [String(group.nivel)]: true }))
+                    }}
+                    className={styles.collapsedNivelHeader}
+                    title={`Expandir nivel ${group.nombre}`}
+                    aria-label={`Expandir nivel ${group.nombre}`}
+                  >
+                    <span className={`${styles.treeNivelTag} ${tagClass}`} />
+                  </button>
+
+                  {group.grados.map(g => {
+                    const count = countsByGrado.get(g.grado) || 0
+                    const isSelected = String(g.grado) === String(selectedGrado)
+                    const fullLabel = formatGradoLabel(g.grado, g.name)
+                    const shortLabel = formatCollapsedGradoLabel(g.grado, g.name)
+
+                    return (
+                      <button
+                        key={g.grado}
+                        type="button"
+                        onClick={() => handleSelectGrado(g.grado)}
+                        className={`${styles.collapsedGradoBtn} ${isSelected ? styles.collapsedGradoBtnActive : ''}`}
+                        title={`${fullLabel} (${count} ${count === 1 ? 'evaluación' : 'evaluaciones'})`}
+                        aria-label={`${fullLabel} (${count} evaluaciones)`}
+                        aria-pressed={isSelected}
+                      >
+                        {shortLabel}
+                      </button>
+                    )
+                  })}
+                </div>
               )
             })}
-          </div>
+          </nav>
         )}
       </aside>
 
@@ -512,14 +565,15 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
                       </th>
                     )}
                     <th className={tableStyles.tableHeaderCell} style={{ width: '40px' }} />
-                    {visibleColumns.id && <th className={tableStyles.tableHeaderCell}>ID</th>}
-                    {visibleColumns.niveles && <th className={tableStyles.tableHeaderCell}>niveles</th>}
-                    {visibleColumns.nombre && <th className={tableStyles.tableHeaderCell}>nombre de evaluación</th>}
-                    {visibleColumns.grado && <th className={tableStyles.tableHeaderCell}>grado / nivel</th>}
-                    {visibleColumns.fecha && <th className={tableStyles.tableHeaderCell}>mes y año</th>}
-                    {visibleColumns.estado && <th className={tableStyles.tableHeaderCell}>estado</th>}
-                    {visibleColumns.reporte && <th className={tableStyles.tableHeaderCell}>reporte</th>}
-                    {visibleColumns.acciones && <th className={tableStyles.tableHeaderCell}>acciones</th>}
+                    {sidebarVisibleColumns.id && <th className={tableStyles.tableHeaderCell}>ID</th>}
+                    {sidebarVisibleColumns.niveles && <th className={tableStyles.tableHeaderCell}>niveles</th>}
+                    {sidebarVisibleColumns.nombre && <th className={tableStyles.tableHeaderCell}>nombre de evaluación</th>}
+                    {(sidebarVisibleColumns.categoria ?? true) && <th className={tableStyles.tableHeaderCell}>área / categoría</th>}
+                    {(sidebarVisibleColumns.alcance ?? true) && <th className={tableStyles.tableHeaderCell}>alcance / ugel</th>}
+                    {sidebarVisibleColumns.fecha && <th className={tableStyles.tableHeaderCell}>mes y año</th>}
+                    {sidebarVisibleColumns.estado && <th className={tableStyles.tableHeaderCell}>estado</th>}
+                    {sidebarVisibleColumns.reporte && <th className={tableStyles.tableHeaderCell}>reporte</th>}
+                    {sidebarVisibleColumns.acciones && <th className={tableStyles.tableHeaderCell}>acciones</th>}
                   </tr>
                 </thead>
                 <tbody className={tableStyles.tableBody}>
@@ -527,46 +581,57 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
                     items={displayedEvaluaciones.map(eva => eva.id)}
                     strategy={verticalListSortingStrategy}
                   >
-                    {displayedEvaluaciones.map(eva => {
-                      const puedeAcceder = tieneAccesoAEvaluacion(eva)
-                      const gradoObj = grados.find(g => g.grado === eva.grado)
-                      const isEnMatriz = isEvaluacionEnMatriz(eva.id, matrizConfigGrados)
+                    <EvaluacionesTableBodyRows
+                      orderedEvaluaciones={displayedEvaluaciones}
+                      groupByUgel={groupByUgel}
+                      groupedEvaluaciones={sidebarGroupedEvaluaciones}
+                      colSpan={sidebarTableColSpan}
+                      selectedUgel={selectedUgel}
+                      onFilterByUgel={onFilterByUgel}
+                      renderRow={(eva) => {
+                        const puedeAcceder = tieneAccesoAEvaluacion(eva)
+                        const gradoObj = grados.find(g => g.grado === eva.grado)
+                        const isEnMatriz = isEvaluacionEnMatriz(eva.id, matrizConfigGrados)
 
-                      return (
-                        <SortableRow
-                          key={eva.id}
-                          eva={eva}
-                          puedeAcceder={puedeAcceder}
-                          gradoObj={gradoObj}
-                          nivelGrado={getNivelGrado(eva.grado || 0)}
-                          currentYear={currentYear}
-                          editingMonth={editingMonth}
-                          editingMonthId={editingMonthId}
-                          dataEvaluacion={dataEvaluacion}
-                          setDataEvaluacion={setDataEvaluacion}
-                          updatingMonth={updatingMonth}
-                          handleSaveMonth={handleSaveMonth}
-                          handleCancelEditMonth={handleCancelEditMonth}
-                          handleEditMonth={handleEditMonth}
-                          handleCopyId={handleCopyId}
-                          toggleActiveStatus={toggleActiveStatus}
-                          onChangeEstado={onChangeEstado}
-                          handleShowInputUpdate={handleShowInputUpdate}
-                          setNameEva={setNameEva}
-                          setIdEva={setIdEva}
-                          handleShowModalDelete={handleShowModalDelete}
-                          currentUserData={currentUserData}
-                          visibleColumns={visibleColumns}
-                          selectedGrado={selectedGrado}
-                          handleOpenPuntuacionModal={handleOpenPuntuacionModal}
-                          handleOpenDuplicateModal={handleOpenDuplicateModal}
-                          isEnMatriz={isEnMatriz}
-                          isSelected={selectedEvaIds.includes(eva.id)}
-                          onToggleSelect={handleToggleSelect}
-                          searchQuery={activeSearchQuery}
-                        />
-                      )
-                    })}
+                        return (
+                          <SortableRow
+                            key={eva.id}
+                            eva={eva}
+                            puedeAcceder={puedeAcceder}
+                            gradoObj={gradoObj}
+                            nivelGrado={getNivelGrado(eva.grado || 0)}
+                            categoriaNombre={categoriaTransform(eva.categoria, categorias)}
+                            currentYear={currentYear}
+                            editingMonth={editingMonth}
+                            editingMonthId={editingMonthId}
+                            dataEvaluacion={dataEvaluacion}
+                            setDataEvaluacion={setDataEvaluacion}
+                            updatingMonth={updatingMonth}
+                            handleSaveMonth={handleSaveMonth}
+                            handleCancelEditMonth={handleCancelEditMonth}
+                            handleEditMonth={handleEditMonth}
+                            handleCopyId={handleCopyId}
+                            toggleActiveStatus={toggleActiveStatus}
+                            onChangeEstado={onChangeEstado}
+                            handleShowInputUpdate={handleShowInputUpdate}
+                            setNameEva={setNameEva}
+                            setIdEva={setIdEva}
+                            handleShowModalDelete={handleShowModalDelete}
+                            currentUserData={currentUserData}
+                            visibleColumns={sidebarVisibleColumns}
+                            selectedGrado={selectedGrado}
+                            handleOpenPuntuacionModal={handleOpenPuntuacionModal}
+                            handleOpenDuplicateModal={handleOpenDuplicateModal}
+                            isEnMatriz={isEnMatriz}
+                            isSelected={selectedEvaIds.includes(eva.id)}
+                            onToggleSelect={handleToggleSelect}
+                            searchQuery={activeSearchQuery}
+                            isDragDisabled={groupByUgel}
+                            onSelectUgelFilter={onFilterByUgel}
+                          />
+                        )
+                      }}
+                    />
                   </SortableContext>
                 </tbody>
               </table>

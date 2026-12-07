@@ -37,7 +37,22 @@ import {
 import { currentMonth, currentYear } from '@/fuctions/dates';
 import { calculoNivel } from '../utils/calculoNivel';
 import { addNoRespondioAlternative } from '../utils/addNoRespondioAlternative';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
+import {
+  DEFAULT_CATALOG_TTL_MS,
+  CATEGORIAS_CACHE_KEY,
+  GRADOS_CACHE_KEY,
+  formatSentinelVersion,
+  isLocalSentinelMutation,
+  mergeEvaluacionIntoList,
+  readCatalogCache,
+  readEvaluacionesCache,
+  registerLocalSentinelMutation,
+  removeEvaluacionFromList,
+  writeCatalogCache,
+  writeEvaluacionesCache,
+  writeEvaluacionesSentinelVersion,
+} from '../utils/evaluacionesCache';
 import { EstudianteImportado } from '@/features/types/estudiante';
 import { toast } from 'react-toastify';
 import { httpsCallable } from 'firebase/functions';
@@ -46,7 +61,9 @@ import { getStorage, ref as storageRef, deleteObject } from 'firebase/storage';
 
 export const useAgregarEvaluaciones = () => {
   const dispatch = useGlobalContextDispatch();
-  const { currentUserData } = useGlobalContext();
+  const { currentUserData, evaluaciones = [], grados = [], categorias = [] } = useGlobalContext();
+  const evaluacionesRef = useRef<Evaluaciones[]>(evaluaciones);
+  evaluacionesRef.current = evaluaciones;
 
   const checkAuditReadOnly = (): boolean => {
     if (typeof window !== 'undefined' && sessionStorage.getItem('audited_user')) {
@@ -74,11 +91,39 @@ export const useAgregarEvaluaciones = () => {
 
   const updateEvaluacionesSentinel = async () => {
     try {
+      const mutationId = registerLocalSentinelMutation();
       const sentinelRef = doc(db, 'options', 'evaluaciones_sentinel');
-      await setDoc(sentinelRef, { lastUpdate: serverTimestamp() }, { merge: true });
+      await setDoc(
+        sentinelRef,
+        { lastUpdate: serverTimestamp(), lastMutationId: mutationId },
+        { merge: true }
+      );
     } catch (error) {
       console.error('Error actualizando centinela:', error);
     }
+  };
+
+  const getBaseEvaluacionesList = (): Evaluaciones[] => {
+    if (Array.isArray(evaluacionesRef.current) && evaluacionesRef.current.length > 0) {
+      return evaluacionesRef.current;
+    }
+    return readEvaluacionesCache().evaluaciones || [];
+  };
+
+  const syncEvaluacionLocal = (updated: Partial<Evaluaciones> & { id: string }) => {
+    const base = getBaseEvaluacionesList();
+    const nextList = mergeEvaluacionIntoList(base, updated);
+    evaluacionesRef.current = nextList;
+    dispatch({ type: AppAction.EVALUACIONES, payload: nextList });
+    writeEvaluacionesCache(nextList);
+  };
+
+  const removeEvaluacionLocal = (id: string) => {
+    const base = getBaseEvaluacionesList();
+    const nextList = removeEvaluacionFromList(base, id);
+    evaluacionesRef.current = nextList;
+    dispatch({ type: AppAction.EVALUACIONES, payload: nextList });
+    writeEvaluacionesCache(nextList);
   };
 
   const updatePreguntasSentinel = async (evaluacionId: string) => {
@@ -429,6 +474,7 @@ export const useAgregarEvaluaciones = () => {
         allEvaluaciones.push({ ...doc.data(), id: doc.id } as Evaluaciones);
       });
 
+      evaluacionesRef.current = allEvaluaciones;
       dispatch({ type: AppAction.EVALUACIONES, payload: allEvaluaciones });
       return allEvaluaciones;
     } catch (error) {
@@ -439,31 +485,137 @@ export const useAgregarEvaluaciones = () => {
     }
   };
 
-  const getGrades = async () => {
+  /**
+   * Carga evaluaciones desde caché local (localStorage) y escucha únicamente el documento
+   * centinela `options/evaluaciones_sentinel` (1 lectura al entrar) para ahorrar lecturas masivas.
+   * Si otro usuario modifica evaluaciones en Firestore, refresca automáticamente la lista.
+   */
+  const getEvaluacionesWithSentinel = () => {
+    const cached = readEvaluacionesCache();
+    const hasCachedList = Array.isArray(cached.evaluaciones) && cached.evaluaciones.length > 0;
+
+    if (hasCachedList) {
+      evaluacionesRef.current = cached.evaluaciones!;
+      dispatch({ type: AppAction.EVALUACIONES, payload: cached.evaluaciones! });
+      dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+    } else if ((evaluacionesRef.current || []).length === 0) {
+      dispatch({ type: AppAction.LOADER_PAGES, payload: true });
+    }
+
+    const sentinelRef = doc(db, 'options', 'evaluaciones_sentinel');
+    let isFetchingFresh = false;
+
+    const refreshFromServer = async (sentinelVersion?: string) => {
+      if (isFetchingFresh) return;
+      isFetchingFresh = true;
+      try {
+        const freshList = await getEvaluacionesOnce();
+        writeEvaluacionesCache(freshList, sentinelVersion);
+      } finally {
+        isFetchingFresh = false;
+      }
+    };
+
+    const unsubscribe = onSnapshot(
+      sentinelRef,
+      (sentinelSnap) => {
+        if (sentinelSnap.metadata?.hasPendingWrites) {
+          return;
+        }
+
+        const data = sentinelSnap.exists() ? sentinelSnap.data() : null;
+        const latestSentinel = formatSentinelVersion(data?.lastUpdate);
+        const mutationId = data?.lastMutationId as string | undefined;
+
+        const currentCache = readEvaluacionesCache();
+        const currentHasCache =
+          Array.isArray(currentCache.evaluaciones) && currentCache.evaluaciones.length > 0;
+
+        if (isLocalSentinelMutation(mutationId)) {
+          if (latestSentinel) {
+            writeEvaluacionesSentinelVersion(latestSentinel);
+          }
+          dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+          return;
+        }
+
+        if (
+          currentHasCache &&
+          latestSentinel !== '' &&
+          currentCache.sentinel === latestSentinel
+        ) {
+          if ((evaluacionesRef.current || []).length === 0) {
+            evaluacionesRef.current = currentCache.evaluaciones!;
+            dispatch({ type: AppAction.EVALUACIONES, payload: currentCache.evaluaciones! });
+          }
+          dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+          return;
+        }
+
+        refreshFromServer(latestSentinel || undefined);
+      },
+      (error) => {
+        console.error('Error en listener de evaluaciones_sentinel, usando fallback:', error);
+        if (!hasCachedList) {
+          getEvaluacionesOnce();
+        } else {
+          dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+        }
+      }
+    );
+
+    return unsubscribe;
+  };
+
+  const getGrades = async (forceRefresh = false) => {
+    if (!forceRefresh && Array.isArray(grados) && grados.length > 0) {
+      return;
+    }
+    if (!forceRefresh) {
+      const cachedGrados = readCatalogCache<Grades[]>(GRADOS_CACHE_KEY, DEFAULT_CATALOG_TTL_MS);
+      if (Array.isArray(cachedGrados) && cachedGrados.length > 0) {
+        dispatch({ type: AppAction.GRADOS, payload: cachedGrados });
+        return;
+      }
+    }
+
     const refGrados = collection(db, 'grados');
     const q = query(refGrados, orderBy('grado'));
     await getDocs(q).then((res) => {
-      const grados: Grades[] = [];
+      const gradosList: Grades[] = [];
       if (res.size > 0) {
         res.forEach((doc) => {
-          grados.push({ ...doc.data(), id: doc.id });
+          gradosList.push({ ...doc.data(), id: doc.id });
         });
       }
-      dispatch({ type: AppAction.GRADOS, payload: grados });
+      dispatch({ type: AppAction.GRADOS, payload: gradosList });
+      writeCatalogCache(GRADOS_CACHE_KEY, gradosList);
     });
   };
 
-  const getCategories = async () => {
+  const getCategories = async (forceRefresh = false) => {
+    if (!forceRefresh && Array.isArray(categorias) && categorias.length > 0) {
+      return;
+    }
+    if (!forceRefresh) {
+      const cachedCategorias = readCatalogCache<Category[]>(CATEGORIAS_CACHE_KEY, DEFAULT_CATALOG_TTL_MS);
+      if (Array.isArray(cachedCategorias) && cachedCategorias.length > 0) {
+        dispatch({ type: AppAction.CATEGORIAS, payload: cachedCategorias });
+        return;
+      }
+    }
+
     const refCategorias = collection(db, 'categorias');
     const q = query(refCategorias, orderBy('id'));
     await getDocs(q).then((res) => {
-      const categorias: Category[] = [];
+      const categoriasList: Category[] = [];
       if (res.size > 0) {
         res.forEach((doc) => {
-          categorias.push({ ...doc.data() as Category, docId: doc.id });
+          categoriasList.push({ ...doc.data() as Category, docId: doc.id });
         });
       }
-      dispatch({ type: AppAction.CATEGORIAS, payload: categorias });
+      dispatch({ type: AppAction.CATEGORIAS, payload: categoriasList });
+      writeCatalogCache(CATEGORIAS_CACHE_KEY, categoriasList);
     });
   };
 
@@ -488,7 +640,7 @@ export const useAgregarEvaluaciones = () => {
         activo: true,
         niveles: [nivel]
       });
-      await getCategories();
+      await getCategories(true);
       return newId;
     } catch (error) {
       console.error('Error al crear categoría:', error);
@@ -507,7 +659,7 @@ export const useAgregarEvaluaciones = () => {
         categoria: nombreCategoria,
         niveles: niveles
       });
-      await getCategories();
+      await getCategories(true);
     } catch (error) {
       console.error('Error al actualizar categoría:', error);
       throw error;
@@ -615,6 +767,7 @@ export const useAgregarEvaluaciones = () => {
         nuevaEvalDoc.ugels = value.ugels.map(Number);
       }
       await setDoc(nuevoProductoRef, nuevaEvalDoc);
+      syncEvaluacionLocal(nuevaEvalDoc);
       await updateEvaluacionesSentinel();
     } catch (error) {
     } finally {
@@ -768,6 +921,8 @@ export const useAgregarEvaluaciones = () => {
       if (operationsInBatch > 0) {
         await currentBatch.commit();
       }
+
+      syncEvaluacionLocal(nuevaEvaluacionData);
 
       // Actualizar centinelas para reactividad
       if (!skipSentinel) {
@@ -1013,6 +1168,7 @@ export const useAgregarEvaluaciones = () => {
     await updateDoc(rutaRef, {
       nivelYPuntaje: nivelYPuntaje,
     });
+    syncEvaluacionLocal({ id: `${evaluacion.id}`, nivelYPuntaje });
     await updateEvaluacionesSentinel();
   };
 
@@ -1160,6 +1316,7 @@ export const useAgregarEvaluaciones = () => {
   const deleteEvaluacion = async (id: string) => {
     if (checkAuditReadOnly()) return;
     await deleteDoc(doc(db, 'evaluaciones', `${id}`));
+    removeEvaluacionLocal(id);
     await updateEvaluacionesSentinel();
   };
 
@@ -1167,6 +1324,7 @@ export const useAgregarEvaluaciones = () => {
     if (checkAuditReadOnly()) return;
     const pathRef = doc(db, 'evaluaciones', `${id}`);
     await updateDoc(pathRef, { ...evaluacion, timestamp: serverTimestamp() });
+    syncEvaluacionLocal({ ...evaluacion, id });
     await updateEvaluacionesSentinel();
   };
 
@@ -1417,6 +1575,7 @@ export const useAgregarEvaluaciones = () => {
     duplicarEvaluacionesMasivas,
     getEvaluaciones,
     getEvaluacionesOnce,
+    getEvaluacionesWithSentinel,
     getEvaluacion,
     getPreguntasRespuestas,
     getPreguntasRespuestasOnce,

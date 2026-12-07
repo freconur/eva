@@ -2067,3 +2067,446 @@
     opacity: 0.9;
   }
 }
+
+/* ── Columna Área / Categoría ── */
+.categoriaBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.65rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #334155;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.categoriaEmpty {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* ── Columna Niveles (Ícono de estado configurado / sin configurar) ── */
+.nivelesStatusBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+button.nivelesStatusBtn {
+  cursor: pointer;
+}
+
+button.nivelesStatusBtn:hover {
+  transform: translateY(-1px);
+}
+
+button.nivelesStatusBtn:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.nivelesStatusConfigured {
+  color: #059669;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+button.nivelesStatusConfigured:hover {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  box-shadow: 0 3px 8px rgba(16, 185, 129, 0.18);
+}
+
+.nivelesStatusUnconfigured {
+  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+button.nivelesStatusUnconfigured:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  box-shadow: 0 3px 8px rgba(239, 68, 68, 0.16);
+}
+
+.nivelesStatusIcon {
+  font-size: 1.25rem;
+}
+
+/* ── Dropdown custom de Acciones ── */
+.accionesDropdownWrap {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+}
+
+.accionesDropdownTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  white-space: nowrap;
+}
+
+.accionesDropdownTrigger:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.accionesDropdownTrigger:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.accionesDropdownTriggerOpen {
+  background: #eef2ff;
+  border-color: #818cf8;
+  color: #3730a3;
+}
+
+.accionesTriggerDots {
+  font-size: 1rem;
+  color: #64748b;
+}
+
+.accionesDropdownTriggerOpen .accionesTriggerDots {
+  color: #4f46e5;
+}
+
+.accionesDropdownChevron {
+  font-size: 1.05rem;
+  color: #64748b;
+  transition: transform 0.18s ease;
+}
+
+.accionesDropdownChevronOpen {
+  transform: rotate(180deg);
+  color: #4f46e5;
+}
+
+.accionesDropdownMenu {
+  min-width: 240px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 12px 28px -5px rgba(15, 23, 42, 0.16), 0 8px 12px -6px rgba(15, 23, 42, 0.08);
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  animation: dropdownFadeIn 0.15s ease-out;
+}
+
+.accionesDropdownHeader {
+  padding: 0.35rem 0.65rem 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 0.15rem;
+}
+
+.accionesDropdownOption {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.accionesDropdownOption:hover {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.accionesDropdownOption:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: -2px;
+}
+
+.accionesDropdownOptionDanger:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.accionesOptionIconBox {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.accionesOptionTitleDanger {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #dc2626;
+  line-height: 1.25;
+}
+
+.accionesDropdownDivider {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 0.2rem 0.35rem;
+}
+
+.accionesMenuConsolidateWrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.accionesStopInlineBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+.accionesStopInlineBtn:hover {
+  background: #fee2e2;
+}
+
+/* ── Columna Alcance / UGEL ── */
+.alcanceCellWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.alcanceBadgeGeneral {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.26rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  white-space: nowrap;
+}
+
+.alcanceBadgeSpecific {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.26rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+button.alcanceBadgeSpecific {
+  cursor: pointer;
+}
+
+button.alcanceBadgeSpecific:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+button.alcanceBadgeSpecific:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.alcanceBadgeMultiple {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.26rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #6d28d9;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  white-space: nowrap;
+}
+
+/* ── Botón Agrupar por UGEL en Toolbar ── */
+.groupUgelButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 38px;
+  padding: 0 0.75rem;
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.groupUgelButton:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.groupUgelButtonActive {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);
+}
+
+.groupUgelButtonActive:hover {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
+.groupUgelIcon {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+/* ── Encabezados de grupo por UGEL en Tabla ── */
+.ugelGroupHeaderRow {
+  background: #f8fafc;
+}
+
+.ugelGroupHeaderCell {
+  padding: 0.55rem 0.9rem !important;
+  background: linear-gradient(90deg, #f8fafc 0%, #f1f5f9 100%);
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ugelGroupHeaderContent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ugelGroupHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.ugelGroupIconBox {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+}
+
+.ugelGroupIconGeneral {
+  color: #047857;
+  background: #d1fae5;
+}
+
+.ugelGroupIconSpecific {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.ugelGroupTitle {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #1e293b;
+  letter-spacing: 0.03em;
+}
+
+.ugelGroupCountBadge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #475569;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+}
+
+.ugelGroupQuickBtn {
+  padding: 0.24rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ugelGroupQuickBtn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.ugelGroupQuickBtnActive {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.ugelGroupQuickBtnActive:hover {
+  background: #1e40af;
+  border-color: #1e40af;
+}

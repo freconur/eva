@@ -426,6 +426,8 @@ const Reportes = () => {
     exportarExcel: true,
     generarPdfPreguntas: true,
     actualizarRespuestas: false,
+    verAlternativasMatriz: false,
+    verRespuestaCorrecta: false,
   });
   const [isAuditing, setIsAuditing] = useState(false);
 
@@ -452,6 +454,8 @@ const Reportes = () => {
               exportarExcel: data.accionesDocente.exportarExcel !== false,
               generarPdfPreguntas: data.accionesDocente.generarPdfPreguntas !== false,
               actualizarRespuestas: Boolean(data.accionesDocente.actualizarRespuestas),
+              verAlternativasMatriz: Boolean(data.accionesDocente.verAlternativasMatriz),
+              verRespuestaCorrecta: Boolean(data.accionesDocente.verRespuestaCorrecta),
             });
           }
         }
@@ -467,6 +471,9 @@ const Reportes = () => {
   const allowExportExcel = isAuditing || accionesDocente.exportarExcel !== false;
   const allowGenerarPdfPreguntas = isAuditing || accionesDocente.generarPdfPreguntas !== false;
   const allowActualizarRespuestas = Boolean(accionesDocente.actualizarRespuestas);
+  // Sin bypass de isAuditing para que al auditar a un docente se vea exactamente el bloqueo real
+  const allowVerAlternativasMatriz = Boolean(accionesDocente.verAlternativasMatriz);
+  const allowVerRespuestaCorrecta = Boolean(accionesDocente.verRespuestaCorrecta);
   const hasAnyDocenteAction = allowExportGrillaPdf || allowExportExcel || allowGenerarPdfPreguntas;
   const canUseDemo = Boolean(
     isAuditing ||
@@ -512,10 +519,14 @@ const Reportes = () => {
     showPuntaje: true,
     showNivel: true,
     showDniDocente: false,
+    showAlternativas: true,
   });
 
   const toggleColumna = (col: keyof ColumnasVisiblesState) => {
-    setColumnasVisibles((prev) => ({ ...prev, [col]: !prev[col] }));
+    setColumnasVisibles((prev) => ({
+      ...prev,
+      [col]: col === 'showAlternativas' ? !(prev[col] ?? true) : !prev[col],
+    }));
   };
 
   // Evaluaciones DB para comparativa
@@ -1152,7 +1163,17 @@ const Reportes = () => {
           evaluacion={evaluacion}
           availableSections={availableSections}
           isDirectorRol={false}
-          columnasVisibles={columnasVisibles}
+          columnasVisibles={
+            allowVerAlternativasMatriz
+              ? columnasVisibles
+              : {
+                  showRC: columnasVisibles.showRC,
+                  showTP: columnasVisibles.showTP,
+                  showPuntaje: columnasVisibles.showPuntaje,
+                  showNivel: columnasVisibles.showNivel,
+                  showDniDocente: columnasVisibles.showDniDocente,
+                }
+          }
           onToggleColumna={toggleColumna}
           onLimpiarFiltros={handleLimpiarFiltros}
         />
@@ -1222,13 +1243,17 @@ const Reportes = () => {
               ? `/docentes/evaluaciones/tercerNivel/pruebas/prueba/reporte/actualizar-evaluacion?idExamen=${idExamen}&mes=${monthSelected}`
               : ''
           }
+          allowVerAlternativas={allowVerAlternativasMatriz}
+          allowVerRespuestaCorrecta={allowVerRespuestaCorrecta}
           customColumns={{
             showPuntaje: columnasVisibles.showPuntaje,
             showNivel: columnasVisibles.showNivel,
             showRC: columnasVisibles.showRC,
             showTP: columnasVisibles.showTP,
             showDniDocente: false,
+            showAlternativas: allowVerAlternativasMatriz ? columnasVisibles.showAlternativas : false,
           }}
+          onToggleAlternativas={allowVerAlternativasMatriz ? () => toggleColumna('showAlternativas') : undefined}
           className={styles.tableSection}
           currentPage={Number(route.query.page) || 1}
           itemsPerPage={

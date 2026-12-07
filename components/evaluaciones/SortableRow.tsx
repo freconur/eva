@@ -11,8 +11,12 @@ import {
   MdContentCopy,
   MdLock,
   MdCheck,
+  MdCheckCircle,
+  MdCancel,
+  MdMoreVert,
+  MdKeyboardArrowDown,
 } from 'react-icons/md'
-import { RiLoader4Line, RiMapPin2Line } from 'react-icons/ri'
+import { RiLoader4Line, RiMapPin2Line, RiGlobalLine } from 'react-icons/ri'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider"
@@ -31,6 +35,7 @@ export interface SortableRowProps {
   puedeAcceder: boolean
   gradoObj: any
   nivelGrado: string
+  categoriaNombre?: string
   currentYear: string
   editingMonth: boolean
   editingMonthId: string
@@ -56,6 +61,119 @@ export interface SortableRowProps {
   isSelected?: boolean
   onToggleSelect?: (id: string) => void
   searchQuery?: string
+  isDragDisabled?: boolean
+  onSelectUgelFilter?: (ugelId: string) => void
+}
+
+function useFloatingDropdown(isDragging: boolean, defaultWidth: number, defaultHeight: number) {
+  const [isOpen, setIsOpen] = useState(false)
+  const [pos, setPos] = useState<{
+    top: number
+    left: number
+    placement: 'top' | 'bottom'
+  } | null>(null)
+  const triggerWrapRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const calculatePosition = useCallback(() => {
+    if (!triggerWrapRef.current) return
+    const rect = triggerWrapRef.current.getBoundingClientRect()
+    const menuHeight = menuRef.current ? menuRef.current.offsetHeight : defaultHeight
+    const menuWidth = menuRef.current ? menuRef.current.offsetWidth : defaultWidth
+
+    const spaceBelow = window.innerHeight - rect.bottom
+    const spaceAbove = rect.top
+    const openUpward = spaceBelow < menuHeight + 12 && spaceAbove > spaceBelow
+
+    let left = rect.left
+    if (left + menuWidth > window.innerWidth - 12) {
+      left = Math.max(12, rect.right - menuWidth)
+    }
+    if (left + menuWidth > window.innerWidth - 12) {
+      left = Math.max(12, window.innerWidth - menuWidth - 12)
+    }
+
+    const top = openUpward
+      ? Math.max(10, rect.top - menuHeight - 6)
+      : Math.min(window.innerHeight - menuHeight - 10, rect.bottom + 6)
+
+    setPos({
+      top,
+      left,
+      placement: openUpward ? 'top' : 'bottom',
+    })
+  }, [defaultHeight, defaultWidth])
+
+  const toggle = useCallback(() => {
+    setIsOpen((prev) => {
+      const next = !prev
+      if (next) {
+        calculatePosition()
+      }
+      return next
+    })
+  }, [calculatePosition])
+
+  const close = useCallback(() => {
+    setIsOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (isOpen && menuRef.current) {
+      calculatePosition()
+    }
+  }, [isOpen, calculatePosition])
+
+  useEffect(() => {
+    if (isDragging) {
+      setIsOpen(false)
+    }
+  }, [isDragging])
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    calculatePosition()
+
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (
+        triggerWrapRef.current &&
+        !triggerWrapRef.current.contains(target) &&
+        menuRef.current &&
+        !menuRef.current.contains(target)
+      ) {
+        setIsOpen(false)
+      }
+    }
+
+    const handleScrollOrResize = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return
+      }
+      setIsOpen(false)
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick)
+    window.addEventListener('scroll', handleScrollOrResize, true)
+    window.addEventListener('resize', handleScrollOrResize)
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener('scroll', handleScrollOrResize, true)
+      window.removeEventListener('resize', handleScrollOrResize)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isOpen, calculatePosition])
+
+  return { isOpen, pos, triggerWrapRef, menuRef, toggle, close }
 }
 
 const SortableRow = ({
@@ -63,6 +181,7 @@ const SortableRow = ({
   puedeAcceder,
   gradoObj,
   nivelGrado,
+  categoriaNombre,
   currentYear,
   editingMonth,
   editingMonthId,
@@ -88,6 +207,8 @@ const SortableRow = ({
   isSelected,
   onToggleSelect,
   searchQuery,
+  isDragDisabled = false,
+  onSelectUgelFilter,
 }: SortableRowProps) => {
   const {
     attributes,
@@ -96,132 +217,34 @@ const SortableRow = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: eva.id })
+  } = useSortable({ id: eva.id, disabled: isDragDisabled })
 
-  const [showEstadoMenu, setShowEstadoMenu] = useState(false)
-  const [dropdownPos, setDropdownPos] = useState<{
-    top: number
-    left: number
-    placement: 'top' | 'bottom'
-  } | null>(null)
   const [mounted, setMounted] = useState(false)
-
-  const estadoMenuRef = useRef<HTMLDivElement>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const estadoMenu = useFloatingDropdown(isDragging, 275, 230)
+  const accionesMenu = useFloatingDropdown(isDragging, 240, 210)
 
   useEffect(() => {
     setMounted(true)
   }, [])
 
-  const calculateDropdownPosition = useCallback(() => {
-    if (!estadoMenuRef.current) return
-    const rect = estadoMenuRef.current.getBoundingClientRect()
-    const menuEl = dropdownRef.current
-    const menuHeight = menuEl ? menuEl.offsetHeight : 230
-    const menuWidth = menuEl ? menuEl.offsetWidth : 275
-
-    const spaceBelow = window.innerHeight - rect.bottom
-    const spaceAbove = rect.top
-
-    // Si no hay suficiente espacio abajo (menos de menuHeight + 12px) y arriba hay más espacio, abrir hacia arriba (dropup)
-    const openUpward = spaceBelow < menuHeight + 12 && spaceAbove > spaceBelow
-
-    // Alinear horizontalmente a la izquierda del botón de estado
-    let left = rect.left
-    if (left + menuWidth > window.innerWidth - 12) {
-      left = Math.max(12, rect.right - menuWidth)
-    }
-    if (left + menuWidth > window.innerWidth - 12) {
-      left = Math.max(12, window.innerWidth - menuWidth - 12)
-    }
-
-    const top = openUpward
-      ? Math.max(10, rect.top - menuHeight - 6)
-      : Math.min(window.innerHeight - menuHeight - 10, rect.bottom + 6)
-
-    setDropdownPos({
-      top,
-      left,
-      placement: openUpward ? 'top' : 'bottom',
-    })
-  }, [])
-
-  const toggleEstadoMenu = () => {
-    setShowEstadoMenu((prev) => {
-      const next = !prev
-      if (next) {
-        calculateDropdownPosition()
-      }
-      return next
-    })
-  }
-
-  // Refinar la posición una vez que el dropdown se monta en el DOM para medir su altura exacta
-  useEffect(() => {
-    if (showEstadoMenu && dropdownRef.current) {
-      calculateDropdownPosition()
-    }
-  }, [showEstadoMenu, calculateDropdownPosition])
-
-  // Cerrar el menú si la fila comienza a arrastrarse
-  useEffect(() => {
-    if (isDragging) {
-      setShowEstadoMenu(false)
-    }
-  }, [isDragging])
-
-  // Cierre por click exterior, scroll, resize o Escape
-  useEffect(() => {
-    if (!showEstadoMenu) return
-
-    calculateDropdownPosition()
-
-    const handleOutsideClick = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (
-        estadoMenuRef.current &&
-        !estadoMenuRef.current.contains(target) &&
-        dropdownRef.current &&
-        !dropdownRef.current.contains(target)
-      ) {
-        setShowEstadoMenu(false)
-      }
-    }
-
-    const handleScrollOrResize = (e: Event) => {
-      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) {
-        return
-      }
-      setShowEstadoMenu(false)
-    }
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowEstadoMenu(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleOutsideClick)
-    window.addEventListener('scroll', handleScrollOrResize, true)
-    window.addEventListener('resize', handleScrollOrResize)
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
-      window.removeEventListener('scroll', handleScrollOrResize, true)
-      window.removeEventListener('resize', handleScrollOrResize)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [showEstadoMenu, calculateDropdownPosition])
-
   const handleSelectEstado = async (nuevoEstado: 'activa' | 'cerrada' | 'inactiva') => {
-    setShowEstadoMenu(false)
+    estadoMenu.close()
     if (onChangeEstado) {
       await onChangeEstado(eva, nuevoEstado)
     } else {
       await toggleActiveStatus(eva)
     }
   }
+
+  const hasNivelesConfigured =
+    eva.nivelYPuntaje !== undefined &&
+    (!Array.isArray(eva.nivelYPuntaje) || eva.nivelYPuntaje.length > 0)
+  const nivelesCount = Array.isArray(eva.nivelYPuntaje) ? eva.nivelYPuntaje.length : 0
+  const nivelesStatusLabel = hasNivelesConfigured
+    ? `Niveles configurados (${nivelesCount})`
+    : eva.nivelYPuntaje === undefined
+      ? 'Niveles sin configurar (Undefined)'
+      : 'Niveles sin configurar (Vacío)'
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -258,7 +281,7 @@ const SortableRow = ({
       )}
       {selectedGrado !== 'all' && (
         <td className={styles.tableCell} style={{ width: '40px', paddingRight: 0 }}>
-          {!isSearchActive && (
+          {!isSearchActive && !isDragDisabled && (
             <div
               {...attributes}
               {...listeners}
@@ -284,19 +307,35 @@ const SortableRow = ({
       )}
       {visibleColumns.niveles && (
         <td className={styles.tableCell}>
-          <div
-            className={`${styles.nivelesContainer} ${puedeAcceder ? styles.nivelesContainerClickable : ''}`}
-            onClick={puedeAcceder ? () => handleOpenPuntuacionModal(eva) : undefined}
-            title={puedeAcceder ? "Ver o configurar niveles y puntuaciones" : undefined}
-          >
-            {eva.nivelYPuntaje === undefined ? (
-              <span style={{ color: '#ef4444', fontSize: '0.85rem', fontWeight: 500 }}>Undefined</span>
-            ) : Array.isArray(eva.nivelYPuntaje) && eva.nivelYPuntaje.length === 0 ? (
-              <span style={{ color: '#f59e0b', fontSize: '0.85rem', fontWeight: 500 }}>Vacío</span>
-            ) : (
-              <span style={{ color: '#10b981', fontSize: '0.85rem', fontWeight: 500 }}>Con data ({eva.nivelYPuntaje.length})</span>
-            )}
-          </div>
+          {puedeAcceder ? (
+            <button
+              type="button"
+              className={`${styles.nivelesStatusBtn} ${hasNivelesConfigured ? styles.nivelesStatusConfigured : styles.nivelesStatusUnconfigured}`}
+              onClick={() => handleOpenPuntuacionModal(eva)}
+              title={`${nivelesStatusLabel} — Clic para ver o configurar`}
+              aria-label={nivelesStatusLabel}
+              data-testid={hasNivelesConfigured ? 'niveles-status-configured' : 'niveles-status-unconfigured'}
+            >
+              {hasNivelesConfigured ? (
+                <MdCheckCircle className={styles.nivelesStatusIcon} />
+              ) : (
+                <MdCancel className={styles.nivelesStatusIcon} />
+              )}
+            </button>
+          ) : (
+            <span
+              className={`${styles.nivelesStatusBtn} ${hasNivelesConfigured ? styles.nivelesStatusConfigured : styles.nivelesStatusUnconfigured}`}
+              title={nivelesStatusLabel}
+              aria-label={nivelesStatusLabel}
+              data-testid={hasNivelesConfigured ? 'niveles-status-configured' : 'niveles-status-unconfigured'}
+            >
+              {hasNivelesConfigured ? (
+                <MdCheckCircle className={styles.nivelesStatusIcon} />
+              ) : (
+                <MdCancel className={styles.nivelesStatusIcon} />
+              )}
+            </span>
+          )}
         </td>
       )}
       {visibleColumns.nombre && (
@@ -311,7 +350,7 @@ const SortableRow = ({
                 <HighlightMatch text={eva.nombre || ''} query={searchQuery} />
               </span>
             )}
-            {eva.ugels && Array.isArray(eva.ugels) && eva.ugels.length > 0 && (
+            {visibleColumns.alcance === false && eva.ugels && Array.isArray(eva.ugels) && eva.ugels.length > 0 && (
               <span
                 style={{
                   display: 'inline-flex',
@@ -340,6 +379,65 @@ const SortableRow = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
             <span style={{ fontWeight: 600 }}>{gradoObj?.nombre || `Grado ${eva.grado}`}</span>
             <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{nivelGrado}</span>
+          </div>
+        </td>
+      )}
+      {(visibleColumns.categoria ?? true) && (
+        <td className={styles.tableCell}>
+          {categoriaNombre ? (
+            <span className={styles.categoriaBadge} title={categoriaNombre.toUpperCase()}>
+              {categoriaNombre.toUpperCase()}
+            </span>
+          ) : (
+            <span className={styles.categoriaEmpty}>Sin área</span>
+          )}
+        </td>
+      )}
+      {(visibleColumns.alcance ?? true) && (
+        <td className={styles.tableCell}>
+          <div className={styles.alcanceCellWrap}>
+            {!Array.isArray(eva.ugels) || eva.ugels.length === 0 ? (
+              <span
+                className={styles.alcanceBadgeGeneral}
+                title="Disponible para todas las UGELs"
+              >
+                <RiGlobalLine style={{ fontSize: '0.85rem' }} />
+                <span>Todas las UGELs</span>
+              </span>
+            ) : eva.ugels.length <= 2 ? (
+              eva.ugels.map((u: any) => {
+                const label = (regionTexto(u) || `UGEL ${u}`).toUpperCase()
+                return onSelectUgelFilter ? (
+                  <button
+                    key={String(u)}
+                    type="button"
+                    onClick={() => onSelectUgelFilter(String(u))}
+                    className={styles.alcanceBadgeSpecific}
+                    title={`Exclusiva para ${label} — Clic para filtrar`}
+                  >
+                    <RiMapPin2Line style={{ fontSize: '0.8rem' }} />
+                    <span>{label}</span>
+                  </button>
+                ) : (
+                  <span
+                    key={String(u)}
+                    className={styles.alcanceBadgeSpecific}
+                    title={`Exclusiva para ${label}`}
+                  >
+                    <RiMapPin2Line style={{ fontSize: '0.8rem' }} />
+                    <span>{label}</span>
+                  </span>
+                )
+              })
+            ) : (
+              <span
+                className={styles.alcanceBadgeMultiple}
+                title={`Exclusiva para: ${getUgelsTexto(eva.ugels)}`}
+              >
+                <RiMapPin2Line style={{ fontSize: '0.82rem' }} />
+                <span>{eva.ugels.length} UGELs</span>
+              </span>
+            )}
           </div>
         </td>
       )}
@@ -416,11 +514,11 @@ const SortableRow = ({
           {!puedeAcceder ? (
             <span className={styles.inactiveIcon} style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>🔒 Sin acceso</span>
           ) : (
-            <div ref={estadoMenuRef} style={{ display: 'inline-block', position: 'relative' }}>
+            <div ref={estadoMenu.triggerWrapRef} style={{ display: 'inline-block', position: 'relative' }}>
               {isActiva ? (
                 <button
                   type="button"
-                  onClick={toggleEstadoMenu}
+                  onClick={estadoMenu.toggle}
                   className={`${styles.actionIcon} ${styles.activeIcon}`}
                   title="Evaluación Activa (Abierta para calificar) - Clic para cambiar estado"
                   aria-label="Estado activa. Clic para cambiar estado."
@@ -430,7 +528,7 @@ const SortableRow = ({
               ) : isCerrada ? (
                 <button
                   type="button"
-                  onClick={toggleEstadoMenu}
+                  onClick={estadoMenu.toggle}
                   className={`${styles.actionIcon} ${styles.cerradaIcon}`}
                   title="Evaluación Cerrada (Solo lectura, visible para docentes) - Clic para cambiar estado"
                   aria-label="Estado cerrada solo lectura. Clic para cambiar estado."
@@ -440,7 +538,7 @@ const SortableRow = ({
               ) : (
                 <button
                   type="button"
-                  onClick={toggleEstadoMenu}
+                  onClick={estadoMenu.toggle}
                   className={`${styles.actionIcon} ${styles.inactiveIcon}`}
                   title="Evaluación Inactiva (Oculta para docentes) - Clic para cambiar estado"
                   aria-label="Estado inactiva. Clic para cambiar estado."
@@ -449,14 +547,14 @@ const SortableRow = ({
                 </button>
               )}
 
-              {mounted && showEstadoMenu && dropdownPos && typeof document !== 'undefined' && createPortal(
+              {mounted && estadoMenu.isOpen && estadoMenu.pos && typeof document !== 'undefined' && createPortal(
                 <div
-                  ref={dropdownRef}
-                  className={`${styles.estadoDropdownMenu} ${dropdownPos.placement === 'top' ? styles.estadoDropdownDropup : ''}`}
+                  ref={estadoMenu.menuRef}
+                  className={`${styles.estadoDropdownMenu} ${estadoMenu.pos.placement === 'top' ? styles.estadoDropdownDropup : ''}`}
                   style={{
                     position: 'fixed',
-                    top: `${dropdownPos.top}px`,
-                    left: `${dropdownPos.left}px`,
+                    top: `${estadoMenu.pos.top}px`,
+                    left: `${estadoMenu.pos.left}px`,
                     zIndex: 9999,
                   }}
                 >
@@ -533,31 +631,97 @@ const SortableRow = ({
       {visibleColumns.acciones && (
         <td>
           {puedeAcceder && currentUserData?.perfil?.rol === 4 ? (
-            <div className={styles.actionsContainer}>
-              {!eva.realtimeEnabled && <ConsolidationAction eva={eva} />}
-              <MdContentCopy
-                onClick={() => handleOpenDuplicateModal && handleOpenDuplicateModal(eva)}
-                className={`${styles.actionIcon} ${styles.copyIcon}`}
-                title="Duplicar evaluación (copiar preguntas y respuestas)"
+            <div ref={accionesMenu.triggerWrapRef} className={styles.accionesDropdownWrap}>
+              <button
+                type="button"
+                onClick={accionesMenu.toggle}
+                className={`${styles.accionesDropdownTrigger} ${accionesMenu.isOpen ? styles.accionesDropdownTriggerOpen : ''}`}
+                aria-expanded={accionesMenu.isOpen}
+                aria-label={`Acciones para ${eva.nombre || 'evaluación'}`}
                 data-tour="tour-btn-duplicate-single"
-              />
-              <MdEditSquare
-                onClick={() => {
-                  setNameEva(`${eva.nombre}`)
-                  handleShowInputUpdate()
-                  setIdEva(`${eva.id}`)
-                }}
-                className={`${styles.actionIcon} ${styles.editIcon}`}
-                title="Editar evaluación"
-              />
-              <MdDeleteForever
-                onClick={() => {
-                  handleShowModalDelete()
-                  setIdEva(`${eva.id}`)
-                }}
-                className={`${styles.actionIcon} ${styles.deleteIcon}`}
-                title="Eliminar evaluación"
-              />
+              >
+                <MdMoreVert className={styles.accionesTriggerDots} />
+                <span>Acciones</span>
+                <MdKeyboardArrowDown
+                  className={`${styles.accionesDropdownChevron} ${accionesMenu.isOpen ? styles.accionesDropdownChevronOpen : ''}`}
+                />
+              </button>
+
+              {mounted && accionesMenu.isOpen && accionesMenu.pos && typeof document !== 'undefined' && createPortal(
+                <div
+                  ref={accionesMenu.menuRef}
+                  className={`${styles.accionesDropdownMenu} ${accionesMenu.pos.placement === 'top' ? styles.estadoDropdownDropup : ''}`}
+                  style={{
+                    position: 'fixed',
+                    top: `${accionesMenu.pos.top}px`,
+                    left: `${accionesMenu.pos.left}px`,
+                    zIndex: 9999,
+                  }}
+                >
+                  <div className={styles.accionesDropdownHeader}>
+                    <span>Acciones de Evaluación</span>
+                  </div>
+
+                  {!eva.realtimeEnabled && <ConsolidationAction eva={eva} menuItem />}
+
+                  <button
+                    type="button"
+                    className={styles.accionesDropdownOption}
+                    onClick={() => {
+                      accionesMenu.close()
+                      handleOpenDuplicateModal && handleOpenDuplicateModal(eva)
+                    }}
+                  >
+                    <div className={styles.accionesOptionIconBox} style={{ color: '#4f46e5', background: 'rgba(99, 102, 241, 0.1)' }}>
+                      <MdContentCopy />
+                    </div>
+                    <div className={styles.estadoOptionTextBox}>
+                      <span className={styles.estadoOptionTitle}>Duplicar</span>
+                      <span className={styles.estadoOptionDesc}>Copiar preguntas y respuestas</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={styles.accionesDropdownOption}
+                    onClick={() => {
+                      accionesMenu.close()
+                      setNameEva(`${eva.nombre}`)
+                      handleShowInputUpdate()
+                      setIdEva(`${eva.id}`)
+                    }}
+                  >
+                    <div className={styles.accionesOptionIconBox} style={{ color: '#d97706', background: 'rgba(245, 158, 11, 0.12)' }}>
+                      <MdEditSquare />
+                    </div>
+                    <div className={styles.estadoOptionTextBox}>
+                      <span className={styles.estadoOptionTitle}>Editar</span>
+                      <span className={styles.estadoOptionDesc}>Modificar nombre y categoría</span>
+                    </div>
+                  </button>
+
+                  <div className={styles.accionesDropdownDivider} />
+
+                  <button
+                    type="button"
+                    className={`${styles.accionesDropdownOption} ${styles.accionesDropdownOptionDanger}`}
+                    onClick={() => {
+                      accionesMenu.close()
+                      handleShowModalDelete()
+                      setIdEva(`${eva.id}`)
+                    }}
+                  >
+                    <div className={styles.accionesOptionIconBox} style={{ color: '#dc2626', background: 'rgba(239, 68, 68, 0.1)' }}>
+                      <MdDeleteForever />
+                    </div>
+                    <div className={styles.estadoOptionTextBox}>
+                      <span className={styles.accionesOptionTitleDanger}>Eliminar</span>
+                      <span className={styles.estadoOptionDesc}>Borrar evaluación permanentemente</span>
+                    </div>
+                  </button>
+                </div>,
+                document.body
+              )}
             </div>
           ) : null}
         </td>

@@ -14,6 +14,9 @@ const mockBatchSet = jest.fn()
 const mockBatchUpdate = jest.fn()
 const mockBatchCommit = jest.fn()
 const mockSetDoc = jest.fn()
+const mockUpdateDoc = jest.fn()
+const mockDeleteDoc = jest.fn()
+const mockOnSnapshot = jest.fn()
 
 jest.mock('firebase/firestore', () => ({
   getFirestore: jest.fn(() => ({})),
@@ -22,8 +25,8 @@ jest.mock('firebase/firestore', () => ({
   getDoc: (ref: any) => mockGetDoc(ref),
   getDocs: (ref: any) => mockGetDocs(ref),
   setDoc: (...args: any[]) => mockSetDoc(...args),
-  deleteDoc: jest.fn(),
-  updateDoc: jest.fn(),
+  deleteDoc: (...args: any[]) => mockDeleteDoc(...args),
+  updateDoc: (...args: any[]) => mockUpdateDoc(...args),
   increment: jest.fn(),
   orderBy: jest.fn(),
   query: jest.fn((coll) => coll),
@@ -34,7 +37,7 @@ jest.mock('firebase/firestore', () => ({
     update: mockBatchUpdate,
     commit: mockBatchCommit,
   })),
-  onSnapshot: jest.fn(),
+  onSnapshot: (...args: any[]) => mockOnSnapshot(...args),
   runTransaction: jest.fn(),
 }))
 
@@ -281,5 +284,168 @@ describe('useAgregarEvaluaciones - duplicarEvaluacion', () => {
     expect(
       generarNuevoNombreEvaluacion('1ero matematica', targetDate)
     ).toBe('1ero matematica 15.10.2026')
+  })
+})
+
+describe('useAgregarEvaluaciones - caché centinela y actualización reactiva', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    window.localStorage.clear()
+    mockSetDoc.mockResolvedValue(undefined)
+    mockUpdateDoc.mockResolvedValue(undefined)
+    mockDeleteDoc.mockResolvedValue(undefined)
+  })
+
+  test('getEvaluacionesWithSentinel usa caché local cuando el centinela coincide y evita getDocs de evaluaciones', async () => {
+    const cachedList = [
+      { id: 'eva-cached-1', nombre: 'Matemática Marzo', categoria: 1, mesDelExamen: '2' },
+    ]
+    window.localStorage.setItem('evaluaciones_list_cache', JSON.stringify(cachedList))
+    window.localStorage.setItem('evaluaciones_list_sentinel', '1700000111')
+
+    const mockUnsub = jest.fn()
+    mockOnSnapshot.mockImplementation((_ref, onNext) => {
+      onNext({
+        exists: () => true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          lastUpdate: { toMillis: () => 1700000111 },
+          lastMutationId: 'other-session-same-version',
+        }),
+      })
+      return mockUnsub
+    })
+
+    const { result } = renderHook(() => useAgregarEvaluaciones())
+    let unsub: (() => void) | undefined
+    act(() => {
+      unsub = result.current.getEvaluacionesWithSentinel()
+    })
+
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: AppAction.EVALUACIONES,
+      payload: cachedList,
+    })
+    expect(mockGetDocs).not.toHaveBeenCalled()
+    expect(typeof unsub).toBe('function')
+  })
+
+  test('getEvaluacionesWithSentinel recarga desde Firestore cuando otra sesión actualiza el centinela', async () => {
+    window.localStorage.setItem(
+      'evaluaciones_list_cache',
+      JSON.stringify([{ id: 'eva-1', nombre: 'Vieja' }])
+    )
+    window.localStorage.setItem('evaluaciones_list_sentinel', '1700000100')
+
+    const freshDocs = [
+      { id: 'eva-1', data: () => ({ nombre: 'Actualizada Externamente', categoria: 3 }) },
+    ]
+    mockGetDocs.mockResolvedValueOnce(freshDocs)
+
+    mockOnSnapshot.mockImplementation((_ref, onNext) => {
+      onNext({
+        exists: () => true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          lastUpdate: { toMillis: () => 1700000999 },
+          lastMutationId: 'external_admin_mutation',
+        }),
+      })
+      return jest.fn()
+    })
+
+    const { result } = renderHook(() => useAgregarEvaluaciones())
+    await act(async () => {
+      result.current.getEvaluacionesWithSentinel()
+      await Promise.resolve()
+    })
+
+    expect(mockGetDocs).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(window.localStorage.getItem('evaluaciones_list_cache') || '[]')).toEqual([
+      { id: 'eva-1', nombre: 'Actualizada Externamente', categoria: 3 },
+    ])
+    expect(window.localStorage.getItem('evaluaciones_list_sentinel')).toBe('1700000999')
+  })
+
+  test('updateEvaluacion actualiza estado local y caché inmediatamente y marca mutación local en el centinela', async () => {
+    const initialList = [
+      { id: 'eva-edit-1', nombre: 'Eval Orig', grado: 1, categoria: 1, mesDelExamen: '2', añoDelExamen: '2026' },
+    ]
+    window.localStorage.setItem('evaluaciones_list_cache', JSON.stringify(initialList))
+    window.localStorage.setItem('evaluaciones_list_sentinel', '1700000100')
+
+    let snapshotCb: any = null
+    mockOnSnapshot.mockImplementation((_ref, onNext) => {
+      snapshotCb = onNext
+      return jest.fn()
+    })
+
+    const { result } = renderHook(() => useAgregarEvaluaciones())
+    act(() => {
+      result.current.getEvaluacionesWithSentinel()
+    })
+
+    await act(async () => {
+      await result.current.updateEvaluacion(
+        { nombre: 'Eval Editada', categoria: 4, mesDelExamen: '9', añoDelExamen: '2026' } as any,
+        'eva-edit-1'
+      )
+    })
+
+    // Verifica actualización optimista inmediata en estado y localStorage
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: AppAction.EVALUACIONES,
+      payload: [
+        {
+          id: 'eva-edit-1',
+          nombre: 'Eval Editada',
+          grado: 1,
+          categoria: 4,
+          mesDelExamen: '9',
+          añoDelExamen: '2026',
+        },
+      ],
+    })
+    const cachedAfterEdit = JSON.parse(window.localStorage.getItem('evaluaciones_list_cache') || '[]')
+    expect(cachedAfterEdit[0].categoria).toBe(4)
+    expect(cachedAfterEdit[0].mesDelExamen).toBe('9')
+
+    // Verifica que se escribió lastMutationId en el centinela y al regresar el snapshot no re-lee evaluaciones
+    const sentinelPayload = mockSetDoc.mock.calls[0][1]
+    expect(sentinelPayload.lastMutationId).toBeDefined()
+
+    act(() => {
+      snapshotCb({
+        exists: () => true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          lastUpdate: { toMillis: () => 1700000555 },
+          lastMutationId: sentinelPayload.lastMutationId,
+        }),
+      })
+    })
+
+    expect(mockGetDocs).not.toHaveBeenCalled()
+    expect(window.localStorage.getItem('evaluaciones_list_sentinel')).toBe('1700000555')
+  })
+
+  test('deleteEvaluacion elimina de caché local y estado inmediatamente', async () => {
+    window.localStorage.setItem(
+      'evaluaciones_list_cache',
+      JSON.stringify([
+        { id: 'eva-1', nombre: 'Uno' },
+        { id: 'eva-2', nombre: 'Dos' },
+      ])
+    )
+
+    const { result } = renderHook(() => useAgregarEvaluaciones())
+    await act(async () => {
+      await result.current.deleteEvaluacion('eva-1')
+    })
+
+    expect(mockDeleteDoc).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(window.localStorage.getItem('evaluaciones_list_cache') || '[]')).toEqual([
+      { id: 'eva-2', nombre: 'Dos' },
+    ])
   })
 })

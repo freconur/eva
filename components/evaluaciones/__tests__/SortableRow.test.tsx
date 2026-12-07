@@ -16,6 +16,8 @@ jest.mock('@/firebase/firebase.config', () => ({
 }))
 
 import SortableRow from '../SortableRow'
+import EvaluacionesTableBodyRows from '../EvaluacionesTableBodyRows'
+import { groupEvaluacionesByUgel } from '@/features/utils/ugelOrganization'
 
 // Mock dnd-kit
 jest.mock('@dnd-kit/sortable', () => ({
@@ -69,11 +71,13 @@ describe('SortableRow - Dropdown de Estado', () => {
     setIdEva: jest.fn(),
     handleShowModalDelete: jest.fn(),
     currentUserData: { perfil: { rol: 4 } },
+    categoriaNombre: 'Matemática',
     visibleColumns: {
       id: true,
       niveles: true,
       nombre: true,
       grado: true,
+      categoria: true,
       fecha: true,
       estado: true,
       reporte: true,
@@ -155,5 +159,274 @@ describe('SortableRow - Dropdown de Estado', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByText('Estado para Docentes')).not.toBeInTheDocument()
+  })
+})
+
+describe('SortableRow - Categoría, Niveles e Acciones Custom Dropdown', () => {
+  const defaultEva = {
+    id: 'eva-test-2',
+    nombre: 'Evaluación Comunicación',
+    active: true,
+    cerrada: false,
+    grado: 2,
+    mesDelExamen: '5',
+    añoDelExamen: '2026',
+    nivelYPuntaje: undefined,
+  }
+
+  const createProps = (overrides: Record<string, any> = {}) => ({
+    eva: defaultEva,
+    puedeAcceder: true,
+    gradoObj: { grado: 2, nombre: '2° Grado de Primaria' },
+    nivelGrado: 'Primaria',
+    categoriaNombre: 'Comunicación',
+    currentYear: '2026',
+    editingMonth: false,
+    editingMonthId: '',
+    dataEvaluacion: {},
+    setDataEvaluacion: jest.fn(),
+    updatingMonth: false,
+    handleSaveMonth: jest.fn(),
+    handleCancelEditMonth: jest.fn(),
+    handleEditMonth: jest.fn(),
+    handleCopyId: jest.fn(),
+    toggleActiveStatus: jest.fn(),
+    onChangeEstado: jest.fn(),
+    handleShowInputUpdate: jest.fn(),
+    setNameEva: jest.fn(),
+    setIdEva: jest.fn(),
+    handleShowModalDelete: jest.fn(),
+    currentUserData: { perfil: { rol: 4 } },
+    visibleColumns: {
+      id: true,
+      niveles: true,
+      nombre: true,
+      grado: true,
+      categoria: true,
+      fecha: true,
+      estado: true,
+      reporte: true,
+      acciones: true,
+    },
+    selectedGrado: 'all',
+    handleOpenPuntuacionModal: jest.fn(),
+    handleOpenDuplicateModal: jest.fn(),
+    isEnMatriz: false,
+    isSelected: false,
+    onToggleSelect: jest.fn(),
+    searchQuery: '',
+    ...overrides,
+  })
+
+  it('muestra la columna de área/categoría cuando tiene valor o el placeholder "Sin área"', () => {
+    const { rerender } = render(
+      <table>
+        <tbody>
+          <SortableRow {...createProps({ categoriaNombre: 'Personal Social' })} />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByText('PERSONAL SOCIAL')).toBeInTheDocument()
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow {...createProps({ categoriaNombre: '' })} />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByText('Sin área')).toBeInTheDocument()
+  })
+
+  it('muestra ícono de niveles sin configurar vs configurado y abre el modal al hacer clic', () => {
+    const openPuntuacionMock = jest.fn()
+    const { rerender } = render(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, nivelYPuntaje: undefined },
+              handleOpenPuntuacionModal: openPuntuacionMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+
+    expect(screen.queryByText(/Undefined/i)).not.toBeInTheDocument()
+    const unconfiguredBtn = screen.getByTestId('niveles-status-unconfigured')
+    expect(unconfiguredBtn).toBeInTheDocument()
+    fireEvent.click(unconfiguredBtn)
+    expect(openPuntuacionMock).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, nivelYPuntaje: [] },
+              handleOpenPuntuacionModal: openPuntuacionMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.queryByText(/Vacío/i)).not.toBeInTheDocument()
+    expect(screen.getByTestId('niveles-status-unconfigured')).toBeInTheDocument()
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, nivelYPuntaje: [{ nivel: 'Satisfactorio', min: 15, max: 20 }] },
+              handleOpenPuntuacionModal: openPuntuacionMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.queryByText(/Con data/i)).not.toBeInTheDocument()
+    expect(screen.getByTestId('niveles-status-configured')).toBeInTheDocument()
+  })
+
+  it('agrupa Duplicar, Editar y Eliminar en un dropdown custom y ejecuta cada acción', () => {
+    const props = createProps()
+    render(
+      <table>
+        <tbody>
+          <SortableRow {...props} />
+        </tbody>
+      </table>
+    )
+
+    const trigger = screen.getByRole('button', { name: /Acciones para Evaluación Comunicación/i })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Acciones de Evaluación')).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Acciones de Evaluación')).toBeInTheDocument()
+    expect(screen.getByTestId('mock-consolidation-action')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Duplicar'))
+    expect(props.handleOpenDuplicateModal).toHaveBeenCalledWith(props.eva)
+    expect(screen.queryByText('Acciones de Evaluación')).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByText('Editar'))
+    expect(props.setNameEva).toHaveBeenCalledWith('Evaluación Comunicación')
+    expect(props.handleShowInputUpdate).toHaveBeenCalledTimes(1)
+    expect(props.setIdEva).toHaveBeenCalledWith('eva-test-2')
+
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByText('Eliminar'))
+    expect(props.handleShowModalDelete).toHaveBeenCalledTimes(1)
+    expect(props.setIdEva).toHaveBeenCalledWith('eva-test-2')
+  })
+
+  it('cierra el dropdown custom de acciones con Escape', () => {
+    render(
+      <table>
+        <tbody>
+          <SortableRow {...createProps()} />
+        </tbody>
+      </table>
+    )
+
+    const trigger = screen.getByRole('button', { name: /Acciones para Evaluación Comunicación/i })
+    fireEvent.click(trigger)
+    expect(screen.getByText('Acciones de Evaluación')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByText('Acciones de Evaluación')).not.toBeInTheDocument()
+  })
+
+  it('muestra la columna Alcance / UGEL y permite filtrar por una UGEL específica al hacer clic', () => {
+    const onSelectUgelMock = jest.fn()
+    const { rerender } = render(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, ugels: [] },
+              visibleColumns: { ...createProps().visibleColumns, alcance: true },
+              onSelectUgelFilter: onSelectUgelMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByText('Todas las UGELs')).toBeInTheDocument()
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, ugels: [2] },
+              visibleColumns: { ...createProps().visibleColumns, alcance: true },
+              onSelectUgelFilter: onSelectUgelMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+
+    const ugelBtn = screen.getByRole('button', { name: /SAN ROMÁN/i })
+    expect(ugelBtn).toBeInTheDocument()
+    fireEvent.click(ugelBtn)
+    expect(onSelectUgelMock).toHaveBeenCalledWith('2')
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...createProps({
+              eva: { ...defaultEva, ugels: [1, 2, 3] },
+              visibleColumns: { ...createProps().visibleColumns, alcance: true },
+              onSelectUgelFilter: onSelectUgelMock,
+            })}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByText('3 UGELs')).toBeInTheDocument()
+  })
+
+  it('renderiza encabezados de grupo por UGEL cuando groupByUgel está activo', () => {
+    const items = [
+      { ...defaultEva, id: 'e1', nombre: 'Eval General', ugels: [] },
+      { ...defaultEva, id: 'e2', nombre: 'Eval San Román', ugels: [2] },
+    ]
+    const onFilterByUgel = jest.fn()
+    render(
+      <table>
+        <tbody>
+          <EvaluacionesTableBodyRows
+            orderedEvaluaciones={items}
+            groupByUgel={true}
+            groupedEvaluaciones={groupEvaluacionesByUgel(items)}
+            colSpan={5}
+            selectedUgel="all"
+            onFilterByUgel={onFilterByUgel}
+            renderRow={(eva) => (
+              <tr key={eva.id}>
+                <td>{eva.nombre}</td>
+              </tr>
+            )}
+          />
+        </tbody>
+      </table>
+    )
+
+    expect(screen.getByText('TODAS LAS UGELS (GENERALES)')).toBeInTheDocument()
+    expect(screen.getByText('SAN ROMÁN')).toBeInTheDocument()
+    expect(screen.getByText('Eval General')).toBeInTheDocument()
+    expect(screen.getByText('Eval San Román')).toBeInTheDocument()
+
+    const quickFilterBtns = screen.getAllByRole('button', { name: 'Solo este grupo' })
+    fireEvent.click(quickFilterBtns[1])
+    expect(onFilterByUgel).toHaveBeenCalledWith('2')
   })
 })

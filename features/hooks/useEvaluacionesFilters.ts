@@ -15,6 +15,11 @@ import {
   matchesEvaluationSearch,
   calculateEvaluationRelevance,
 } from '@/features/utils/searchEvaluaciones'
+import {
+  computeAvailableUgels,
+  groupEvaluacionesByUgel,
+  matchesUgelFilter,
+} from '@/features/utils/ugelOrganization'
 
 // Helper para mostrar nivel
 export const getNivelGrado = (gradoNum: number) => {
@@ -32,6 +37,8 @@ export const useEvaluacionesFilters = () => {
   const [selectedGrado, setSelectedGrado] = useState<string>('1')
   const [selectedMonth, setSelectedMonth] = useState<string>('')
   const [selectedCategoria, setSelectedCategoria] = useState<string>('all')
+  const [selectedUgel, setSelectedUgel] = useState<string>('all')
+  const [groupByUgel, setGroupByUgel] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [showYearMenu, setShowYearMenu] = useState<boolean>(false)
   const [showGradoMenu, setShowGradoMenu] = useState<boolean>(false)
@@ -43,6 +50,8 @@ export const useEvaluacionesFilters = () => {
     niveles: true,
     nombre: true,
     grado: true,
+    categoria: true,
+    alcance: true,
     fecha: true,
     estado: true,
     reporte: true,
@@ -135,7 +144,19 @@ export const useEvaluacionesFilters = () => {
         console.error("Error reading visible columns from localStorage:", e)
       }
     }
+    const savedGroupByUgel = localStorage.getItem('eva_group_by_ugel')
+    if (savedGroupByUgel === 'true') {
+      setGroupByUgel(true)
+    }
   }, [])
+
+  const toggleGroupByUgel = () => {
+    setGroupByUgel(prev => {
+      const next = !prev
+      localStorage.setItem('eva_group_by_ugel', String(next))
+      return next
+    })
+  }
 
   const toggleColumn = (colKey: string) => {
     const updated = { ...visibleColumns, [colKey]: !visibleColumns[colKey] }
@@ -162,6 +183,8 @@ export const useEvaluacionesFilters = () => {
         if (Number(eva.categoria) !== Number(selectedCategoria)) return
       }
 
+      if (!matchesUgelFilter(eva, selectedUgel)) return
+
       if (
         eva.mesDelExamen !== undefined &&
         eva.mesDelExamen !== null &&
@@ -181,7 +204,7 @@ export const useEvaluacionesFilters = () => {
       name: getMonthName(id),
       count: monthsMap.get(id) || 0,
     }))
-  }, [evaluaciones, selectedYear, selectedGrado, selectedCategoria, gradosFiltrados, currentYear])
+  }, [evaluaciones, selectedYear, selectedGrado, selectedCategoria, selectedUgel, gradosFiltrados, currentYear])
 
   // --- CATEGORÍAS DISPONIBLES EN BASE A EVALUACIONES EXISTENTES ---
   const availableCategories = useMemo(() => {
@@ -201,6 +224,8 @@ export const useEvaluacionesFilters = () => {
       if (selectedMonth !== '') {
         if (eva.mesDelExamen?.toString() !== selectedMonth) return
       }
+
+      if (!matchesUgelFilter(eva, selectedUgel)) return
 
       if (
         eva.categoria !== undefined &&
@@ -224,7 +249,38 @@ export const useEvaluacionesFilters = () => {
         count: catMap.get(id) || 0,
       }
     })
-  }, [evaluaciones, selectedYear, selectedGrado, selectedMonth, gradosFiltrados, currentYear, categorias])
+  }, [evaluaciones, selectedYear, selectedGrado, selectedMonth, selectedUgel, gradosFiltrados, currentYear, categorias])
+
+  // --- UGELS / ALCANCES DISPONIBLES ---
+  const availableUgels = useMemo(() => {
+    const rol = currentUserData?.perfil?.rol
+    const baseList = evaluaciones.filter(eva => {
+      if (rol === 1 && !tieneAccesoPorUgel(eva, currentUserData?.region)) {
+        return false
+      }
+      const yr = eva.añoDelExamen || currentYear
+      if (yr !== selectedYear) return false
+
+      if (selectedGrado !== 'all') {
+        if (Number(eva.grado) !== Number(selectedGrado)) return false
+      } else {
+        const idsDeGradosPermitidos = gradosFiltrados.map(g => g.grado)
+        if (!idsDeGradosPermitidos.includes(eva.grado)) return false
+      }
+
+      if (selectedMonth !== '' && eva.mesDelExamen?.toString() !== selectedMonth) {
+        return false
+      }
+
+      if (selectedCategoria !== 'all' && Number(eva.categoria) !== Number(selectedCategoria)) {
+        return false
+      }
+
+      return true
+    })
+
+    return computeAvailableUgels(baseList)
+  }, [evaluaciones, selectedYear, selectedGrado, selectedMonth, selectedCategoria, gradosFiltrados, currentYear, currentUserData?.perfil?.rol, currentUserData?.region])
 
   // --- SINCRONIZACIÓN INICIAL CON URL (QUERY PARAMS) ---
   const [isUrlInitialized, setIsUrlInitialized] = useState<boolean>(false)
@@ -232,7 +288,7 @@ export const useEvaluacionesFilters = () => {
   useEffect(() => {
     if (!router.isReady || isUrlInitialized) return
 
-    const { year, grado, month, categoria, search } = router.query
+    const { year, grado, month, categoria, ugel, search } = router.query
     if (year) setSelectedYear(year as string)
     
     if (grado) {
@@ -251,6 +307,12 @@ export const useEvaluacionesFilters = () => {
       setSelectedCategoria(categoria as string)
     } else {
       setSelectedCategoria('all')
+    }
+
+    if (ugel && typeof ugel === 'string') {
+      setSelectedUgel(ugel)
+    } else {
+      setSelectedUgel('all')
     }
 
     if (search && typeof search === 'string') {
@@ -278,9 +340,27 @@ export const useEvaluacionesFilters = () => {
     const isCatAvailable = availableCategories.some(c => c.id === selectedCategoria)
     if (!isCatAvailable) {
       setSelectedCategoria('all')
-      updateQueryParams(selectedYear, selectedGrado, selectedMonth, 'all', searchQuery)
+      updateQueryParams(selectedYear, selectedGrado, selectedMonth, 'all', searchQuery, selectedUgel)
     }
-  }, [availableCategories, selectedCategoria, selectedYear, selectedGrado, selectedMonth, searchQuery, evaluaciones.length])
+  }, [availableCategories, selectedCategoria, selectedYear, selectedGrado, selectedMonth, selectedUgel, searchQuery, evaluaciones.length])
+
+  // --- AJUSTE AUTOMÁTICO DE UGEL SI DEJA DE TENER EVALUACIONES DISPONIBLES ---
+  useEffect(() => {
+    if (
+      selectedUgel === 'all' ||
+      selectedUgel === 'general' ||
+      selectedUgel === 'especificas' ||
+      evaluaciones.length === 0
+    ) {
+      return
+    }
+
+    const isUgelAvailable = availableUgels.ugels.some(u => u.id === selectedUgel)
+    if (!isUgelAvailable) {
+      setSelectedUgel('all')
+      updateQueryParams(selectedYear, selectedGrado, selectedMonth, selectedCategoria, searchQuery, 'all')
+    }
+  }, [availableUgels, selectedUgel, selectedYear, selectedGrado, selectedMonth, selectedCategoria, searchQuery, evaluaciones.length])
 
   // --- AJUSTE AUTOMÁTICO DE GRADO INICIAL SI EL DEFAULT '1' NO ESTÁ PERMITIDO PARA EL USUARIO ---
   useEffect(() => {
@@ -292,17 +372,18 @@ export const useEvaluacionesFilters = () => {
       const defaultGrado = String(gradosFiltrados[0]?.grado || 'all')
       setSelectedGrado(defaultGrado)
       if (isUrlInitialized) {
-        updateQueryParams(selectedYear, defaultGrado, selectedMonth, selectedCategoria, searchQuery)
+        updateQueryParams(selectedYear, defaultGrado, selectedMonth, selectedCategoria, searchQuery, selectedUgel)
       }
     }
-  }, [gradosFiltrados, selectedGrado, isUrlInitialized, selectedYear, selectedMonth, selectedCategoria, searchQuery])
+  }, [gradosFiltrados, selectedGrado, isUrlInitialized, selectedYear, selectedMonth, selectedCategoria, selectedUgel, searchQuery])
 
   const updateQueryParams = (
     newYear: string,
     newGrado: string,
     newMonth?: string,
     newCategoria?: string,
-    newSearch?: string
+    newSearch?: string,
+    newUgel?: string
   ) => {
     const nextQuery: any = { ...router.query, year: newYear, grado: newGrado }
     if (newMonth !== undefined) {
@@ -317,6 +398,13 @@ export const useEvaluacionesFilters = () => {
         delete nextQuery.categoria
       } else {
         nextQuery.categoria = newCategoria
+      }
+    }
+    if (newUgel !== undefined) {
+      if (newUgel === 'all' || newUgel === '') {
+        delete nextQuery.ugel
+      } else {
+        nextQuery.ugel = newUgel
       }
     }
     const searchVal = newSearch !== undefined ? newSearch : searchQuery
@@ -386,9 +474,11 @@ export const useEvaluacionesFilters = () => {
         matchesCategoria = Number(eva.categoria) === Number(selectedCategoria)
       }
 
+      const matchesUgel = matchesUgelFilter(eva, selectedUgel)
+
       const matchesSearch = matchesEvaluationSearch(eva, searchQuery)
 
-      return matchesYear && matchesMonth && matchesGrado && matchesCategoria && matchesSearch
+      return matchesYear && matchesMonth && matchesGrado && matchesCategoria && matchesUgel && matchesSearch
     })
 
     // Si hay búsqueda activa, ordenar por relevancia de búsqueda
@@ -420,7 +510,12 @@ export const useEvaluacionesFilters = () => {
     }
 
     setOrderedEvaluaciones(filtered)
-  }, [evaluaciones, selectedYear, selectedMonth, selectedGrado, selectedCategoria, searchQuery, gradosFiltrados, currentYear, currentUserData?.perfil?.rol, currentUserData?.region])
+  }, [evaluaciones, selectedYear, selectedMonth, selectedGrado, selectedCategoria, selectedUgel, searchQuery, gradosFiltrados, currentYear, currentUserData?.perfil?.rol, currentUserData?.region])
+
+  const groupedEvaluaciones = useMemo(
+    () => groupEvaluacionesByUgel(orderedEvaluaciones),
+    [orderedEvaluaciones]
+  )
 
   // --- DRAG & DROP ---
   const handleDragEnd = (event: DragEndEvent) => {
@@ -454,6 +549,12 @@ export const useEvaluacionesFilters = () => {
     setSelectedMonth,
     selectedCategoria,
     setSelectedCategoria,
+    selectedUgel,
+    setSelectedUgel,
+    availableUgels,
+    groupByUgel,
+    toggleGroupByUgel,
+    groupedEvaluaciones,
     searchQuery,
     setSearchQuery,
     showYearMenu,

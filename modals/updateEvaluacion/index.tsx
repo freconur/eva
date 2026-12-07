@@ -6,9 +6,10 @@ import { Evaluaciones, Psicolinguistica } from "@/features/types/types";
 import { RiLoader4Line, RiGlobalLine, RiMapPin2Line, RiCheckLine, RiAlertLine } from "react-icons/ri";
 import { usePsicolinguistica } from "@/features/hooks/usePsicolinguistica";
 import { useAgregarEvaluaciones } from "@/features/hooks/useAgregarEvaluaciones";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getAllMonths } from "@/fuctions/dates";
 import { regiones } from "@/fuctions/regiones";
+import { especialidad, getNivelFromGrado } from "@/fuctions/categorias";
 interface Props {
   handleShowInputUpdate: () => void,
   evaluacion: Evaluaciones,
@@ -17,8 +18,8 @@ interface Props {
 }
 const initialValue = { nombre: "", categoria: 0, grado: 0, idDocente: "" }
 const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
-  const { loaderSalvarPregunta, evaluacion, tiposDeEvaluacion } = useGlobalContext()
-  const { updateEvaluacion, getTipoDeEvaluacion } = useAgregarEvaluaciones()
+  const { loaderSalvarPregunta, evaluacion, tiposDeEvaluacion, categorias } = useGlobalContext()
+  const { updateEvaluacion, getTipoDeEvaluacion, getCategories, getEvaluacion } = useAgregarEvaluaciones()
   const [valueInput, setValueInput] = useState<Evaluaciones>(evaluacion)
   // const [valueInput, setValueInput] = useState<Evaluaciones>(initialValue)
   const [nameUpdate, setNameUpdate] = useState(nameEva)
@@ -29,9 +30,27 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
   const [selectedUgels, setSelectedUgels] = useState<number[]>([])
   let container;
   if (typeof window !== "undefined") {
-    container = document.getElementById("portal-modal");
+    container = document.getElementById("portal-modal") || document.body;
   }
-  const { getEvaluacion } = useAgregarEvaluaciones()
+
+  const availableCategories = useMemo(() => {
+    const source = categorias && categorias.length > 0 ? categorias : especialidad;
+    const hasGrado = Number(valueInput.grado || evaluacion.grado || 0) > 0;
+    const currentNivel = hasGrado
+      ? getNivelFromGrado(Number(valueInput.grado || evaluacion.grado))
+      : null;
+    const currentCatId = Number(valueInput.categoria || evaluacion.categoria || 0);
+
+    return [...source]
+      .filter((cat) => {
+        if (Number(cat.id) === currentCatId && currentCatId > 0) return true;
+        if (cat.activo === false) return false;
+        if (currentNivel === null || !cat.niveles || cat.niveles.length === 0) return true;
+        return cat.niveles.includes(currentNivel);
+      })
+      .sort((a, b) => a.categoria.localeCompare(b.categoria));
+  }, [categorias, valueInput.grado, valueInput.categoria, evaluacion.grado, evaluacion.categoria]);
+
   const handleChangeInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     setNameUpdate(e.target.value)
     setValueInput({ ...valueInput, nombre: e.target.value })
@@ -48,36 +67,47 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
     setValueInput({ ...valueInput, tipoDeEvaluacion: tipoEvaluacion })
   }
 
+  const handleCategoriaChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const categoriaId = e.target.value ? Number(e.target.value) : 0
+    setValueInput({ ...valueInput, categoria: categoriaId })
+  }
+
   const handleActiveChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const isActive = e.target.checked
     setIsActive(isActive)
     setValueInput({ ...valueInput, active: isActive })
   }
 
-  const handleActualizar = async () => {
-    if (scopeMode === 'especificas' && selectedUgels.length === 0) return
+  const handleActualizar = async (): Promise<boolean> => {
+    if (scopeMode === 'especificas' && selectedUgels.length === 0) return false
     setUpdating(true)
     try {
+      const nextCategoria = valueInput.categoria
+        ? Number(valueInput.categoria)
+        : evaluacion.categoria
       await updateEvaluacion({
         ...evaluacion,
         nombre: valueInput.nombre,
         mesDelExamen: valueInput.mesDelExamen,
         tipoDeEvaluacion: valueInput.tipoDeEvaluacion,
+        ...(nextCategoria !== undefined ? { categoria: nextCategoria } : {}),
         active: valueInput.active,
         ugels: scopeMode === 'especificas' ? selectedUgels.map(Number) : []
       }, idEva)
       setValueInput(initialValue)
+      return true
     } finally {
       setUpdating(false)
     }
   }
   useEffect(() => {
-    // setValueInput(initialValue)
     getTipoDeEvaluacion()
+    getCategories()
     getEvaluacion(idEva)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idEva])
   useEffect(() => {
-    if (evaluacion.id) {
+    if (evaluacion.id && (!idEva || evaluacion.id === idEva)) {
       setValueInput({
         idDocente: evaluacion.idDocente || "",
         grado: evaluacion.grado || 0,
@@ -98,7 +128,7 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
         setSelectedUgels([])
       }
     }
-  }, [evaluacion.id, evaluacion.nombre, evaluacion.mesDelExamen, evaluacion.tipoDeEvaluacion, evaluacion.active, evaluacion.ugels])
+  }, [idEva, evaluacion.id, evaluacion.grado, evaluacion.categoria, evaluacion.nombre, evaluacion.mesDelExamen, evaluacion.tipoDeEvaluacion, evaluacion.active, evaluacion.ugels, nameEva])
 
   return container
     ? createPortal(
@@ -148,8 +178,9 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
                   </div>
 
                   <div className={styles.inputContainer}>
-                    <label className={styles.label}>Tipo de evaluación:</label>
+                    <label htmlFor="edit-evaluacion-tipo" className={styles.label}>Tipo de evaluación:</label>
                     <select
+                      id="edit-evaluacion-tipo"
                       className={styles.select}
                       value={valueInput.tipoDeEvaluacion || ""}
                       onChange={handleTipoEvaluacionChange}
@@ -158,6 +189,23 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
                       {tiposDeEvaluacion?.map((tipo, index) => (
                         <option key={index} value={tipo.value}>
                           {tipo.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className={styles.inputContainer}>
+                    <label htmlFor="edit-evaluacion-categoria" className={styles.label}>Categoría / Especialidad:</label>
+                    <select
+                      id="edit-evaluacion-categoria"
+                      className={styles.select}
+                      value={valueInput.categoria ? String(valueInput.categoria) : ""}
+                      onChange={handleCategoriaChange}
+                    >
+                      <option value="">Seleccionar categoría</option>
+                      {availableCategories.map((cat) => (
+                        <option key={cat.id} value={String(cat.id)}>
+                          {(cat.categoria || '').toUpperCase()}
                         </option>
                       ))}
                     </select>
@@ -255,7 +303,12 @@ const UpdateEvaluacion = ({ idEva, handleShowInputUpdate, nameEva }: Props) => {
 
                     <button onClick={() => { handleShowInputUpdate(); setValueInput(initialValue) }} className={styles.buttonCrearEvaluacion}>CANCELAR</button>
                     <button
-                      onClick={() => { handleActualizar(); handleShowInputUpdate(); setValueInput(initialValue) }}
+                      onClick={async () => {
+                        const updated = await handleActualizar()
+                        if (updated) {
+                          handleShowInputUpdate()
+                        }
+                      }}
                       className={styles.buttonDelete}
                       disabled={updating || (scopeMode === 'especificas' && selectedUgels.length === 0)}
                     >
