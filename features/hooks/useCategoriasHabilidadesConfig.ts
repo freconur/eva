@@ -19,9 +19,13 @@ import type {
   Evaluaciones,
 } from '@/features/types/types';
 
+export const DEFAULT_COLOR_NO_AUTONOMIA = '#9f1414';
+
 export interface CategoriasHabilidadesConfigDoc {
   esquemas: EsquemaCategoriasHabilidades[];
   catalogosPorArea?: CatalogosValoresPorArea;
+  colorNoAutonomia?: string;
+  paletaColores?: string[];
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -414,6 +418,8 @@ export function resolverCategoriasParaEvaluacion(
 export const useCategoriasHabilidadesConfig = () => {
   const [esquemas, setEsquemas] = useState<EsquemaCategoriasHabilidades[]>([]);
   const [catalogosPorArea, setCatalogosPorArea] = useState<CatalogosValoresPorArea>({});
+  const [colorNoAutonomia, setColorNoAutonomia] = useState<string>(DEFAULT_COLOR_NO_AUTONOMIA);
+  const [paletaColores, setPaletaColores] = useState<string[]>(PALETA_CATEGORIAS_HABILIDADES);
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
@@ -442,9 +448,25 @@ export const useCategoriasHabilidadesConfig = () => {
               setEsquemas([]);
             }
             setCatalogosPorArea(data?.catalogosPorArea || {});
+            setColorNoAutonomia(
+              typeof data?.colorNoAutonomia === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.colorNoAutonomia)
+                ? data.colorNoAutonomia
+                : DEFAULT_COLOR_NO_AUTONOMIA
+            );
+            const rawPaleta = Array.isArray(data?.paletaColores)
+              ? data.paletaColores
+                  .map((c) => String(c || '').trim().toLowerCase())
+                  .filter((c) => /^#[0-9a-f]{6}$/.test(c))
+              : [];
+            const uniquePaleta = Array.from(new Set(rawPaleta));
+            setPaletaColores(
+              uniquePaleta.length > 0 ? uniquePaleta : PALETA_CATEGORIAS_HABILIDADES
+            );
           } else {
             setEsquemas([]);
             setCatalogosPorArea({});
+            setColorNoAutonomia(DEFAULT_COLOR_NO_AUTONOMIA);
+            setPaletaColores(PALETA_CATEGORIAS_HABILIDADES);
           }
           setLoading(false);
         },
@@ -815,12 +837,86 @@ export const useCategoriasHabilidadesConfig = () => {
     []
   );
 
+  const guardarColorNoAutonomia = useCallback(
+    async (nuevoColor: string, userEmail?: string): Promise<boolean> => {
+      const hex = /^#[0-9a-fA-F]{6}$/.test(nuevoColor)
+        ? nuevoColor
+        : DEFAULT_COLOR_NO_AUTONOMIA;
+      setIsSaving(true);
+      try {
+        const configDocRef = doc(db, 'configuraciones', 'categorias_habilidades');
+        await setDoc(
+          configDocRef,
+          {
+            colorNoAutonomia: hex,
+            updatedAt: new Date().toISOString(),
+            ...(userEmail ? { updatedBy: userEmail } : {}),
+          },
+          { merge: true }
+        );
+        setColorNoAutonomia(hex);
+        toast.success('Color para habilidades sin autonomía actualizado.');
+        return true;
+      } catch (err) {
+        console.error('Error al guardar colorNoAutonomia:', err);
+        toast.error('No se pudo guardar el color.');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    []
+  );
+
+  const guardarPaletaColores = useCallback(
+    async (nuevaPaleta: string[], userEmail?: string): Promise<boolean> => {
+      const cleanList = Array.from(
+        new Set(
+          (nuevaPaleta || [])
+            .map((c) => String(c || '').trim().toLowerCase())
+            .filter((c) => /^#[0-9a-f]{6}$/.test(c))
+        )
+      );
+      if (cleanList.length === 0) {
+        toast.error('La paleta debe conservar al menos un color válido.');
+        return false;
+      }
+      setIsSaving(true);
+      try {
+        const configDocRef = doc(db, 'configuraciones', 'categorias_habilidades');
+        await setDoc(
+          configDocRef,
+          {
+            paletaColores: cleanList,
+            updatedAt: new Date().toISOString(),
+            ...(userEmail ? { updatedBy: userEmail } : {}),
+          },
+          { merge: true }
+        );
+        setPaletaColores(cleanList);
+        toast.success('Paleta de colores actualizada.');
+        return true;
+      } catch (err) {
+        console.error('Error al guardar paletaColores:', err);
+        toast.error('No se pudo guardar la paleta de colores.');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    []
+  );
+
   return {
     esquemas,
     catalogosPorArea,
+    colorNoAutonomia,
+    paletaColores,
     loading,
     isSaving,
     guardarEsquema,
+    guardarColorNoAutonomia,
+    guardarPaletaColores,
     eliminarEsquema,
     agregarValorCatalogoArea,
     eliminarValorCatalogoArea,

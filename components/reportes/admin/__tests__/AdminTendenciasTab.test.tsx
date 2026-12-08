@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import AdminTendenciasTab from '../AdminTendenciasTab';
+import { clearReportCache } from '@/features/utils/reportCache';
 
 // Mock de Firestore
 const mockDirectoresEdi = [
@@ -96,6 +97,7 @@ jest.mock('firebase/firestore', () => ({
   collection: jest.fn(),
   query: jest.fn(),
   where: jest.fn(),
+  orderBy: jest.fn(),
   limit: jest.fn(),
   onSnapshot: jest.fn(() => () => {}),
   setDoc: jest.fn(),
@@ -195,6 +197,7 @@ describe('AdminTendenciasTab Component', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearReportCache();
     mockCurrentUser = {
       dni: 'admin123',
       rol: 4,
@@ -459,5 +462,96 @@ describe('AdminTendenciasTab Component', () => {
     expect(screen.getByText('EDI ➔ EP1 ➔ EP2 ➔ EP3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /EP3 \(Progresiva 3\)/i })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/Todas las etapas \(4 evaluaciones\)/i)).toBeInTheDocument();
+  });
+
+  it('omite re-lecturas pesadas al remontar si reporteUltimaActualizacion no cambió y recarga si cambió', async () => {
+    const firestore = require('firebase/firestore');
+    const prevDocImpl = firestore.doc.getMockImplementation();
+    const prevGetDocImpl = firestore.getDoc.getMockImplementation();
+
+    let versions: Record<string, number> = {
+      'eval-edi-1': 1000,
+      'eval-ep1-1': 2000,
+      'eval-ep2-1': 3000,
+    };
+
+    firestore.doc.mockImplementation((_db: any, ...segments: string[]) => ({
+      path: segments.join('/'),
+    }));
+    firestore.getDoc.mockImplementation((ref: any) => {
+      const path: string = ref?.path || '';
+      if (path.startsWith('evaluaciones/') && !path.includes('/consolidados')) {
+        const evalId = path.split('/')[1];
+        return Promise.resolve({
+          exists: () => true,
+          id: evalId,
+          data: () => ({
+            id: evalId,
+            grado: 2,
+            categoria: 1,
+            mesDelExamen: 3,
+            reporteUltimaActualizacion: { toMillis: () => versions[evalId] || 1000 },
+          }),
+        });
+      }
+      if (path.includes('/consolidados/')) {
+        return Promise.resolve({ exists: () => false, data: () => null });
+      }
+      return Promise.resolve({
+        exists: () => true,
+        data: () => ({
+          grados: {
+            '2_1': { ediId: 'eval-edi-1', ep1Id: 'eval-ep1-1', ep2Id: 'eval-ep2-1' },
+          },
+        }),
+      });
+    });
+
+    const propsWithVersions = {
+      ...defaultProps,
+      evaluacion: {
+        ...mockEvaluacion,
+        reporteUltimaActualizacion: { toMillis: () => 1000 },
+      },
+      evaluacionesDb: [
+        { ...mockEvaluacion, reporteUltimaActualizacion: { toMillis: () => 1000 } },
+        { id: 'eval-ep1-1', nombre: 'EP1', grado: 2, categoria: 1, reporteUltimaActualizacion: { toMillis: () => 2000 } },
+        { id: 'eval-ep2-1', nombre: 'EP2', grado: 2, categoria: 1, reporteUltimaActualizacion: { toMillis: () => 3000 } },
+      ],
+    };
+
+    try {
+      // 1. Primer montaje: carga inicial de las etapas
+      let unmountFirst: () => void;
+      await act(async () => {
+        const rendered = render(<AdminTendenciasTab {...propsWithVersions} />);
+        unmountFirst = rendered.unmount;
+      });
+      expect(firestore.getDocs).toHaveBeenCalled();
+
+      unmountFirst!();
+      firestore.getDocs.mockClear();
+
+      // 2. Segundo montaje sin cambios en Firestore -> 0 llamadas getDocs
+      let unmountSecond: () => void;
+      await act(async () => {
+        const rendered = render(<AdminTendenciasTab {...propsWithVersions} />);
+        unmountSecond = rendered.unmount;
+      });
+      expect(firestore.getDocs).not.toHaveBeenCalled();
+
+      unmountSecond!();
+      firestore.getDocs.mockClear();
+
+      // 3. Cambio real en una etapa (EP1) -> debe volver a consultar solo esa etapa
+      versions['eval-ep1-1'] = 9999;
+      await act(async () => {
+        render(<AdminTendenciasTab {...propsWithVersions} />);
+      });
+      expect(firestore.getDocs).toHaveBeenCalled();
+    } finally {
+      firestore.doc.mockImplementation(prevDocImpl);
+      firestore.getDoc.mockImplementation(prevGetDocImpl);
+    }
   });
 });

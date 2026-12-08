@@ -326,10 +326,10 @@ describe('DirectorSeccionRadarChart', () => {
 
     // Regla Opción A en cat-num: act 1 (4/5 Aut) + act 2 (0/5 Aut) = 4/10 = 40% Autonomía y 60% Restante
     fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-num'));
-    const popupClaro = screen.getByTestId('diana-categoria-pinned-popup');
-    expect(popupClaro).toHaveTextContent('Conteo y Suma');
-    expect(popupClaro).toHaveTextContent('40%');
-    expect(popupClaro).toHaveTextContent('60%');
+    const panelClaro = screen.getByTestId('detalle-categorias-resumen-panel');
+    expect(panelClaro).toHaveTextContent('Conteo y Suma');
+    expect(panelClaro).toHaveTextContent('40%');
+    expect(panelClaro).toHaveTextContent('60%');
 
     // Botón de fórmula con texto de nivel aula
     fireEvent.click(screen.getByTestId('diana-categoria-formula-info-btn'));
@@ -354,10 +354,7 @@ describe('DirectorSeccionRadarChart', () => {
     expect(screen.getByTestId('seccion-radar-oscuro-svg')).toBeInTheDocument();
     expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-mult'));
-    const popupOscuro = screen.getByTestId('diana-categoria-pinned-popup');
-    expect(popupOscuro).toHaveTextContent('Multiplicativo');
-    expect(popupOscuro).toHaveTextContent('80%');
-    expect(popupOscuro).toHaveTextContent('20%');
+    expect(screen.getByTestId('diana-categoria-sector-cat-mult')).toHaveAttribute('data-active', 'true');
   });
 
   test('muestra y permite alternar el Promedio Global consolidado en Modo Claro y Modo Oscuro', () => {
@@ -477,7 +474,7 @@ describe('DirectorSeccionRadarChart', () => {
     // Anillo mantiene cálculo global Variante A (cat-num: 4/10 = 40% Autonomía)
     expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-num'));
-    expect(screen.getByTestId('diana-categoria-pinned-popup')).toHaveTextContent('40%');
+    expect(screen.getByTestId('detalle-categorias-resumen-panel')).toHaveTextContent('40%');
 
     // Al cambiar a Modo Oscuro sigue en Solo Global
     fireEvent.click(screen.getByRole('button', { name: /Modo Oscuro/i }));

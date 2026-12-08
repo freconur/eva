@@ -22,12 +22,20 @@ import {
   MdFullscreen,
   MdFullscreenExit,
   MdTune,
+  MdSwapVert,
+  MdArrowUpward,
+  MdArrowDownward,
 } from 'react-icons/md';
 import styles from './PanelVisualizacionesMatriz.module.css';
 import { Evaluaciones, PreguntasRespuestas } from '@/features/types/types';
 import { UgelMatrizComparativaRow } from '@/features/hooks/useMatrizResultados';
 import GuiaRankingModal from '@/components/modals/GuiaRankingModal';
 import GuiaHeatmapModal from '@/components/modals/GuiaHeatmapModal';
+import {
+  sortRowsByCriticalItem,
+  nextCriticalItemSort,
+  type CriticalItemSortDir,
+} from '@/components/reportes/shared/seccionAnalyticsUtils';
 import GuiaBurbujasModal from '@/components/modals/GuiaBurbujasModal';
 import GuiaDecisionesModal from '@/components/modals/GuiaDecisionesModal';
 import {
@@ -221,6 +229,7 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
 
   // UGELs expandidas en la sub-vista 'porugel' de Decisiones (Master-Detail)
   const [expandedUgelIds, setExpandedUgelIds] = useState<Record<string | number, boolean>>({});
+  const [criticalItemSort, setCriticalItemSort] = useState<CriticalItemSortDir>('none');
 
   const toggleExpandUgel = (id: string | number) => {
     setExpandedUgelIds((prev) => ({
@@ -2011,13 +2020,53 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
                           <th style={{ minWidth: '160px', textAlign: 'left' }}>UGEL / Jurisdicción</th>
                           <th style={{ minWidth: '130px' }}>Nivel de Riesgo</th>
                           <th style={{ minWidth: '140px' }}>Alertas por Ítem</th>
-                          <th style={{ minWidth: '180px' }}>Ítem Más Crítico</th>
+                          <th
+                            style={{ minWidth: '180px' }}
+                            aria-sort={
+                              criticalItemSort === 'desc'
+                                ? 'descending'
+                                : criticalItemSort === 'asc'
+                                ? 'ascending'
+                                : 'none'
+                            }
+                          >
+                            <button
+                              type="button"
+                              data-testid="sort-item-critico-graficos-btn"
+                              onClick={() => setCriticalItemSort((prev) => nextCriticalItemSort(prev))}
+                              title={
+                                criticalItemSort === 'none'
+                                  ? 'Ordenar por Ítem Más Crítico (descendente)'
+                                  : criticalItemSort === 'desc'
+                                  ? 'Ordenado de mayor a menor criticidad (clic para ascendente)'
+                                  : 'Ordenado de menor a mayor criticidad (clic para restaurar orden)'
+                              }
+                              className="inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-200/70 transition-colors cursor-pointer select-none"
+                            >
+                              <span>Ítem Más Crítico</span>
+                              <span
+                                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors ${
+                                  criticalItemSort === 'none'
+                                    ? 'bg-white text-slate-700 border-slate-300 shadow-2xs'
+                                    : 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                }`}
+                              >
+                                {criticalItemSort === 'desc' ? (
+                                  <MdArrowDownward className="w-3.5 h-3.5" />
+                                ) : criticalItemSort === 'asc' ? (
+                                  <MdArrowUpward className="w-3.5 h-3.5" />
+                                ) : (
+                                  <MdSwapVert className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                            </button>
+                          </th>
                           <th style={{ minWidth: '240px', textAlign: 'left' }}>Acción Prioritaria Sugerida</th>
                           <th style={{ width: '130px' }}>Detalle</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {decisionPorUgelData.map((u, idx) => {
+                        {sortRowsByCriticalItem(decisionPorUgelData, criticalItemSort).map((u, idx) => {
                           const isExpanded = !!expandedUgelIds[u.id];
                           const position = idx + 1;
                           const topAlerta = u.topPregunta ? getAlertaInfo(u.topPregunta.prevPct) : null;

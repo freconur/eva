@@ -144,14 +144,14 @@ describe('seccionAnalyticsUtils', () => {
     );
 
     // Bloque 1: (8 + 2) / (10 + 10) = 10 / 20 = 50%
-    expect(statsMap.c1).toEqual({
+    expect(statsMap.c1).toMatchObject({
       totalPreguntas: 20,
       enAutonomia: 10,
       porcentajeAutonomia: 50,
       porcentajeRestante: 50,
     });
     // Bloque 2 sin registros evaluados
-    expect(statsMap.c2).toEqual({
+    expect(statsMap.c2).toMatchObject({
       totalPreguntas: 0,
       enAutonomia: 0,
       porcentajeAutonomia: 0,

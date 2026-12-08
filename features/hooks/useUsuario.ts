@@ -239,7 +239,12 @@ const useUsuario = () => {
   };
 
   const getUserData = () => {
-    onAuthStateChanged(auth, (currentUser) => {
+    if (auth.currentUser) {
+      getUser(auth.currentUser.uid);
+      return;
+    }
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      unsubscribe();
       if (currentUser) {
         getUser(currentUser.uid);
       }

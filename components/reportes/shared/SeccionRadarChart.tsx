@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   MdTrendingUp,
   MdTrendingDown,
@@ -20,10 +20,15 @@ import type { CategoriaHabilidadRango } from '@/features/types/types';
 import {
   CATEGORIA_AUTONOMIA_COLOR,
   CategoriaFormulaInfoButton,
-  CategoriaPopupOverlay,
+  CategoriaRingMode,
+  CategoriaRingModeSwitch,
   CategoriasOuterRingSvg,
+  CategoriasResumenPanel,
+  NivelesResumenFooterBar,
+  computeNivelesResumenFromDistribucion,
   computeOuterCategoriaSectors,
   createCategoriaInteractionStore,
+  useHoverTableAutoScroll,
 } from './CategoriasOuterRingSvg';
 import {
   buildAulaCategoriasStatsMap,
@@ -48,6 +53,7 @@ export interface SeccionRadarChartProps {
   onVariantChange?: (variant: 'claro' | 'oscuro') => void;
   onToggleStage?: (stageKey: string) => void;
   categoriasHabilidades?: CategoriaHabilidadRango[];
+  noAutonomiaColor?: string;
 }
 
 export type DirectorSeccionRadarChartProps = SeccionRadarChartProps;
@@ -189,9 +195,9 @@ const ClaroRadarTooltipOverlay = React.memo<{
     return (
       <div
         role="tooltip"
-        className="pointer-events-none absolute top-3 left-3 z-20 max-w-[270px] rounded-xl bg-slate-900/95 px-3 py-2.5 text-white shadow-lg border border-slate-700/60"
+        className="pointer-events-none absolute top-3 left-3 z-20 max-w-[340px] sm:max-w-[380px] rounded-xl bg-slate-900/95 px-3 py-2.5 text-white shadow-lg border border-slate-700/60"
       >
-        <div className="text-[11px] font-bold text-slate-100 leading-snug mb-1.5 line-clamp-2">
+        <div className="text-[11px] font-bold text-slate-100 leading-snug mb-1.5 whitespace-normal break-words">
           Actuación N° {act.order}: {act.actuacion}
         </div>
         <div className="flex flex-col gap-1">
@@ -277,6 +283,7 @@ const SeccionRadarTableRow = React.memo<{
   return (
     <tr
       data-testid={`radar-table-row-${act.order}`}
+      data-act-order={act.order}
       onMouseEnter={() => hoverStore.setHovered(act.order, 'table')}
       onMouseLeave={() => hoverStore.setHovered(null)}
       className={
@@ -520,10 +527,21 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
   onVariantChange,
   onToggleStage,
   categoriasHabilidades,
+  noAutonomiaColor,
 }) => {
   const { niveles: nivelesActuacionGlobal } = useNivelesActuacionesConfig();
   const categoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const catInteraction = useSyncExternalStore(
+    categoriaStore.subscribe,
+    categoriaStore.getState,
+    categoriaStore.getState
+  );
+  const activeCategoriaSeccion =
+    catInteraction.hovered?.cat || catInteraction.pinned?.cat || null;
+  const [ringMode, setRingMode] = useState<CategoriaRingMode>('acumulado');
   const hoverStore = useMemo(() => createRadarHoverStore(), []);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  useHoverTableAutoScroll(tableScrollRef, hoverStore);
   const autonomiaColor = useMemo(() => {
     const aut = nivelesActuacionGlobal?.find((n) => n.key === 'autonomia');
     return aut?.color || CATEGORIA_AUTONOMIA_COLOR;
@@ -1027,6 +1045,26 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
         </div>
       </div>
 
+      <div className="w-full bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-600 px-5 py-3.5 rounded-2xl text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs border border-indigo-800/20 shrink-0">
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-amber-300 text-base font-bold select-none">✦</span>
+            <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
+              Radar del Aprendizaje · {M} habilidades
+            </h3>
+          </div>
+          <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
+            {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
+          </p>
+        </div>
+        {hasCategoriaRing && (
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <CategoriaRingModeSwitch value={ringMode} onChange={setRingMode} variant="header" />
+            <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start w-full">
         <div
           className={`${
@@ -1041,22 +1079,6 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
                   : 'h-[560px] sm:h-[620px] md:h-[660px]'
               } transition-all relative`}
             >
-              <div className="w-full bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-600 px-5 py-3.5 rounded-t-[23px] text-white flex items-center justify-between gap-2 shadow-xs border-b border-indigo-800/20 shrink-0">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-amber-300 text-base font-bold select-none">✦</span>
-                    <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
-                      Radar del Aprendizaje · {M} habilidades
-                    </h3>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
-                    {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
-                  </p>
-                </div>
-                {hasCategoriaRing && (
-                  <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
-                )}
-              </div>
 
               <div
                 className={`w-full flex items-center justify-center relative my-auto ${
@@ -1268,22 +1290,12 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
                       totalEtapasCount={etapasConfiguradas.length}
                       statsByCategoryId={aulaCategoriasStatsMap}
                       nivelesActuacionGlobal={nivelesActuacionGlobal}
+                      noAutonomiaColor={noAutonomiaColor}
+                      ringMode={ringMode}
                       store={categoriaStore}
                     />
                   )}
                 </svg>
-
-                {hasCategoriaRing && (
-                  <CategoriaPopupOverlay
-                    targetSubKey={categoriaSubKeyClaro}
-                    vbMinX={vbMinClaro}
-                    vbWidth={vbSizeClaro}
-                    vbMinY={vbMinClaro}
-                    vbHeight={vbSizeClaro}
-                    store={categoriaStore}
-                    scopeMode="aula"
-                  />
-                )}
 
                 <ClaroRadarTooltipOverlay
                   hoverStore={hoverStore}
@@ -1311,8 +1323,13 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
               onToggleStage={onToggleStage}
               ieMetrica={ieMetrica}
               compact={true}
+              hideHeader={true}
+              ringMode={ringMode}
+              onRingModeChange={setRingMode}
               hoverStore={hoverStore}
+              categoriaStore={categoriaStore}
               categoriasHabilidades={categoriasHabilidades}
+              noAutonomiaColor={noAutonomiaColor}
               aulaCategoriasStatsMap={aulaCategoriasStatsMap}
               nivelesActuacionGlobal={nivelesActuacionGlobal}
               showGlobalAverage={showPromedioGlobal}
@@ -1342,7 +1359,15 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
             <div className="flex items-center gap-2">
               <div className="w-2 h-3.5 bg-blue-600 rounded-xs" />
               <span className="text-xs font-bold text-slate-800">
-                Matriz de Habilidades Evaluadas ({catalogoActuaciones.length})
+                Matriz de Habilidades Evaluadas (
+                {activeCategoriaSeccion
+                  ? catalogoActuaciones.filter(
+                      (a) =>
+                        a.order >= activeCategoriaSeccion.desde &&
+                        a.order <= activeCategoriaSeccion.hasta
+                    ).length
+                  : catalogoActuaciones.length}
+                )
               </span>
             </div>
             <span className="text-[11px] text-slate-500 font-medium">
@@ -1350,7 +1375,19 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto overflow-x-auto w-full">
+          {hasCategoriaRing && (
+            <div className="px-3 pt-3 shrink-0">
+              <CategoriasResumenPanel
+                categoriasHabilidades={categoriasHabilidades}
+                statsByCategoryId={aulaCategoriasStatsMap}
+                nivelesActuacionGlobal={nivelesActuacionGlobal}
+                scopeMode="aula"
+                store={categoriaStore}
+              />
+            </div>
+          )}
+
+          <div ref={tableScrollRef} className="flex-1 overflow-y-auto overflow-x-auto w-full">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 bg-slate-100/95 backdrop-blur-xs border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase tracking-wider z-10 shadow-2xs">
                 <tr>
@@ -1383,7 +1420,14 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {catalogoActuaciones.map((act) => {
+                {(activeCategoriaSeccion
+                  ? catalogoActuaciones.filter(
+                      (act) =>
+                        act.order >= activeCategoriaSeccion.desde &&
+                        act.order <= activeCategoriaSeccion.hasta
+                    )
+                  : catalogoActuaciones
+                ).map((act) => {
                   const dist = distribucionPorActuacionMap[act.order] || {
                     total: 0,
                     autonomia: 0,
@@ -1419,6 +1463,19 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
           </div>
         </div>
       </div>
+
+      <NivelesResumenFooterBar
+        items={computeNivelesResumenFromDistribucion(
+          catalogoActuaciones,
+          distribucionPorActuacionMap,
+          (effectiveShowGlobal || onlyPromedioGlobal) && globalAverageData
+            ? globalAverageData.tasaLogroPorActuacion
+            : seccionData?.etapas[activeEtapasList[activeEtapasList.length - 1]?.key || '']
+                ?.tasaLogroPorActuacion,
+          Math.max(1, activeEtapasList.length),
+          nivelesActuacionGlobal
+        )}
+      />
     </div>
   );
 };

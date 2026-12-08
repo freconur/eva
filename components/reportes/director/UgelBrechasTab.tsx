@@ -44,6 +44,20 @@ import DirectorCategoriaTabs, {
   formatCategoriaLabel,
 } from './DirectorCategoriaTabs';
 import { fetchConsolidadoJson } from '@/features/utils/fetchConsolidadoJson';
+import { getDniLookupVariants } from '@/components/reportes/estudiante/useDocenteEvolucionEstudiantes';
+import {
+  CachedBrechasEntry,
+  CachedSchoolDrillDownEntry,
+  clearBrechasSchoolsForEval,
+  computeVersionTokenFromEvalData,
+  fetchEvaluacionVersionToken,
+  getBrechasEvalCacheSnapshot,
+  getBrechasEvalCachedEntry,
+  getBrechasSchoolCacheSnapshot,
+  isCacheEntryFresh,
+  setBrechasEvalCachedEntry,
+  setBrechasSchoolCachedEntry,
+} from '@/features/utils/reportCache';
 
 /**
  * Componente de carga localizada para la Matriz de Burbujas / Decisiones UGEL.
@@ -125,9 +139,264 @@ export const formatNombreIe = (raw?: string, fallbackId?: string): string => {
 };
 
 /**
+ * Determina si un registro de director corresponde a una I.E. con participación/datos reales.
+ */
+export const directorHasData = (d: any): boolean => {
+  if (!d) return false;
+  if (d.participo === false) return false;
+  if (d.totalEstudiantes !== undefined) {
+    return Number(d.totalEstudiantes) > 0;
+  }
+  return true;
+};
+
+/**
+ * Determina si un documento de director posee desglose estadístico por pregunta.
+ */
+export const directorHasQuestionStats = (d: any): boolean => {
+  if (!d || typeof d !== 'object') return false;
+  if (d.preguntas && typeof d.preguntas === 'object' && Object.keys(d.preguntas).length > 0) {
+    return true;
+  }
+  if (Array.isArray(d.reporteEstudiantes) && d.reporteEstudiantes.length > 0) {
+    return true;
+  }
+  return Object.keys(d).some((k) => k.startsWith('preguntas.'));
+};
+
+/**
+ * Construye las opciones del dropdown UGEL mostrando únicamente las UGELs con datos reales.
+ */
+export function buildUgelOptionsFromDirectores(directoresList: any[]): FilterOption[] {
+  const countsByRegion = new Map<number, number>();
+  (directoresList || []).forEach((d) => {
+    if (!directorHasData(d)) return;
+    const raw = d.region;
+    if (raw === undefined || raw === null || raw === '') return;
+    const regId = Number(raw);
+    if (Number.isNaN(regId)) return;
+    countsByRegion.set(regId, (countsByRegion.get(regId) || 0) + 1);
+  });
+
+  const options: FilterOption[] = [];
+  const seen = new Set<number>();
+
+  regiones.forEach((r) => {
+    const count = countsByRegion.get(r.id);
+    if (count && count > 0) {
+      seen.add(r.id);
+      options.push({
+        value: String(r.id),
+        label: `UGEL ${r.region}`,
+        badge: `${count} I.E.`,
+        badgeType: 'neutral',
+      });
+    }
+  });
+
+  countsByRegion.forEach((count, regId) => {
+    if (!seen.has(regId) && count > 0) {
+      options.push({
+        value: String(regId),
+        label: regionTexto(regId) ? `UGEL ${regionTexto(regId)}` : `UGEL ${regId}`,
+        badge: `${count} I.E.`,
+        badgeType: 'neutral',
+      });
+    }
+  });
+
+  return options;
+}
+
+/**
+ * Agrega en memoria respuestas de estudiantes evaluados por `dniDirector` para evaluaciones EDI / no-realtime
+ * cuyo consolidado (`directores.json`) no incluye desglose por pregunta.
+ */
+export function aggregateStudentsIntoDirectors(
+  students: any[],
+  preguntas: PreguntasRespuestas[],
+  existingDirectores: any[] = []
+): any[] {
+  if (!Array.isArray(students) || students.length === 0) {
+    return existingDirectores;
+  }
+
+  const byIdPregunta = new Map<string, PreguntasRespuestas>();
+  const byOrderPregunta = new Map<string, PreguntasRespuestas>();
+  preguntas.forEach((p, idx) => {
+    const order = p.order !== undefined && p.order !== null ? Number(p.order) : idx + 1;
+    if (p.id) byIdPregunta.set(String(p.id), p);
+    byOrderPregunta.set(String(order), p);
+  });
+
+  const aggregatedByDirector = new Map<
+    string,
+    {
+      dniDirector: string;
+      region?: number;
+      institucion?: string;
+      totalEstudiantes: number;
+      preguntas: Record<string, Record<string, number>>;
+    }
+  >();
+
+  let validStudentsCount = 0;
+
+  students.forEach((est) => {
+    if (!est || (!Array.isArray(est.respuestas) && (!est.respuestas || typeof est.respuestas !== 'object'))) {
+      return;
+    }
+    const dniDir = String(est.dniDirector || '').trim();
+    if (!dniDir) return;
+
+    validStudentsCount++;
+
+    if (!aggregatedByDirector.has(dniDir)) {
+      const regNum =
+        est.region !== undefined && est.region !== null && est.region !== ''
+          ? Number(est.region)
+          : undefined;
+      aggregatedByDirector.set(dniDir, {
+        dniDirector: dniDir,
+        region: regNum !== undefined && !Number.isNaN(regNum) ? regNum : undefined,
+        institucion: est.institucion || est.nombreInstitucion || undefined,
+        totalEstudiantes: 0,
+        preguntas: {},
+      });
+    }
+
+    const dirAgg = aggregatedByDirector.get(dniDir)!;
+    dirAgg.totalEstudiantes++;
+    if (dirAgg.region === undefined && est.region !== undefined && est.region !== null && est.region !== '') {
+      const regNum = Number(est.region);
+      if (!Number.isNaN(regNum)) dirAgg.region = regNum;
+    }
+    if (!dirAgg.institucion && (est.institucion || est.nombreInstitucion)) {
+      dirAgg.institucion = est.institucion || est.nombreInstitucion;
+    }
+
+    const recordAnswer = (qOrder: number | undefined, qId: string | undefined, selectedAlt: string) => {
+      const altUpper = (selectedAlt || '').trim().toUpperCase();
+      if (!altUpper) return;
+      const key = qOrder !== undefined && !Number.isNaN(qOrder) ? String(qOrder) : String(qId || '');
+      if (!key) return;
+      if (!dirAgg.preguntas[key]) {
+        dirAgg.preguntas[key] = { total: 0 };
+      }
+      dirAgg.preguntas[key].total = (dirAgg.preguntas[key].total || 0) + 1;
+      dirAgg.preguntas[key][altUpper] = (dirAgg.preguntas[key][altUpper] || 0) + 1;
+    };
+
+    if (Array.isArray(est.respuestas)) {
+      est.respuestas.forEach((r: any, rIdx: number) => {
+        const matchedP =
+          (r?.id && byIdPregunta.get(String(r.id))) ||
+          (r?.order !== undefined && byOrderPregunta.get(String(r.order))) ||
+          byOrderPregunta.get(String(rIdx + 1));
+        const qOrder =
+          matchedP?.order !== undefined
+            ? Number(matchedP.order)
+            : r?.order !== undefined
+              ? Number(r.order)
+              : rIdx + 1;
+        const selected = Array.isArray(r?.alternativas)
+          ? r.alternativas.find((a: any) => a?.selected)?.alternativa
+          : r?.alternativaSeleccionada;
+        if (selected) {
+          recordAnswer(qOrder, matchedP?.id || r?.id, String(selected));
+        }
+      });
+    } else if (typeof est.respuestas === 'object') {
+      Object.entries(est.respuestas as Record<string, any>).forEach(([qKey, altVal]) => {
+        const strVal =
+          typeof altVal === 'string'
+            ? altVal
+            : altVal && typeof altVal === 'object' && typeof altVal.alternativa === 'string'
+              ? altVal.alternativa
+              : null;
+        if (!strVal) return;
+        const matchedP = byIdPregunta.get(String(qKey)) || byOrderPregunta.get(String(qKey));
+        const qOrder = matchedP?.order !== undefined ? Number(matchedP.order) : undefined;
+        recordAnswer(qOrder, matchedP?.id || qKey, strVal);
+      });
+    }
+  });
+
+  if (validStudentsCount === 0) {
+    return existingDirectores;
+  }
+
+  if (!existingDirectores || existingDirectores.length === 0) {
+    return Array.from(aggregatedByDirector.values()).map((agg) => ({
+      id: agg.dniDirector,
+      ...agg,
+      participo: true,
+    }));
+  }
+
+  // Indexar agregados por todas las variantes normalizadas de DNI (original, sin ceros, padded 8 dígitos)
+  const aggregatedByVariant = new Map<string, (typeof aggregatedByDirector extends Map<string, infer V> ? V : never)>();
+  aggregatedByDirector.forEach((agg) => {
+    getDniLookupVariants(agg.dniDirector).forEach((variant) => {
+      if (!aggregatedByVariant.has(variant)) {
+        aggregatedByVariant.set(variant, agg);
+      }
+    });
+  });
+
+  const matchedAggDnis = new Set<string>();
+  const merged = existingDirectores.map((d) => {
+    const candidates = [
+      ...getDniLookupVariants(d.dniDirector),
+      ...getDniLookupVariants(d.id),
+    ];
+    let agg: (typeof aggregatedByDirector extends Map<string, infer V> ? V : never) | undefined;
+    for (const c of candidates) {
+      const found = aggregatedByVariant.get(c);
+      if (found) {
+        agg = found;
+        break;
+      }
+    }
+    if (!agg) return d;
+    matchedAggDnis.add(agg.dniDirector);
+
+    // Conservar preguntas si este director ya tiene desglose; si le faltaban, completarlas
+    if (directorHasQuestionStats(d)) {
+      return d;
+    }
+
+    return {
+      ...d,
+      preguntas: Object.keys(agg.preguntas).length > 0 ? agg.preguntas : d.preguntas,
+      totalEstudiantes:
+        d.totalEstudiantes && Number(d.totalEstudiantes) > 0
+          ? d.totalEstudiantes
+          : agg.totalEstudiantes,
+      region:
+        d.region !== undefined && d.region !== null && d.region !== '' && d.region !== 'N/A'
+          ? d.region
+          : agg.region,
+    };
+  });
+
+  aggregatedByDirector.forEach((agg) => {
+    if (!matchedAggDnis.has(agg.dniDirector)) {
+      merged.push({
+        id: agg.dniDirector,
+        ...agg,
+        participo: true,
+      });
+    }
+  });
+
+  return merged;
+}
+
+/**
  * Procesa la data consolidada de directores por UGEL para generar las métricas de la matriz
  */
-function calculateMetricasUgel(
+export function calculateMetricasUgel(
   directores: any[],
   preguntas: PreguntasRespuestas[],
   baremo: BaremoDecisiones,
@@ -148,18 +417,31 @@ function calculateMetricasUgel(
   const getQuestionStats = (d: any, order: number, pId?: string) => {
     const orderStr = String(order);
     const idStr = pId ? String(pId) : '';
+    const hasBreakdown = directorHasQuestionStats(d);
 
     let qObj: any = null;
     if (d.preguntas && typeof d.preguntas === 'object') {
       qObj = d.preguntas[orderStr] || (idStr ? d.preguntas[idStr] : null);
     }
 
+    let repItem: any = null;
+    if (!qObj && Array.isArray(d.reporteEstudiantes)) {
+      repItem =
+        d.reporteEstudiantes.find(
+          (r: any) =>
+            (idStr && String(r?.id) === idStr) ||
+            (r?.order !== undefined && Number(r.order) === order)
+        ) || null;
+    }
+
+    const sourceObj = qObj || repItem;
+
     const getAltCount = (alt: string) => {
       const u = alt.toUpperCase();
       const l = alt.toLowerCase();
-      if (qObj) {
-        if (qObj[u] !== undefined) return Number(qObj[u]);
-        if (qObj[l] !== undefined) return Number(qObj[l]);
+      if (sourceObj) {
+        if (sourceObj[u] !== undefined) return Number(sourceObj[u]);
+        if (sourceObj[l] !== undefined) return Number(sourceObj[l]);
       }
       if (d[`preguntas.${orderStr}.${u}`] !== undefined) return Number(d[`preguntas.${orderStr}.${u}`]);
       if (d[`preguntas.${orderStr}.${l}`] !== undefined) return Number(d[`preguntas.${orderStr}.${l}`]);
@@ -171,17 +453,21 @@ function calculateMetricasUgel(
     };
 
     let total = 0;
-    if (qObj && qObj.total !== undefined) {
-      total = Number(qObj.total);
+    if (sourceObj && sourceObj.total !== undefined && Number(sourceObj.total) > 0) {
+      total = Number(sourceObj.total);
     } else if (d[`preguntas.${orderStr}.total`] !== undefined) {
       total = Number(d[`preguntas.${orderStr}.total`]);
     } else if (idStr && d[`preguntas.${idStr}.total`] !== undefined) {
       total = Number(d[`preguntas.${idStr}.total`]);
-    } else {
+    } else if (sourceObj) {
+      // En reporteEstudiantes legacy `total` puede venir en 0 aunque existan conteos por alternativa
+      const sumAlts = ['a', 'b', 'c', 'd', 'e', 'n'].reduce((acc, ch) => acc + getAltCount(ch), 0);
+      total = sumAlts > 0 ? sumAlts : Number(d.totalEstudiantes || 0);
+    } else if (hasBreakdown) {
       total = Number(d.totalEstudiantes || 0);
     }
 
-    return { total, getAltCount };
+    return { total, getAltCount, hasBreakdown };
   };
 
   // 1. Métricas por Institución / Director
@@ -200,11 +486,11 @@ function calculateMetricasUgel(
     sortedPreguntas.forEach((p, idx) => {
       const order = p.order !== undefined && p.order !== null ? Number(p.order) : idx + 1;
       const correctLetter = correctMap.get(order);
-      const { total, getAltCount } = getQuestionStats(d, order, p.id);
-      const qTotal = total > 0 ? total : totalEstudiantesDir;
+      const { total, getAltCount, hasBreakdown } = getQuestionStats(d, order, p.id);
+      const qTotal = total > 0 ? total : hasBreakdown ? totalEstudiantesDir : 0;
 
       let correctas = 0;
-      if (correctLetter) {
+      if (correctLetter && qTotal > 0) {
         correctas = getAltCount(correctLetter);
       }
 
@@ -288,15 +574,15 @@ function calculateMetricasUgel(
     let correctasUgel = 0;
 
     directores.forEach((d) => {
-      const { total, getAltCount } = getQuestionStats(d, order, p.id);
-      const t = total > 0 ? total : Number(d.totalEstudiantes || 0);
+      const { total, getAltCount, hasBreakdown } = getQuestionStats(d, order, p.id);
+      const t = total > 0 ? total : hasBreakdown ? Number(d.totalEstudiantes || 0) : 0;
       qTotalUgel += t;
-      if (correctLetter) {
+      if (correctLetter && t > 0) {
         correctasUgel += getAltCount(correctLetter);
       }
     });
 
-    const effTotal = qTotalUgel > 0 ? qTotalUgel : totalEstudiantesUgel;
+    const effTotal = qTotalUgel;
     const falladasUgel = Math.max(0, effTotal - correctasUgel);
     const aciertoPctUgel = effTotal > 0 ? Math.round((correctasUgel / effTotal) * 100) : 0;
     const prevPctUgel = effTotal > 0 ? Math.max(0, 100 - aciertoPctUgel) : 0;
@@ -443,29 +729,17 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
     }
   }, [evaluacion?.id, evaluacion?.grado, evaluacion?.categoria]);
 
-  // Caché de directores y preguntas por evaluacionId
-  const [evalCache, setEvalCache] = useState<
-    Record<
-      string,
-      {
-        evaluacion: Evaluaciones;
-        preguntas: PreguntasRespuestas[];
-        directores: any[];
-      }
-    >
-  >({});
+  // Caché de directores y preguntas por evaluacionId (hidratada desde memoria/sessionStorage)
+  const [evalCache, setEvalCache] = useState<Record<string, CachedBrechasEntry>>(() =>
+    getBrechasEvalCacheSnapshot()
+  );
   const [loadingLocalData, setLoadingLocalData] = useState<boolean>(false);
+  const verifiedEvalIdsRef = useRef<Set<string>>(new Set());
 
   // Caché de drill-down de instituciones (estudiantes agrupados por secciones)
   const [schoolDrillDownCache, setSchoolDrillDownCache] = useState<
-    Record<
-      string,
-      {
-        estudiantes: UserEstudiante[];
-        metricas: DirectorMetricasResumen;
-      }
-    >
-  >({});
+    Record<string, CachedSchoolDrillDownEntry>
+  >(() => getBrechasSchoolCacheSnapshot());
   const [loadingSchoolDrillDown, setLoadingSchoolDrillDown] = useState<boolean>(false);
 
   // Instancia de evaluación activa en Brechas
@@ -613,27 +887,94 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
     setLocalEvaluacionId(targetEvalId);
   };
 
-  // Opciones de UGEL para Administradores
+  // Opciones de UGEL para Administradores: solo UGELs con datos reales en la evaluación activa
   const ugelOptions: FilterOption[] = useMemo(() => {
-    return regiones.map((r) => ({
-      value: String(r.id),
-      label: `UGEL ${r.region}`,
-    }));
-  }, []);
+    const cachedDirectores =
+      localEvaluacionId && evalCache[localEvaluacionId]
+        ? evalCache[localEvaluacionId].directores
+        : [];
+    return buildUgelOptionsFromDirectores(cachedDirectores);
+  }, [localEvaluacionId, evalCache]);
 
-  // Carga asíncrona de datos desde consolidados_realtime_directores
+  // Auto-seleccionar la primera UGEL con datos si la actual no tiene registros
+  useEffect(() => {
+    if (isEspecialistaUgel) return;
+    if (ugelOptions.length === 0) return;
+    const existsInOptions = ugelOptions.some(
+      (opt) => Number(opt.value) === Number(selectedUgelId)
+    );
+    if (!existsInOptions) {
+      setSelectedUgelId(Number(ugelOptions[0].value));
+      setSelectedInstitucion('all');
+    }
+  }, [isEspecialistaUgel, ugelOptions, selectedUgelId]);
+
+  // Carga asíncrona de datos desde consolidados_realtime_directores y fallbacks históricos/EDI
   useEffect(() => {
     if (!localEvaluacionId) return;
-    if (evalCache[localEvaluacionId]) return;
+    if (verifiedEvalIdsRef.current.has(localEvaluacionId) && getBrechasEvalCachedEntry(localEvaluacionId)) {
+      return;
+    }
 
     let isMounted = true;
     const loadData = async () => {
-      setLoadingLocalData(true);
-      try {
-        const db = getFirestore();
+      const db = getFirestore();
+      const cachedEntry = getBrechasEvalCachedEntry(localEvaluacionId);
 
+      // Si existe caché de una visita previa o recarga, validar primero si hubo cambios reales en Firestore
+      let prefetchedEvalData: any;
+      if (cachedEntry) {
+        const cachedYear =
+          cachedEntry.year ||
+          (cachedEntry.evaluacion?.añoDelExamen
+            ? Number(cachedEntry.evaluacion.añoDelExamen)
+            : yearSelected || new Date().getFullYear());
+        const cachedMonth =
+          cachedEntry.month !== undefined
+            ? cachedEntry.month
+            : cachedEntry.evaluacion?.mesDelExamen !== undefined &&
+                cachedEntry.evaluacion?.mesDelExamen !== ''
+              ? Number(cachedEntry.evaluacion.mesDelExamen)
+              : monthSelected ?? 0;
+
+        const { token: remoteToken, evalData } = await fetchEvaluacionVersionToken(
+          db,
+          localEvaluacionId,
+          cachedYear,
+          cachedMonth
+        );
+        prefetchedEvalData = evalData;
+
+        if (isCacheEntryFresh(cachedEntry, remoteToken)) {
+          verifiedEvalIdsRef.current.add(localEvaluacionId);
+          if (isMounted) {
+            setEvalCache((prev) =>
+              prev[localEvaluacionId] ? prev : { ...prev, [localEvaluacionId]: cachedEntry }
+            );
+          }
+          return;
+        }
+
+        // Hubo cambios en la base de datos: invalidar caché de escuelas de esta evaluación
+        clearBrechasSchoolsForEval(localEvaluacionId);
+        if (isMounted) {
+          setSchoolDrillDownCache((prev) => {
+            const next = { ...prev };
+            const prefix = `${localEvaluacionId}_`;
+            for (const key of Object.keys(next)) {
+              if (key.startsWith(prefix)) delete next[key];
+            }
+            return next;
+          });
+        }
+      }
+
+      if (isMounted) setLoadingLocalData(true);
+      try {
         // 1. Objeto de evaluación
-        let targetEval = evaluacionesDb.find((e) => e.id === localEvaluacionId);
+        let targetEval =
+          prefetchedEvalData ||
+          evaluacionesDb.find((e) => e.id === localEvaluacionId);
         if (!targetEval && evaluacion?.id === localEvaluacionId) {
           targetEval = evaluacion;
         }
@@ -658,8 +999,17 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
         }
         fetchedPreguntas = addNoRespondioAlternative(fetchedPreguntas);
 
+        const y = targetEval?.añoDelExamen
+          ? Number(targetEval.añoDelExamen)
+          : yearSelected || new Date().getFullYear();
+        const m =
+          targetEval?.mesDelExamen !== undefined && targetEval?.mesDelExamen !== ''
+            ? Number(targetEval.mesDelExamen)
+            : monthSelected ?? 0;
+
         // 3. Directores desde consolidados_realtime_directores
-        const directoresList: any[] = [];
+        let directoresList: any[] = [];
+        let consolidadoDocData: any = undefined;
         const partSnap = await getDocs(
           collection(db, `evaluaciones/${localEvaluacionId}/consolidados_realtime_directores`)
         );
@@ -669,19 +1019,17 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
             directoresList.push({ id: docSnap.id, ...docSnap.data() });
           });
         } else {
-          // Fallback a consolidado JSON histórico
-          const y = targetEval?.añoDelExamen
-            ? Number(targetEval.añoDelExamen)
-            : yearSelected || new Date().getFullYear();
-          const m = targetEval?.mesDelExamen !== undefined && targetEval?.mesDelExamen !== ''
-            ? Number(targetEval.mesDelExamen)
-            : monthSelected ?? 0;
-
+          // Fallback a consolidado JSON histórico (nota: directores.json no incluye desglose `preguntas`)
           try {
-            const consolidadoRef = doc(db, `evaluaciones/${localEvaluacionId}/consolidados`, `directores_${y}_${m}`);
+            const consolidadoRef = doc(
+              db,
+              `evaluaciones/${localEvaluacionId}/consolidados`,
+              `directores_${y}_${m}`
+            );
             const consolidadoSnap = await getDoc(consolidadoRef);
             if (consolidadoSnap.exists()) {
-              const { url } = consolidadoSnap.data();
+              consolidadoDocData = consolidadoSnap.data();
+              const { url } = consolidadoDocData;
               if (url) {
                 const res = await fetchConsolidadoJson(
                   localEvaluacionId,
@@ -698,14 +1046,101 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
           }
         }
 
+        // 4. Si todos o algunos directores con datos carecen de desglose por pregunta (ej. consolidado parcial
+        // o EDI consolidada vía directores.json), enriquecer a los faltantes desde `{year}-{month}` o `estudiantes-evaluados`
+        const allParticipatingHaveQuestionStats = (list: any[]) => {
+          const withData = list.filter(directorHasData);
+          return withData.length > 0 && withData.every(directorHasQuestionStats);
+        };
+
+        if (!allParticipatingHaveQuestionStats(directoresList)) {
+          try {
+            const legacySnap = await getDocs(
+              collection(db, `evaluaciones/${localEvaluacionId}/${y}-${m}`)
+            );
+            if (!legacySnap.empty) {
+              const legacyMap = new Map<string, any>();
+              legacySnap.forEach((docSnap) => {
+                const lData = docSnap.data();
+                if (Array.isArray(lData?.reporteEstudiantes) && lData.reporteEstudiantes.length > 0) {
+                  const record = { id: docSnap.id, ...lData };
+                  getDniLookupVariants(docSnap.id).forEach((v) => legacyMap.set(v, record));
+                  if (lData?.dni) {
+                    getDniLookupVariants(lData.dni).forEach((v) => legacyMap.set(v, record));
+                  }
+                }
+              });
+
+              if (legacyMap.size > 0) {
+                if (directoresList.length === 0) {
+                  directoresList = Array.from(new Set(legacyMap.values()));
+                } else {
+                  directoresList = directoresList.map((d) => {
+                    if (directorHasQuestionStats(d)) return d;
+                    const candidates = [
+                      ...getDniLookupVariants(d.dniDirector),
+                      ...getDniLookupVariants(d.id),
+                    ];
+                    const legacyMatch = candidates.map((c) => legacyMap.get(c)).find(Boolean);
+                    return legacyMatch
+                      ? { ...d, reporteEstudiantes: legacyMatch.reporteEstudiantes }
+                      : d;
+                  });
+                }
+              }
+            }
+          } catch (legacyErr) {
+            // No crítico
+          }
+        }
+
+        if (!allParticipatingHaveQuestionStats(directoresList)) {
+          try {
+            const monthCandidates = [m];
+            if (monthSelected !== undefined && Number(monthSelected) !== m) {
+              monthCandidates.push(Number(monthSelected));
+            }
+            for (const mTry of monthCandidates) {
+              const studentsSnap = await getDocs(
+                collection(db, `evaluaciones/${localEvaluacionId}/estudiantes-evaluados/${y}/${mTry}`)
+              );
+              if (!studentsSnap.empty) {
+                const rawStudents: any[] = [];
+                studentsSnap.forEach((docSnap) => {
+                  rawStudents.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                directoresList = aggregateStudentsIntoDirectors(
+                  rawStudents,
+                  fetchedPreguntas,
+                  directoresList
+                );
+                if (allParticipatingHaveQuestionStats(directoresList)) break;
+              }
+            }
+          } catch (studentsErr) {
+            // No crítico
+          }
+        }
+
         if (isMounted && targetEval) {
+          const versionToken = computeVersionTokenFromEvalData({
+            evalDoc: targetEval,
+            directoresList,
+            consolidadoDoc: consolidadoDocData,
+          });
+          const newEntry: CachedBrechasEntry = {
+            evaluacion: targetEval,
+            preguntas: fetchedPreguntas,
+            directores: directoresList,
+            versionToken,
+            year: y,
+            month: m,
+          };
+          verifiedEvalIdsRef.current.add(localEvaluacionId);
+          setBrechasEvalCachedEntry(localEvaluacionId, newEntry);
           setEvalCache((prev) => ({
             ...prev,
-            [localEvaluacionId]: {
-              evaluacion: targetEval!,
-              preguntas: fetchedPreguntas,
-              directores: directoresList,
-            },
+            [localEvaluacionId]: newEntry,
           }));
         }
       } catch (error) {
@@ -724,7 +1159,6 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
     evaluacion?.id,
     preguntasRespuestas,
     evaluacionesDb,
-    evalCache,
     yearSelected,
     monthSelected,
   ]);
@@ -740,11 +1174,12 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
     return [];
   }, [localEvaluacionId, evalCache, evaluacion?.id, preguntasRespuestas]);
 
-  // Directores activos filtrados por la UGEL seleccionada
+  // Directores activos con datos filtrados por la UGEL seleccionada
   const directoresDeUgel = useMemo<any[]>(() => {
     if (!localEvaluacionId || !evalCache[localEvaluacionId]) return [];
     const all = evalCache[localEvaluacionId].directores || [];
     return all.filter((d) => {
+      if (!directorHasData(d)) return false;
       const regNum = d.region !== undefined && d.region !== null && d.region !== '' ? Number(d.region) : null;
       return regNum === Number(selectedUgelId);
     });
@@ -944,12 +1379,15 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
         }
 
         if (isMounted) {
+          const schoolEntry: CachedSchoolDrillDownEntry = {
+            estudiantes: reconstructedEstudiantes,
+            metricas: computedSchoolMetricas,
+            versionToken: getBrechasEvalCachedEntry(localEvaluacionId)?.versionToken ?? null,
+          };
+          setBrechasSchoolCachedEntry(cacheKey, schoolEntry);
           setSchoolDrillDownCache((prev) => ({
             ...prev,
-            [cacheKey]: {
-              estudiantes: reconstructedEstudiantes,
-              metricas: computedSchoolMetricas,
-            },
+            [cacheKey]: schoolEntry,
           }));
         }
       } catch (err) {
@@ -1038,6 +1476,8 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
           setSelectedInstitucion('all');
         },
         options: ugelOptions,
+        placeholder: isMatrixLoading ? 'Cargando UGELs...' : 'Sin UGEL con datos',
+        disabled: ugelOptions.length === 0,
         icon: <MdLocationOn className="text-blue-600 text-base shrink-0" />,
         showSearch: ugelOptions.length > 6,
       });

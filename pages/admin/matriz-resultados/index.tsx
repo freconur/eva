@@ -16,12 +16,16 @@ import {
   MdAutoAwesome,
   MdLockOutline,
   MdCampaign,
+  MdHelpOutline,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import PrivateRouteAdmin from '@/components/layouts/PrivateRoutesAdmin';
 import TablaMatrizComparativa from '@/components/reportes/TablaMatrizComparativa';
 import PanelVisualizacionesMatriz from '@/components/reportes/PanelVisualizacionesMatriz';
 import PanelConfiguracionMatriz from '@/components/reportes/PanelConfiguracionMatriz';
+import MatrizResultadosSpotlightTour, {
+  MATRIZ_ONBOARDING_STORAGE_KEY,
+} from '@/components/reportes/MatrizResultadosSpotlightTour';
 import ConfigurarMatrizModal from '@/components/modals/ConfigurarMatrizModal';
 import DiagnosticoIAModal from '@/components/modals/DiagnosticoIAModal';
 import { useMatrizResultados } from '@/features/hooks/useMatrizResultados';
@@ -216,6 +220,21 @@ const MatrizResultadosPage = () => {
     isAdminMatriz ? 'configuracion' : 'tabla'
   );
   const [hasInitializedView, setHasInitializedView] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState<boolean>(false);
+
+  // Abrir onboarding automáticamente la primera vez que el usuario ingresa a Matriz de Resultados
+  useEffect(() => {
+    if (!hasUserLoaded || !hasAccess || typeof window === 'undefined') return;
+    try {
+      const seen = localStorage.getItem(MATRIZ_ONBOARDING_STORAGE_KEY);
+      if (!seen) {
+        const timer = setTimeout(() => setIsTourOpen(true), 450);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // no-op
+    }
+  }, [hasUserLoaded, hasAccess]);
 
   // Inicializa la pestaña por defecto tras cargar el rol y evita que roles != 4 accedan a Configuración
   useEffect(() => {
@@ -357,35 +376,59 @@ const MatrizResultadosPage = () => {
             </div>
 
             <div className={styles.headerActions}>
-              {/* Botón Diagnóstico Pedagógico IA (temporalmente oculto)
               <button
                 type="button"
-                onClick={() => setIsIaModalOpen(true)}
-                className={styles.iaBtn}
-                title="Generar informe pedagógico y plan de acción curricular con Inteligencia Artificial"
+                onClick={() => setIsTourOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition-colors cursor-pointer"
+                title="Ver guía interactiva de esta pantalla"
               >
-                <MdAutoAwesome style={{ fontSize: '1.2rem' }} />
-                <span>Diagnóstico Pedagógico IA</span>
+                <MdHelpOutline style={{ fontSize: '1.1rem' }} />
+                <span>Guía</span>
               </button>
-              */}
-
-              {isAdminMatriz && (
-                <button
-                  type="button"
-                  onClick={() => setMainViewMode('configuracion')}
-                  className={styles.configBtn}
-                  title="Configurar qué evaluación corresponde a cada etapa para este grado y categoría"
-                >
-                  <MdSettings style={{ fontSize: '1.2rem' }} />
-                  <span>Configurar Evaluaciones</span>
-                </button>
-              )}
             </div>
           </div>
         </header>
 
-        {/* Barra de Filtros y Selección */}
-        <section className={styles.toolbarCard}>
+        {/* Selector de Modo de Visualización: Configuración (solo rol 4) vs Tabla Comparativa vs Gráficos */}
+        <div className={styles.mainViewSwitcher} data-tour="tour-matriz-tabs">
+          {isAdminMatriz && (
+            <button
+              type="button"
+              className={`${styles.viewSwitcherBtn} ${
+                mainViewMode === 'configuracion' ? styles.viewSwitcherBtnActive : ''
+              }`}
+              onClick={() => setMainViewMode('configuracion')}
+            >
+              <MdSettings />
+              <span>Configuración</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`${styles.viewSwitcherBtn} ${
+              mainViewMode === 'tabla' ? styles.viewSwitcherBtnActive : ''
+            }`}
+            onClick={() => setMainViewMode('tabla')}
+          >
+            <MdTableChart />
+            <span>Tabla Comparativa</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.viewSwitcherBtn} ${
+              mainViewMode === 'graficos' ? styles.viewSwitcherBtnActive : ''
+            }`}
+            onClick={() => setMainViewMode('graficos')}
+          >
+            <MdBarChart />
+            <span>Gráficos y Visualizaciones</span>
+            <span className={styles.pillBadge}>7 vistas</span>
+          </button>
+        </div>
+
+        {/* Barra de Filtros y Selección (en Configuración ya está unificada dentro de PanelConfiguracionMatriz) */}
+        {mainViewMode !== 'configuracion' && (
+          <section className={styles.toolbarCard} data-tour="tour-matriz-toolbar">
           <div className={styles.filtersRow}>
             {/* Selector de Campaña */}
             <CustomSelect
@@ -485,7 +528,7 @@ const MatrizResultadosPage = () => {
                   <div key={etapa.id} className={`${styles.evalBadge} ${badgeClass}`}>
                     <strong>{etapa.codigo}:</strong>
                     <span>
-                      {evalItem ? evalItem.nombre : 'Sin asignar (Configure en botón superior)'}
+                      {evalItem ? evalItem.nombre : 'Sin asignar (Configure en la pestaña Configuración)'}
                     </span>
                   </div>
                 );
@@ -515,43 +558,7 @@ const MatrizResultadosPage = () => {
             )}
           </div>
         </section>
-
-        {/* Selector de Modo de Visualización: Configuración (solo rol 4) vs Tabla Comparativa vs Gráficos */}
-        <div className={styles.mainViewSwitcher}>
-          {isAdminMatriz && (
-            <button
-              type="button"
-              className={`${styles.viewSwitcherBtn} ${
-                mainViewMode === 'configuracion' ? styles.viewSwitcherBtnActive : ''
-              }`}
-              onClick={() => setMainViewMode('configuracion')}
-            >
-              <MdSettings />
-              <span>Configuración</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`${styles.viewSwitcherBtn} ${
-              mainViewMode === 'tabla' ? styles.viewSwitcherBtnActive : ''
-            }`}
-            onClick={() => setMainViewMode('tabla')}
-          >
-            <MdTableChart />
-            <span>Tabla Comparativa</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewSwitcherBtn} ${
-              mainViewMode === 'graficos' ? styles.viewSwitcherBtnActive : ''
-            }`}
-            onClick={() => setMainViewMode('graficos')}
-          >
-            <MdBarChart />
-            <span>Gráficos y Visualizaciones</span>
-            <span className={styles.pillBadge}>7 vistas</span>
-          </button>
-        </div>
+        )}
 
         {/* Vista 1: Configuración de Etapas de Evaluación (exclusiva para Administrador rol 4) */}
         {isAdminMatriz && mainViewMode === 'configuracion' && (
@@ -638,6 +645,14 @@ const MatrizResultadosPage = () => {
         evaluacionEp2={evaluacionEp2}
         matrizRows={matrizRows}
         preguntas={preguntasUnificadas}
+      />
+      {/* Tour Guiado / Onboarding Interactivo */}
+      <MatrizResultadosSpotlightTour
+        isOpen={isTourOpen}
+        onClose={() => setIsTourOpen(false)}
+        isAdminMatriz={isAdminMatriz}
+        mainViewMode={mainViewMode}
+        setMainViewMode={setMainViewMode}
       />
     </>
   );

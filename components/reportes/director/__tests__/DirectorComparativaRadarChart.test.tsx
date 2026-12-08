@@ -107,11 +107,10 @@ describe('DirectorComparativaRadarChart', () => {
     );
 
     expect(screen.getByTestId('diana-categorias-outer-ring')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-1'));
-    const popup = screen.getByTestId('diana-categoria-pinned-popup');
-    expect(popup).toHaveTextContent('Cantidad');
-    expect(popup).toHaveTextContent('75%');
-    expect(popup).toHaveTextContent('25%');
+    const catSector = screen.getByTestId('diana-categoria-sector-cat-1');
+    fireEvent.click(catSector);
+    expect(catSector).toHaveAttribute('data-active', 'true');
+    expect(screen.queryByTestId('diana-categoria-pinned-popup')).not.toBeInTheDocument();
 
     // También en Modo Oscuro conserva el anillo exterior
     fireEvent.click(screen.getByRole('button', { name: /Oscuro/i }));

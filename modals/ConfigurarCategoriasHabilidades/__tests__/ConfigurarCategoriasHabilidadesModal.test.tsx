@@ -207,4 +207,22 @@ describe('ConfigurarCategoriasHabilidadesModal', () => {
       expect(mockAgregarValorCatalogoArea).toHaveBeenCalledWith(2, '', fraseLarga, '12345678');
     });
   });
+
+  it('permite agregar un color a la paleta y aplicarlo con un clic a un bloque', () => {
+    render(
+      <ConfigurarCategoriasHabilidadesModal showModal={true} handleClose={jest.fn()} />
+    );
+
+    const newColorInput = screen.getByLabelText('Nuevo color para la paleta');
+    fireEvent.change(newColorInput, { target: { value: '#123456' } });
+    fireEvent.click(screen.getByTestId('btn-agregar-color-paleta'));
+
+    // El nuevo color queda disponible en los swatches del bloque 1 y al hacer clic actualiza el color del bloque
+    const swatchBtn = screen.getByLabelText('Usar color #123456 en bloque 1');
+    expect(swatchBtn).toBeInTheDocument();
+    fireEvent.click(swatchBtn);
+
+    const bloque1Color = screen.getByLabelText('Color del bloque 1') as HTMLInputElement;
+    expect(bloque1Color.value.toLowerCase()).toBe('#123456');
+  });
 });

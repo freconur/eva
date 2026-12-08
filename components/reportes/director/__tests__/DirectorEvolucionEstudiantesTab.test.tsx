@@ -113,15 +113,16 @@ const defaultMockStudents = [
 ];
 
 let mockStudentsData = [...defaultMockStudents];
+let mockEtapasConfiguradas = [
+  { key: 'edi', id: 'eval-edi-1', label: 'EDI (Diagnóstica)', order: 1 },
+];
 
 jest.mock('@/components/reportes/estudiante/useDocenteEvolucionEstudiantes', () => {
   const actual = jest.requireActual('@/components/reportes/estudiante/useDocenteEvolucionEstudiantes');
   return {
     ...actual,
     useDocenteEvolucionEstudiantes: () => ({
-      etapasConfiguradas: [
-        { key: 'edi', id: 'eval-edi-1', label: 'EDI (Diagnóstica)', order: 1 },
-      ],
+      etapasConfiguradas: mockEtapasConfiguradas,
       catalogoActuaciones: [{ order: 1, actuacion: 'Actuación 1', pregunta: 'Pregunta 1' }],
       kpis: {
         totalEstudiantes: mockStudentsData.length,
@@ -448,6 +449,60 @@ describe('DirectorEvolucionEstudiantesTab - Aislamiento por grado y docente', ()
     } finally {
       mockResolverCategorias.mockReset();
       mockResolverCategorias.mockReturnValue(null);
+    }
+  });
+
+  it('permite seleccionar múltiples etapas en la Comparativa de Salones para comparar una misma sección entre etapas', () => {
+    const prevEtapas = mockEtapasConfiguradas;
+    mockEtapasConfiguradas = [
+      { key: 'edi', id: 'eval-edi-1', label: 'EDI (Diagnóstica)', order: 1 },
+      { key: 'ep1', id: 'eval-ep1-1', label: 'EP1 (Progresiva 1)', order: 2 },
+    ];
+    try {
+      render(
+        <DirectorEvolucionEstudiantesTab
+          evaluacion={{
+            id: 'eval-edi',
+            nombre: 'Evaluación Diagnóstica',
+            grado: 1,
+            categoria: 1,
+            añoDelExamen: '2026',
+            mesDelExamen: '4',
+            tipoDeEvaluacion: '1',
+          }}
+          dniDirector="12345678"
+          currentEstudiantes={[]}
+          yearSelected={2026}
+          monthSelected={4}
+        />
+      );
+
+      const btnGlobal = screen.getByTestId('comp-etapa-global-btn');
+      const btnEdi = screen.getByTestId('comp-etapa-edi-btn');
+      const btnEp1 = screen.getByTestId('comp-etapa-ep1-btn');
+
+      expect(btnGlobal).toHaveAttribute('aria-pressed', 'true');
+
+      // Seleccionar EDI y luego EP1 al mismo tiempo
+      fireEvent.click(btnEdi);
+      expect(btnEdi).toHaveAttribute('aria-pressed', 'true');
+      expect(btnGlobal).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(btnEp1);
+      expect(btnEdi).toHaveAttribute('aria-pressed', 'true');
+      expect(btnEp1).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('2 etapas comparadas')).toBeInTheDocument();
+
+      // La leyenda del radar debe mostrar series combinadas sección · etapa (ej. 1° A · EDI y 1° A · EP1)
+      expect(screen.getAllByText(/· EDI/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/· EP1/i).length).toBeGreaterThan(0);
+
+      // Deseleccionar ambas etapas vuelve automáticamente a Global
+      fireEvent.click(btnEdi);
+      fireEvent.click(btnEp1);
+      expect(btnGlobal).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      mockEtapasConfiguradas = prevEtapas;
     }
   });
 });

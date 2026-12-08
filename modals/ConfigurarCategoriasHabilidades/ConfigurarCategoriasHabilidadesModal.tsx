@@ -12,10 +12,13 @@ import {
   MdPlaylistAdd,
   MdLabelOutline,
   MdSearch,
+  MdContentCopy,
+  MdPalette,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import {
   useCategoriasHabilidadesConfig,
+  DEFAULT_COLOR_NO_AUTONOMIA,
   PALETA_CATEGORIAS_HABILIDADES,
   validarEsquemaCategoriasHabilidades,
   buildEsquemaGradoAreaId,
@@ -111,13 +114,30 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
   const {
     esquemas,
     catalogosPorArea,
+    colorNoAutonomia = DEFAULT_COLOR_NO_AUTONOMIA,
+    paletaColores = PALETA_CATEGORIAS_HABILIDADES,
     loading,
     isSaving,
     guardarEsquema,
+    guardarColorNoAutonomia,
+    guardarPaletaColores,
     eliminarEsquema,
     agregarValorCatalogoArea,
     eliminarValorCatalogoArea,
   } = useCategoriasHabilidadesConfig();
+
+  const [draftColorNoAutonomia, setDraftColorNoAutonomia] = useState<string>(colorNoAutonomia);
+  useEffect(() => {
+    setDraftColorNoAutonomia(colorNoAutonomia);
+  }, [colorNoAutonomia]);
+
+  const [draftPaleta, setDraftPaleta] = useState<string[]>(paletaColores);
+  const [newPaletteColor, setNewPaletteColor] = useState<string>('#2563eb');
+  useEffect(() => {
+    if (Array.isArray(paletaColores) && paletaColores.length > 0) {
+      setDraftPaleta(paletaColores);
+    }
+  }, [paletaColores]);
 
   const [selectedEsquemaId, setSelectedEsquemaId] = useState<string | null>(null);
   const [draftEsquema, setDraftEsquema] = useState<EsquemaCategoriasHabilidades>(() =>
@@ -352,10 +372,80 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
       const nextDesde = last ? Math.max(1, (Number(last.hasta) || 0) + 1) : 1;
       const nextHasta = nextDesde + 4;
       const nueva = createEmptyCategoria(prev.categorias.length, nextDesde, nextHasta, preset);
+      if (draftPaleta.length > 0) {
+        nueva.color = draftPaleta[prev.categorias.length % draftPaleta.length];
+      }
       return {
         ...prev,
         categorias: [...prev.categorias, nueva],
       };
+    });
+  };
+
+  const handleAddColorToPalette = async () => {
+    const normalized = newPaletteColor.trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(normalized)) return;
+    if (draftPaleta.some((c) => c.toLowerCase() === normalized)) return;
+    const nextPaleta = [...draftPaleta, normalized];
+    setDraftPaleta(nextPaleta);
+    await guardarPaletaColores?.(nextPaleta, currentUserData?.email);
+  };
+
+  const handleRemoveColorFromPalette = async (colorToRemove: string) => {
+    if (draftPaleta.length <= 1) return;
+    const nextPaleta = draftPaleta.filter(
+      (c) => c.toLowerCase() !== colorToRemove.toLowerCase()
+    );
+    if (nextPaleta.length === 0) return;
+    setDraftPaleta(nextPaleta);
+    await guardarPaletaColores?.(nextPaleta, currentUserData?.email);
+  };
+
+  const handleAplicarPaletaEnOrden = () => {
+    if (draftPaleta.length === 0) return;
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => ({
+      ...prev,
+      categorias: prev.categorias.map((c, idx) => ({
+        ...c,
+        color: draftPaleta[idx % draftPaleta.length],
+      })),
+    }));
+  };
+
+  const handleCopiarColoresDeEsquema = (sourceEsquemaId: string) => {
+    if (!sourceEsquemaId) return;
+    const source = esquemas.find((e) => e.id === sourceEsquemaId);
+    if (!source || !source.categorias || source.categorias.length === 0) return;
+    setErrorValidacion(null);
+    setDraftEsquema((prev) => ({
+      ...prev,
+      categorias: prev.categorias.map((c, idx) => ({
+        ...c,
+        color: source.categorias[idx % source.categorias.length].color,
+      })),
+    }));
+  };
+
+  const handleCloneEsquema = (esq: EsquemaCategoriasHabilidades) => {
+    setErrorValidacion(null);
+    setConfirmDeleteId(null);
+    setSelectedEsquemaId(null);
+    setIsCreatingNew(true);
+    const stamp = Date.now();
+    setDraftEsquema({
+      id: `esq_${stamp}`,
+      nombre: '',
+      grado: undefined,
+      categoriaAreaId: esq.categoriaAreaId,
+      categorias: (esq.categorias || []).map((c, idx) => ({
+        ...c,
+        id: `cat_${stamp}_${idx}`,
+        atributos: (c.atributos || []).map((a, aIdx) => ({
+          ...a,
+          id: `attr_${stamp}_${idx}_${aIdx}`,
+        })),
+      })),
     });
   };
 
@@ -515,6 +605,140 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
               </button>
             </div>
 
+            {/* Selector global de color para habilidades que no lograron autonomía */}
+            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="input-color-no-autonomia"
+                  className="text-[11px] font-bold text-slate-700"
+                >
+                  Color sin autonomía (anillo)
+                </label>
+                <span className="text-[10px] font-mono text-slate-400 uppercase">
+                  {draftColorNoAutonomia}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="input-color-no-autonomia"
+                    type="color"
+                    value={draftColorNoAutonomia}
+                    onChange={(e) => setDraftColorNoAutonomia(e.target.value)}
+                    disabled={isSaving}
+                    aria-label="Color para habilidades sin autonomía"
+                    className="w-8 h-8 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white"
+                  />
+                  {['#9f1414', '#b91c1c', '#64748b', '#9a3412'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setDraftColorNoAutonomia(preset)}
+                      disabled={isSaving}
+                      title={`Usar color ${preset}`}
+                      aria-label={`Preset color sin autonomía ${preset}`}
+                      className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                        draftColorNoAutonomia.toLowerCase() === preset
+                          ? 'border-slate-900 scale-110 ring-2 ring-slate-300'
+                          : 'border-slate-200 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: preset }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    guardarColorNoAutonomia?.(draftColorNoAutonomia, currentUserData?.email)
+                  }
+                  disabled={isSaving || draftColorNoAutonomia === colorNoAutonomia}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  Guardar color
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Representa el porcentaje restante de habilidades que aún no alcanzan autonomía en el anillo.
+              </p>
+            </div>
+
+            {/* Paleta reutilizable de colores para categorías */}
+            <div
+              data-testid="paleta-colores-panel"
+              className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5 shadow-2xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                  <MdPalette className="text-sm text-indigo-600" />
+                  <span>Paleta de colores (categorías)</span>
+                </span>
+                <span className="text-[10px] font-semibold text-slate-400">
+                  {draftPaleta.length} {draftPaleta.length === 1 ? 'color' : 'colores'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {draftPaleta.map((palColor, pIdx) => (
+                  <div
+                    key={`${palColor}-${pIdx}`}
+                    className="relative group inline-flex items-center"
+                  >
+                    <span
+                      className="w-6 h-6 rounded-full border border-slate-300 shadow-2xs inline-block"
+                      style={{ backgroundColor: palColor }}
+                      title={palColor.toUpperCase()}
+                    />
+                    {draftPaleta.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveColorFromPalette(palColor)}
+                        disabled={isSaving}
+                        aria-label={`Quitar color ${palColor} de la paleta`}
+                        title="Quitar color de la paleta"
+                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-800 text-white text-[9px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <input
+                    type="color"
+                    value={newPaletteColor}
+                    onChange={(e) => setNewPaletteColor(e.target.value)}
+                    disabled={isSaving}
+                    aria-label="Nuevo color para la paleta"
+                    className="w-7 h-7 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white shrink-0"
+                  />
+                  <span className="text-[10px] font-mono text-slate-500 uppercase">
+                    {newPaletteColor}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="btn-agregar-color-paleta"
+                  onClick={handleAddColorToPalette}
+                  disabled={
+                    isSaving ||
+                    draftPaleta.some(
+                      (c) => c.toLowerCase() === newPaletteColor.trim().toLowerCase()
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                >
+                  <MdAdd className="text-xs" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Crea tu paleta una sola vez y selecciónala con un clic en cada bloque o grado.
+              </p>
+            </div>
+
             {esquemas.length > 3 && (
               <div className="relative">
                 <MdSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base" />
@@ -595,6 +819,15 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                         </button>
 
                         <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCloneEsquema(esq)}
+                            aria-label={`Clonar ${esq.nombre}`}
+                            title="Clonar configuración y colores para otro grado o área"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                          >
+                            <MdContentCopy className="text-base" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleSelectEsquema(esq)}
@@ -820,6 +1053,40 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                     Bloques de habilidades y propiedades
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
+                    {draftPaleta.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="btn-aplicar-paleta-orden"
+                        onClick={handleAplicarPaletaEnOrden}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 cursor-pointer"
+                        title="Aplica los colores de la paleta en orden a todos los bloques"
+                      >
+                        <MdPalette className="text-sm" />
+                        <span>Aplicar paleta</span>
+                      </button>
+                    )}
+                    {esquemas.filter((e) => e.id !== draftEsquema.id && e.categorias.length > 0)
+                      .length > 0 && (
+                      <select
+                        data-testid="select-copiar-colores-esquema"
+                        aria-label="Copiar colores de otro esquema"
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) handleCopiarColoresDeEsquema(e.target.value);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:border-indigo-400 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        title="Copia los colores configurados de otro grado o área"
+                      >
+                        <option value="">Copiar colores de...</option>
+                        {esquemas
+                          .filter((e) => e.id !== draftEsquema.id && e.categorias.length > 0)
+                          .map((e) => (
+                            <option key={`copy-col-${e.id}`} value={e.id}>
+                              {e.nombre}
+                            </option>
+                          ))}
+                      </select>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleAddCategoria('comunicacion')}
@@ -864,6 +1131,33 @@ export const ConfigurarCategoriasHabilidadesModal: React.FC<
                               title="Color del sector en el anillo"
                               className="w-8 h-8 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white shrink-0"
                             />
+                            <div
+                              className="flex flex-wrap items-center gap-1"
+                              aria-label={`Colores de paleta para bloque ${idx + 1}`}
+                            >
+                              {draftPaleta.map((palColor, pIdx) => {
+                                const isActiveColor =
+                                  cat.color.toLowerCase() === palColor.toLowerCase();
+                                return (
+                                  <button
+                                    key={`cat-${cat.id}-pal-${pIdx}`}
+                                    type="button"
+                                    data-testid={`bloque-${idx}-paleta-color-${pIdx}`}
+                                    onClick={() =>
+                                      handleUpdateCategoria(idx, { color: palColor })
+                                    }
+                                    title={`Usar color ${palColor}`}
+                                    aria-label={`Usar color ${palColor} en bloque ${idx + 1}`}
+                                    className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                                      isActiveColor
+                                        ? 'border-slate-900 scale-115 ring-2 ring-indigo-400'
+                                        : 'border-slate-300 hover:scale-110'
+                                    }`}
+                                    style={{ backgroundColor: palColor }}
+                                  />
+                                );
+                              })}
+                            </div>
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 shrink-0">
                                 Bloque #{idx + 1}

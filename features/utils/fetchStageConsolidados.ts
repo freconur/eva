@@ -10,6 +10,8 @@ import { fetchConsolidadoJson } from './fetchConsolidadoJson';
 export interface StageConsolidadosResult {
   directoresList: any[];
   regionStatsMap: Map<number, any>;
+  consolidadoDoc?: any;
+  resolvedMonth?: number;
 }
 
 const mapRegionDocs = (snap: any): Map<number, any> => {
@@ -78,6 +80,9 @@ export const fetchStageConsolidados = async (
   ]);
 
   let directoresList: any[] = [];
+  let consolidadoDocData: any = undefined;
+  let resolvedMonth: number | undefined = primaryMonth;
+
   if (plainDirsSnap && !plainDirsSnap.empty) {
     plainDirsSnap.forEach((docSnap: any) => {
       directoresList.push({ id: docSnap.id, ...docSnap.data() });
@@ -87,7 +92,8 @@ export const fetchStageConsolidados = async (
       directoresList.push({ id: docSnap.id, ...docSnap.data() });
     });
   } else if (primaryConsolidadoDoc && primaryConsolidadoDoc.exists() && primaryMonth) {
-    const url = primaryConsolidadoDoc.data()?.url;
+    consolidadoDocData = primaryConsolidadoDoc.data();
+    const url = consolidadoDocData?.url;
     if (url) {
       const res = await fetchConsolidadoJson(
         evalId,
@@ -138,7 +144,8 @@ export const fetchStageConsolidados = async (
         // Fallback a JSON en Storage
         for (const r of fallbackResults) {
           if (r.jsonDoc && r.jsonDoc.exists()) {
-            const url = r.jsonDoc.data()?.url;
+            const jData = r.jsonDoc.data();
+            const url = jData?.url;
             if (url) {
               const res = await fetchConsolidadoJson(
                 evalId,
@@ -147,6 +154,8 @@ export const fetchStageConsolidados = async (
               );
               if (res?.success && Array.isArray(res?.data)) {
                 directoresList = res.data;
+                consolidadoDocData = jData;
+                resolvedMonth = r.testM;
                 break;
               }
             }
@@ -159,9 +168,10 @@ export const fetchStageConsolidados = async (
       const hitReg = fallbackResults.find((r) => r.regSnap && !r.regSnap.empty);
       if (hitReg?.regSnap) {
         regionStatsMap = mapRegionDocs(hitReg.regSnap);
+        resolvedMonth = hitReg.testM;
       }
     }
   }
 
-  return { directoresList, regionStatsMap };
+  return { directoresList, regionStatsMap, consolidadoDoc: consolidadoDocData, resolvedMonth };
 };

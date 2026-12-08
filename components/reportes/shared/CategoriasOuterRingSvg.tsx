@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, useSyncExternalStore } from 'react';
 import { MdClose, MdDragIndicator, MdInfoOutline } from 'react-icons/md';
 import {
+  DEFAULT_NIVELES_ACTUACIONES,
   determinarNivelActuacion,
   NivelActuacionItem,
 } from '@/features/hooks/useNivelesActuacionesConfig';
@@ -59,11 +60,21 @@ export const saveSavedCategoriaPopupPosition = (
   }
 };
 
+export type CategoriaRingMode = 'autonomia' | 'acumulado';
+
+export interface CategoriaNivelesCounts {
+  por_desarrollo: number;
+  iniciandose: number;
+  consolidacion: number;
+  autonomia: number;
+}
+
 export interface OuterCategoriaAutonomiaStats {
   totalPreguntas: number;
   enAutonomia: number;
   porcentajeAutonomia: number;
   porcentajeRestante: number;
+  nivelesCounts?: CategoriaNivelesCounts;
 }
 
 export interface OuterCategoriaSector {
@@ -96,10 +107,20 @@ export function computeCategoriaAutonomiaStats(
       enAutonomia: 0,
       porcentajeAutonomia: 0,
       porcentajeRestante: totalPreguntas > 0 ? 100 : 0,
+      nivelesCounts: {
+        por_desarrollo: 0,
+        iniciandose: 0,
+        consolidacion: 0,
+        autonomia: 0,
+      },
     };
   }
 
   let enAutonomia = 0;
+  let enConsolidacion = 0;
+  let enIniciandose = 0;
+  let enPorDesarrollo = 0;
+
   for (const { act } of matching) {
     const superadas = etapasEvaluadas.filter(
       (et) => student.etapas[et.key]?.actuacionesResultados?.[act.order] === 2
@@ -109,11 +130,15 @@ export function computeCategoriaAutonomiaStats(
       Math.max(1, totalEtapasConfiguradas),
       nivelesActuacionGlobal
     );
-    if (
-      nivel?.key === 'autonomia' ||
-      nivel?.nombre?.toLowerCase().includes('autonom')
-    ) {
+    const key = nivel?.key;
+    if (key === 'autonomia' || nivel?.nombre?.toLowerCase().includes('autonom')) {
       enAutonomia++;
+    } else if (key === 'consolidacion' || nivel?.nombre?.toLowerCase().includes('consolid')) {
+      enConsolidacion++;
+    } else if (key === 'iniciandose' || nivel?.nombre?.toLowerCase().includes('inici')) {
+      enIniciandose++;
+    } else {
+      enPorDesarrollo++;
     }
   }
 
@@ -125,6 +150,12 @@ export function computeCategoriaAutonomiaStats(
     enAutonomia,
     porcentajeAutonomia,
     porcentajeRestante,
+    nivelesCounts: {
+      por_desarrollo: enPorDesarrollo,
+      iniciandose: enIniciandose,
+      consolidacion: enConsolidacion,
+      autonomia: enAutonomia,
+    },
   };
 }
 
@@ -217,6 +248,43 @@ export function describeAnnularSector(
 /**
  * Genera una ruta circular (no cerrada) para renderizar texto curvo `<textPath>` dentro de un arco.
  */
+/**
+ * Ajusta una etiqueta de porcentaje para que SIEMPRE quede dentro de su sector anular:
+ * se orienta tangencialmente al anillo (legible arriba/abajo), se reduce el tamaño si no cabe
+ * en el arco o en la franja radial disponible, y se oculta si ni con el tamaño mínimo cabe.
+ */
+export function fitRingPctLabel(
+  text: string,
+  startDeg: number,
+  endDeg: number,
+  preferredR: number,
+  bandInner: number,
+  bandOuter: number,
+  maxFontSize: number,
+  minFontSize = 8
+): { x: number; y: number; fontSize: number; rotate: number; visible: boolean } {
+  const midDeg = (startDeg + endDeg) / 2;
+  const r = Math.min(bandOuter, Math.max(bandInner, preferredR));
+  const spanDeg = Math.max(0, endDeg - startDeg - 3);
+  const arcLen = r * ((spanDeg * Math.PI) / 180);
+  const outlinePad = 2.6;
+  const charW = 0.64;
+  const maxByArc = (arcLen - outlinePad) / Math.max(1, text.length * charW);
+  const radialRoom = 2 * Math.min(r - bandInner, bandOuter - r) - outlinePad;
+  const maxByRadial = radialRoom / 0.82;
+  const fontSize = Math.min(maxFontSize, maxByArc, maxByRadial);
+  const norm = ((((midDeg + 180) % 360) + 360) % 360) - 180;
+  const isBottom = norm > 0 && norm < 180;
+  const rad = (midDeg * Math.PI) / 180;
+  return {
+    x: r * Math.cos(rad),
+    y: r * Math.sin(rad),
+    fontSize: Math.max(minFontSize, Number(fontSize.toFixed(2))),
+    rotate: isBottom ? midDeg - 90 : midDeg + 90,
+    visible: fontSize >= minFontSize,
+  };
+}
+
 export function describeArcLine(
   cx: number,
   cy: number,
@@ -348,6 +416,8 @@ export interface CategoriasOuterRingSvgProps {
   student?: EstudianteEvolutivo;
   statsByCategoryId?: Record<string, OuterCategoriaAutonomiaStats>;
   nivelesActuacionGlobal: NivelActuacionItem[];
+  noAutonomiaColor?: string;
+  ringMode?: CategoriaRingMode;
   store: CategoriaInteractionStore;
 }
 
@@ -365,6 +435,8 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
     student,
     statsByCategoryId,
     nivelesActuacionGlobal,
+    noAutonomiaColor = CATEGORIA_NO_AUTONOMIA_COLOR,
+    ringMode = 'acumulado',
     store,
   }) => {
     const interaction = useSyncExternalStore(
@@ -390,12 +462,30 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
 
       const ringThick = rCatOuter - rCatInner;
       const rText = rCatInner + ringThick * 0.5;
-      const autonomiaNivel = nivelesActuacionGlobal.find(
-        (n) => n.key === 'autonomia' || n.nombre?.toLowerCase().includes('autonom')
-      );
-      const autonomiaRingColor = autonomiaNivel?.color || CATEGORIA_AUTONOMIA_COLOR;
+      const resolvedNoAutonomiaColor = noAutonomiaColor || CATEGORIA_NO_AUTONOMIA_COLOR;
+      const effectiveNiveles =
+        nivelesActuacionGlobal && nivelesActuacionGlobal.length > 0
+          ? nivelesActuacionGlobal
+          : DEFAULT_NIVELES_ACTUACIONES || [];
+      const resolveNivelMeta = (key: keyof CategoriaNivelesCounts, fallbackNombre: string, fallbackColor: string) => {
+        const found = Array.isArray(effectiveNiveles)
+          ? effectiveNiveles.find((n) => n.key === key)
+          : undefined;
+        return {
+          key,
+          nombre: found?.nombre || fallbackNombre,
+          color: found?.color || fallbackColor,
+        };
+      };
+      const orderedAcumuladoLevels = [
+        resolveNivelMeta('autonomia', 'Autonomía', '#8cb346'),
+        resolveNivelMeta('consolidacion', 'Consolidación', '#f97316'),
+        resolveNivelMeta('iniciandose', 'Iniciándose', '#9f4242'),
+        resolveNivelMeta('por_desarrollo', 'Por desarrollar', '#9ca3af'),
+      ];
 
       return sectores.map((sec) => {
+        const autonomiaRingColor = sec.cat.color || CATEGORIA_AUTONOMIA_COLOR;
         const stats: OuterCategoriaAutonomiaStats = statsByCategoryId?.[sec.cat.id]
           ? statsByCategoryId[sec.cat.id]
           : student
@@ -418,17 +508,31 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
           stats.totalPreguntas > 0
             ? Math.min(1, Math.max(0, stats.enAutonomia / stats.totalPreguntas))
             : 0;
-        const totalSpan = sec.endDeg - sec.startDeg;
-        const splitDeg = sec.startDeg + totalSpan * ratio;
+        const isAcumulado = ringMode === 'acumulado';
+        const catPadDeg = isAcumulado && sectores.length > 1 ? 0.75 : 0;
+        const effStartDeg = sec.startDeg + catPadDeg;
+        const effEndDeg = sec.endDeg - catPadDeg;
+        const totalSpan = Math.max(1, effEndDeg - effStartDeg);
+        const splitDeg = effStartDeg + totalSpan * ratio;
 
         const fullArcPath = describeAnnularSector(
           0,
           0,
           rCatInner,
           rCatOuter,
-          sec.startDeg,
-          sec.endDeg
+          effStartDeg,
+          effEndDeg
         );
+        const outerAccentPath = isAcumulado
+          ? describeAnnularSector(
+              0,
+              0,
+              Math.max(rCatInner, rCatOuter - 4),
+              rCatOuter,
+              effStartDeg,
+              effEndDeg
+            )
+          : null;
         const hitArcPath = describeAnnularSector(
           0,
           0,
@@ -439,11 +543,11 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
         );
         const autonomiaArcPath =
           ratio > 0 && ratio < 1
-            ? describeAnnularSector(0, 0, rCatInner, rCatOuter, sec.startDeg, splitDeg)
+            ? describeAnnularSector(0, 0, rCatInner, rCatOuter, effStartDeg, splitDeg)
             : null;
         const faltanteArcPath =
           ratio > 0 && ratio < 1
-            ? describeAnnularSector(0, 0, rCatInner, rCatOuter, splitDeg, sec.endDeg)
+            ? describeAnnularSector(0, 0, rCatInner, rCatOuter, splitDeg, effEndDeg)
             : null;
 
         const blendHalfDeg =
@@ -476,74 +580,135 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
         const tooltipY = cy + rText * Math.sin(radMid);
 
         const isSplit = ratio > 0 && ratio < 1;
-        const titleOnAutonomia = ratio >= 1 || (isSplit && ratio >= 0.5);
-        const titleStartDeg =
-          !isSplit ? sec.startDeg : titleOnAutonomia ? sec.startDeg : splitDeg;
-        const titleEndDeg =
-          !isSplit ? sec.endDeg : titleOnAutonomia ? splitDeg : sec.endDeg;
+        const titleStartDeg = effStartDeg;
+        const titleEndDeg = effEndDeg;
         const titleSpanDeg = Math.max(1, titleEndDeg - titleStartDeg);
         const titleMidDeg = (titleStartDeg + titleEndDeg) / 2;
         const normTitleMid = ((((titleMidDeg + 180) % 360) + 360) % 360) - 180;
         const reverseTitleForBottom = normTitleMid > 10 && normTitleMid < 170;
 
-        const rTitle = reverseTitleForBottom
+        const rTitle = isAcumulado
+          ? rCatInner + ringThick * 0.72
+          : reverseTitleForBottom
           ? rCatInner + ringThick * 0.36
           : rCatInner + ringThick * 0.64;
         const rPctInTitleArc = reverseTitleForBottom
-          ? rCatInner + ringThick * 0.72
-          : rCatInner + ringThick * 0.28;
+          ? rCatInner + ringThick * 0.8
+          : rCatInner + ringThick * 0.22;
 
-        const titleFontSize =
-          titleSpanDeg < 24 ? 8.5 : titleSpanDeg < 45 ? 10 : titleSpanDeg < 75 ? 11.5 : 12.5;
         const usableTitleSpan = Math.max(4, titleSpanDeg - 6);
-        const titleArcLength = rTitle * ((usableTitleSpan * Math.PI) / 180);
-        const maxTitleChars = Math.max(
-          6,
-          Math.floor((titleArcLength * 0.88) / (titleFontSize * 0.55))
-        );
         const rawNombre = (sec.cat.nombre || '').trim();
-        const displayTitle =
-          rawNombre.length > maxTitleChars
-            ? `${rawNombre.slice(0, Math.max(4, maxTitleChars - 1)).trimEnd()}…`
-            : rawNombre;
+        const baseTitleFontSize =
+          titleSpanDeg < 24 ? 10 : titleSpanDeg < 45 ? 11.5 : titleSpanDeg < 75 ? 13 : 14;
+
+        // Banda radial disponible para el título (el porcentaje ocupa la franja opuesta)
+        const titleBandInner = reverseTitleForBottom
+          ? rCatInner + 3
+          : rCatInner + ringThick * 0.42;
+        const titleBandOuter = reverseTitleForBottom
+          ? rCatInner + ringThick * 0.6
+          : rCatOuter - 3;
+        const titleBandHeight = Math.max(8, titleBandOuter - titleBandInner);
+
+        // Ajuste multilínea: el nombre continúa debajo en lugar de cortarse con "…"
+        const wrapTitle = (fontSize: number, radius: number): string[] => {
+          const arcLen = radius * ((usableTitleSpan * Math.PI) / 180);
+          const limit = Math.max(4, Math.floor((arcLen * 0.9) / (fontSize * 0.56)));
+          const words = rawNombre.split(/\s+/).filter(Boolean);
+          const out: string[] = [];
+          let current = '';
+          words.forEach((word) => {
+            const candidate = current ? `${current} ${word}` : word;
+            if (candidate.length <= limit || !current) {
+              current = candidate;
+            } else {
+              out.push(current);
+              current = word;
+            }
+          });
+          if (current) out.push(current);
+          return out;
+        };
+
+        let titleFontSize = baseTitleFontSize;
+        let titleLines = wrapTitle(titleFontSize, rTitle);
+        const fitsBand = (lines: string[], fs: number) =>
+          (lines.length - 1) * fs * 1.1 + fs * 0.75 <= titleBandHeight;
+        while (titleFontSize > 8 && !fitsBand(titleLines, titleFontSize)) {
+          titleFontSize = Math.max(8, titleFontSize - 0.5);
+          titleLines = wrapTitle(titleFontSize, rTitle);
+        }
+        const displayTitle = rawNombre;
+        const titleLineSpacing = titleFontSize * 1.1;
+        const titleBlockHeight =
+          (titleLines.length - 1) * titleLineSpacing + titleFontSize * 0.75;
+        const titleBandMid = (titleBandInner + titleBandOuter) / 2;
 
         const titleTextPathId = `diana-cat-title-path-${subKey}-${sec.cat.id}`.replace(
           /[^a-zA-Z0-9_-]/g,
           '_'
         );
+        const titleArcStart = titleStartDeg + Math.min(3, usableTitleSpan * 0.1);
+        const titleArcEnd = titleEndDeg - Math.min(3, usableTitleSpan * 0.1);
+        // Cada línea se ubica en su propio radio, ordenadas de arriba hacia abajo según la lectura
+        const titleLinePaths = titleLines.map((text, lineIdx) => {
+          const r = reverseTitleForBottom
+            ? titleBandMid - titleBlockHeight / 2 + titleFontSize * 0.75 + lineIdx * titleLineSpacing
+            : titleBandMid + titleBlockHeight / 2 - titleFontSize * 0.75 - lineIdx * titleLineSpacing;
+          return {
+            text,
+            id: `${titleTextPathId}-l${lineIdx}`,
+            d: describeArcLine(0, 0, r, titleArcStart, titleArcEnd, reverseTitleForBottom),
+          };
+        });
         const titleArcPath = describeArcLine(
           0,
           0,
           rTitle,
-          titleStartDeg + Math.min(3, usableTitleSpan * 0.1),
-          titleEndDeg - Math.min(3, usableTitleSpan * 0.1),
+          titleArcStart,
+          titleArcEnd,
           reverseTitleForBottom
         );
 
         const isWaitingStages = etapasEvaluadas.length === 0 && !statsByCategoryId;
         const autoTextColor = getContrastTextColor(autonomiaRingColor);
-        const faltanteTextColor = '#ffffff';
-        const titleFill = isWaitingStages
-          ? '#475569'
-          : ratio <= 0
-          ? faltanteTextColor
-          : titleOnAutonomia
-          ? autoTextColor
-          : faltanteTextColor;
+        const faltanteTextColor = getContrastTextColor(resolvedNoAutonomiaColor);
+        const titleFill = isWaitingStages ? '#475569' : '#ffffff';
 
-        const autoMidDeg = isSplit ? (sec.startDeg + splitDeg) / 2 : sec.midDeg;
-        const autoSpanDeg = isSplit ? Math.max(1, splitDeg - sec.startDeg) : spanDeg;
-        const rAutoPct = !isSplit || titleOnAutonomia ? rPctInTitleArc : rText;
-        const autoPctX = rAutoPct * Math.cos((autoMidDeg * Math.PI) / 180);
-        const autoPctY = rAutoPct * Math.sin((autoMidDeg * Math.PI) / 180);
-        const autoPctFontSize = Math.max(8.5, Math.min(13, autoSpanDeg * 0.55));
+        const pctTitleBandInner = reverseTitleForBottom
+          ? rCatInner + ringThick * 0.6 + 1
+          : rCatInner + 2;
+        const pctTitleBandOuter = reverseTitleForBottom
+          ? rCatOuter - 2
+          : rCatInner + ringThick * 0.42 - 1;
+        const autoText = `${stats.porcentajeAutonomia}%`;
+        const autoFit = fitRingPctLabel(
+          autoText,
+          isSplit ? sec.startDeg : effStartDeg,
+          isSplit ? splitDeg : effEndDeg,
+          rPctInTitleArc,
+          pctTitleBandInner,
+          pctTitleBandOuter,
+          13.5
+        );
+        const autoPctX = autoFit.x;
+        const autoPctY = autoFit.y;
+        const autoPctFontSize = autoFit.fontSize;
 
-        const faltanteMidDeg = isSplit ? (splitDeg + sec.endDeg) / 2 : sec.midDeg;
-        const faltanteSpanDeg = isSplit ? Math.max(1, sec.endDeg - splitDeg) : spanDeg;
-        const rFaltantePct = !isSplit || !titleOnAutonomia ? rPctInTitleArc : rText;
-        const faltantePctX = rFaltantePct * Math.cos((faltanteMidDeg * Math.PI) / 180);
-        const faltantePctY = rFaltantePct * Math.sin((faltanteMidDeg * Math.PI) / 180);
-        const faltantePctFontSize = Math.max(8.5, Math.min(13, faltanteSpanDeg * 0.55));
+        const faltanteText =
+          ratio <= 0 ? `0% (${stats.porcentajeRestante}%)` : `${stats.porcentajeRestante}%`;
+        const faltanteFit = fitRingPctLabel(
+          faltanteText,
+          isSplit ? splitDeg : effStartDeg,
+          isSplit ? sec.endDeg : effEndDeg,
+          rPctInTitleArc,
+          pctTitleBandInner,
+          pctTitleBandOuter,
+          13.5
+        );
+        const faltantePctX = faltanteFit.x;
+        const faltantePctY = faltanteFit.y;
+        const faltantePctFontSize = faltanteFit.fontSize;
 
         const attrSummary =
           Array.isArray(sec.cat.atributos) && sec.cat.atributos.length > 0
@@ -553,11 +718,131 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
                 .join(' | ')}`
             : '';
 
+        // Sub-segmentos acumulados de los 4 niveles de actuación (para modo 'acumulado')
+        const counts = stats.nivelesCounts || {
+          autonomia: stats.enAutonomia,
+          consolidacion: 0,
+          iniciandose: 0,
+          por_desarrollo: Math.max(0, stats.totalPreguntas - stats.enAutonomia),
+        };
+        const totalAcum =
+          counts.autonomia +
+          counts.consolidacion +
+          counts.iniciandose +
+          counts.por_desarrollo;
+        const acumuladoSegments: Array<{
+          key: keyof CategoriaNivelesCounts;
+          nombre: string;
+          color: string;
+          count: number;
+          pct: number;
+          startDeg: number;
+          endDeg: number;
+          span: number;
+          path: string;
+          pctX: number;
+          pctY: number;
+          pctFontSize: number;
+          pctRotate: number;
+          textColor: string;
+          showPct: boolean;
+        }> = [];
+        const acumuladoBridges: Array<{
+          gradId: string;
+          path: string;
+          fromColor: string;
+          toColor: string;
+          x1: number;
+          y1: number;
+          x2: number;
+          y2: number;
+        }> = [];
+
+        if (isAcumulado && totalAcum > 0) {
+          let cursorDeg = effStartDeg;
+          const rAcumPct = reverseTitleForBottom
+            ? rCatInner + ringThick * 0.8
+            : rCatInner + ringThick * 0.22;
+          orderedAcumuladoLevels.forEach((lvl) => {
+            const count = counts[lvl.key] || 0;
+            if (count <= 0) return;
+            const segSpan = totalSpan * (count / totalAcum);
+            const segEndDeg = Math.min(effEndDeg, cursorDeg + segSpan);
+            const pct = Math.round((count / totalAcum) * 100);
+            const segFit = fitRingPctLabel(
+              `${pct}%`,
+              cursorDeg,
+              segEndDeg,
+              rAcumPct,
+              pctTitleBandInner,
+              pctTitleBandOuter,
+              12
+            );
+            acumuladoSegments.push({
+              key: lvl.key,
+              nombre: lvl.nombre,
+              color: lvl.color,
+              count,
+              pct,
+              startDeg: cursorDeg,
+              endDeg: segEndDeg,
+              span: segSpan,
+              path: describeAnnularSector(0, 0, rCatInner, rCatOuter, cursorDeg, segEndDeg),
+              pctX: segFit.x,
+              pctY: segFit.y,
+              pctFontSize: segFit.fontSize,
+              pctRotate: segFit.rotate,
+              textColor: getContrastTextColor(lvl.color),
+              showPct: segFit.visible,
+            });
+            cursorDeg = segEndDeg;
+          });
+
+          // Puentes con degradado suave y amplio (fade profesional) entre niveles adyacentes
+          for (let k = 0; k < acumuladoSegments.length - 1; k++) {
+            const prevSeg = acumuladoSegments[k];
+            const nextSeg = acumuladoSegments[k + 1];
+            const halfDeg = Math.min(14, prevSeg.span * 0.48, nextSeg.span * 0.48);
+            if (halfDeg > 0.4) {
+              const boundaryDeg = prevSeg.endDeg;
+              const bStart = boundaryDeg - halfDeg;
+              const bEnd = boundaryDeg + halfDeg;
+              const radA = (bStart * Math.PI) / 180;
+              const radB = (bEnd * Math.PI) / 180;
+              const bGradId = `diana-acum-grad-${subKey}-${sec.cat.id}-${prevSeg.key}-${nextSeg.key}`.replace(
+                /[^a-zA-Z0-9_-]/g,
+                '_'
+              );
+              acumuladoBridges.push({
+                gradId: bGradId,
+                path: describeAnnularSector(
+                  0,
+                  0,
+                  rCatInner,
+                  rCatOuter,
+                  Math.max(effStartDeg, bStart - 0.5),
+                  Math.min(effEndDeg, bEnd + 0.5)
+                ),
+                fromColor: prevSeg.color,
+                toColor: nextSeg.color,
+                x1: rText * Math.cos(radA),
+                y1: rText * Math.sin(radA),
+                x2: rText * Math.cos(radB),
+                y2: rText * Math.sin(radB),
+              });
+            }
+          }
+        }
+
         return {
           sec,
           stats,
           ratio,
           isWaitingStages,
+          isAcumulado,
+          acumuladoSegments,
+          acumuladoBridges,
+          outerAccentPath,
           autonomiaRingColor,
           fullArcPath,
           hitArcPath,
@@ -574,6 +859,7 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
           displayTitle,
           titleTextPathId,
           titleArcPath,
+          titleLinePaths,
           titleFontSize,
           titleFill,
           autoTextColor,
@@ -584,6 +870,10 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
           faltantePctX,
           faltantePctY,
           faltantePctFontSize,
+          autoPctRotate: autoFit.rotate,
+          autoPctVisible: autoFit.visible,
+          faltantePctRotate: faltanteFit.rotate,
+          faltantePctVisible: faltanteFit.visible,
           attrSummary,
         };
       });
@@ -600,6 +890,8 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
       totalEtapasCount,
       student,
       nivelesActuacionGlobal,
+      noAutonomiaColor,
+      ringMode,
       subKey,
     ]);
 
@@ -633,6 +925,9 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
             {preparedSectores.map((item) => (
               <React.Fragment key={`defs-${item.sec.cat.id}`}>
                 <path id={item.titleTextPathId} d={item.titleArcPath} />
+                {item.titleLinePaths.map((line) => (
+                  <path key={line.id} id={line.id} d={line.d} />
+                ))}
                 {item.blendBridgePath && (
                   <linearGradient
                     id={item.gradId}
@@ -643,9 +938,23 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
                     y2={item.gradY2}
                   >
                     <stop offset="0%" stopColor={item.autonomiaRingColor} />
-                    <stop offset="100%" stopColor={CATEGORIA_NO_AUTONOMIA_COLOR} />
+                    <stop offset="100%" stopColor={noAutonomiaColor || CATEGORIA_NO_AUTONOMIA_COLOR} />
                   </linearGradient>
                 )}
+                {item.acumuladoBridges.map((bridge) => (
+                  <linearGradient
+                    key={bridge.gradId}
+                    id={bridge.gradId}
+                    gradientUnits="userSpaceOnUse"
+                    x1={bridge.x1}
+                    y1={bridge.y1}
+                    x2={bridge.x2}
+                    y2={bridge.y2}
+                  >
+                    <stop offset="0%" stopColor={bridge.fromColor} />
+                    <stop offset="100%" stopColor={bridge.toColor} />
+                  </linearGradient>
+                ))}
               </React.Fragment>
             ))}
           </defs>
@@ -719,6 +1028,41 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
                       stroke="#ffffff"
                       strokeWidth={2}
                     />
+                  ) : item.isAcumulado && item.acumuladoSegments.length > 0 ? (
+                    <>
+                      {item.acumuladoSegments.map((seg) => (
+                        <path
+                          key={`acum-seg-${sec.cat.id}-${seg.key}`}
+                          data-testid={`diana-categoria-acumulado-arc-${sec.cat.id}-${seg.key}`}
+                          d={seg.path}
+                          fill={seg.color}
+                        />
+                      ))}
+                      {item.acumuladoBridges.map((bridge) => (
+                        <path
+                          key={`acum-bridge-${bridge.gradId}`}
+                          data-testid={`diana-categoria-acumulado-fade-${sec.cat.id}`}
+                          d={bridge.path}
+                          fill={`url(#${bridge.gradId})`}
+                        />
+                      ))}
+                      {/* Banda exterior sutil con el color propio de la categoría para distinguir bloques sin bordes bruscos */}
+                      {item.outerAccentPath && (
+                        <path
+                          d={item.outerAccentPath}
+                          fill={item.autonomiaRingColor}
+                          fillOpacity={0.9}
+                        />
+                      )}
+                      <path
+                        data-testid={`diana-categoria-frame-${sec.cat.id}`}
+                        d={item.fullArcPath}
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeWidth={2}
+                        strokeLinejoin="round"
+                      />
+                    </>
                   ) : ratio >= 1 ? (
                     <path
                       data-testid={`diana-categoria-autonomia-arc-${sec.cat.id}`}
@@ -731,7 +1075,7 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
                     <path
                       data-testid={`diana-categoria-faltante-arc-${sec.cat.id}`}
                       d={item.fullArcPath}
-                      fill={CATEGORIA_NO_AUTONOMIA_COLOR}
+                      fill={noAutonomiaColor || CATEGORIA_NO_AUTONOMIA_COLOR}
                       stroke="#ffffff"
                       strokeWidth={2}
                     />
@@ -748,7 +1092,7 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
                         <path
                           data-testid={`diana-categoria-faltante-arc-${sec.cat.id}`}
                           d={item.faltanteArcPath}
-                          fill={CATEGORIA_NO_AUTONOMIA_COLOR}
+                          fill={noAutonomiaColor || CATEGORIA_NO_AUTONOMIA_COLOR}
                         />
                       )}
                       {item.blendBridgePath && (
@@ -769,50 +1113,107 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
 
                   {item.displayTitle && (
                     <text
-                      fill={item.titleFill}
+                      fill={!item.isWaitingStages ? '#ffffff' : item.titleFill}
                       fontSize={item.titleFontSize}
                       fontWeight="700"
+                      style={
+                        !item.isWaitingStages
+                          ? {
+                              paintOrder: 'stroke',
+                              stroke: 'rgba(15, 23, 42, 0.85)',
+                              strokeWidth: 2.6,
+                              strokeLinejoin: 'round',
+                            }
+                          : undefined
+                      }
                     >
-                      <textPath
-                        href={`#${item.titleTextPathId}`}
-                        startOffset="50%"
-                        textAnchor="middle"
-                      >
-                        {item.displayTitle}
-                      </textPath>
+                      {item.titleLinePaths.map((line) => (
+                        <textPath
+                          key={`tp-${line.id}`}
+                          href={`#${line.id}`}
+                          startOffset="50%"
+                          textAnchor="middle"
+                        >
+                          {line.text}
+                        </textPath>
+                      ))}
                     </text>
                   )}
 
-                  {!item.isWaitingStages && ratio > 0 && (
-                    <text
-                      data-testid={`diana-categoria-pct-${sec.cat.id}`}
-                      x={item.autoPctX}
-                      y={item.autoPctY}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill={item.autoTextColor}
-                      fontSize={item.autoPctFontSize}
-                      fontWeight="800"
-                    >
-                      {stats.porcentajeAutonomia}%
-                    </text>
-                  )}
+                  {!item.isWaitingStages && item.isAcumulado && item.acumuladoSegments.length > 0 ? (
+                    item.acumuladoSegments.map(
+                      (seg) =>
+                        seg.showPct && (
+                          <text
+                            key={`acum-pct-${sec.cat.id}-${seg.key}`}
+                            data-testid={`diana-categoria-acumulado-pct-${sec.cat.id}-${seg.key}`}
+                            x={seg.pctX}
+                            y={seg.pctY}
+                            transform={`rotate(${seg.pctRotate} ${seg.pctX} ${seg.pctY})`}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fill="#ffffff"
+                            fontSize={seg.pctFontSize}
+                            fontWeight="800"
+                            style={{
+                              paintOrder: 'stroke',
+                              stroke: 'rgba(15, 23, 42, 0.88)',
+                              strokeWidth: 2.2,
+                              strokeLinejoin: 'round',
+                            }}
+                          >
+                            {seg.pct}%
+                          </text>
+                        )
+                    )
+                  ) : (
+                    <>
+                      {!item.isWaitingStages && ratio > 0 && item.autoPctVisible && (
+                        <text
+                          data-testid={`diana-categoria-pct-${sec.cat.id}`}
+                          x={item.autoPctX}
+                          y={item.autoPctY}
+                          transform={`rotate(${item.autoPctRotate} ${item.autoPctX} ${item.autoPctY})`}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill="#ffffff"
+                          fontSize={item.autoPctFontSize}
+                          fontWeight="800"
+                          style={{
+                            paintOrder: 'stroke',
+                            stroke: 'rgba(15, 23, 42, 0.88)',
+                            strokeWidth: 2.2,
+                            strokeLinejoin: 'round',
+                          }}
+                        >
+                          {stats.porcentajeAutonomia}%
+                        </text>
+                      )}
 
-                  {!item.isWaitingStages && ratio < 1 && (
-                    <text
-                      data-testid={`diana-categoria-faltante-pct-${sec.cat.id}`}
-                      x={item.faltantePctX}
-                      y={item.faltantePctY}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill={item.faltanteTextColor}
-                      fontSize={item.faltantePctFontSize}
-                      fontWeight="800"
-                    >
-                      {ratio <= 0
-                        ? `0% (${stats.porcentajeRestante}%)`
-                        : `${stats.porcentajeRestante}%`}
-                    </text>
+                      {!item.isWaitingStages && ratio < 1 && item.faltantePctVisible && (
+                        <text
+                          data-testid={`diana-categoria-faltante-pct-${sec.cat.id}`}
+                          x={item.faltantePctX}
+                          y={item.faltantePctY}
+                          transform={`rotate(${item.faltantePctRotate} ${item.faltantePctX} ${item.faltantePctY})`}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill="#ffffff"
+                          fontSize={item.faltantePctFontSize}
+                          fontWeight="800"
+                          style={{
+                            paintOrder: 'stroke',
+                            stroke: 'rgba(15, 23, 42, 0.88)',
+                            strokeWidth: 2.2,
+                            strokeLinejoin: 'round',
+                          }}
+                        >
+                          {ratio <= 0
+                            ? `0% (${stats.porcentajeRestante}%)`
+                            : `${stats.porcentajeRestante}%`}
+                        </text>
+                      )}
+                    </>
                   )}
                 </g>
               </g>
@@ -1010,6 +1411,68 @@ export const CategoriaFormulaInfoButton = React.memo<{
 });
 CategoriaFormulaInfoButton.displayName = 'CategoriaFormulaInfoButton';
 
+export const CategoriaRingModeSwitch = React.memo<{
+  value: CategoriaRingMode;
+  onChange: (mode: CategoriaRingMode) => void;
+  variant?: 'header' | 'light';
+}>(({ value, onChange, variant = 'header' }) => {
+  const isHeader = variant === 'header';
+  return (
+    <div
+      role="group"
+      aria-label="Modo de visualización del anillo de categorías"
+      data-testid="diana-categoria-ring-mode-switch"
+      className={`inline-flex items-center p-0.5 rounded-full border text-[11px] font-bold shrink-0 max-w-full ${
+        isHeader
+          ? 'bg-slate-900/35 border-white/25 text-white'
+          : 'bg-slate-100 border-slate-200 text-slate-600'
+      }`}
+    >
+      <button
+        type="button"
+        data-testid="diana-ring-mode-autonomia-btn"
+        aria-pressed={value === 'autonomia'}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange('autonomia');
+        }}
+        className={`px-2 sm:px-2.5 py-1 rounded-full transition-all cursor-pointer whitespace-nowrap ${
+          value === 'autonomia'
+            ? isHeader
+              ? 'bg-white text-indigo-800 shadow-xs'
+              : 'bg-slate-900 text-white shadow-xs'
+            : isHeader
+              ? 'text-white/80 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        Autónomo
+      </button>
+      <button
+        type="button"
+        data-testid="diana-ring-mode-acumulado-btn"
+        aria-pressed={value === 'acumulado'}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange('acumulado');
+        }}
+        className={`px-2 sm:px-2.5 py-1 rounded-full transition-all cursor-pointer whitespace-nowrap ${
+          value === 'acumulado'
+            ? isHeader
+              ? 'bg-white text-indigo-800 shadow-xs'
+              : 'bg-indigo-600 text-white shadow-xs'
+            : isHeader
+              ? 'text-white/80 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        Acumulado
+      </button>
+    </div>
+  );
+});
+CategoriaRingModeSwitch.displayName = 'CategoriaRingModeSwitch';
+
 export interface CategoriaPopupOverlayProps {
   targetSubKey: string;
   vbMinX: number;
@@ -1018,6 +1481,8 @@ export interface CategoriaPopupOverlayProps {
   vbHeight?: number;
   store: CategoriaInteractionStore;
   scopeMode?: 'estudiante' | 'aula';
+  ringMode?: CategoriaRingMode;
+  nivelesActuacionGlobal?: NivelActuacionItem[];
 }
 
 export const CategoriaPopupOverlay = React.memo<CategoriaPopupOverlayProps>(
@@ -1029,6 +1494,8 @@ export const CategoriaPopupOverlay = React.memo<CategoriaPopupOverlayProps>(
     vbHeight = vbWidth,
     store,
     scopeMode = 'estudiante',
+    ringMode = 'acumulado',
+    nivelesActuacionGlobal,
   }) => {
     const interaction = useSyncExternalStore(
       store.subscribe,
@@ -1280,6 +1747,55 @@ export const CategoriaPopupOverlay = React.memo<CategoriaPopupOverlayProps>(
               </div>
             </div>
 
+            {ringMode === 'acumulado' && activeData.stats.nivelesCounts && (
+              <div
+                data-testid="diana-categoria-acumulado-breakdown"
+                className="grid grid-cols-2 gap-1 pt-0.5"
+              >
+                {(
+                  [
+                    { key: 'autonomia', fallbackNombre: 'Autonomía', fallbackColor: '#8cb346' },
+                    { key: 'consolidacion', fallbackNombre: 'Consolidación', fallbackColor: '#f97316' },
+                    { key: 'iniciandose', fallbackNombre: 'Iniciándose', fallbackColor: '#9f4242' },
+                    { key: 'por_desarrollo', fallbackNombre: 'Por desarrollar', fallbackColor: '#9ca3af' },
+                  ] as const
+                ).map((item) => {
+                  const counts = activeData.stats.nivelesCounts!;
+                  const totalN =
+                    counts.autonomia +
+                    counts.consolidacion +
+                    counts.iniciandose +
+                    counts.por_desarrollo;
+                  const val = counts[item.key] || 0;
+                  const pct = totalN > 0 ? Math.round((val / totalN) * 100) : 0;
+                  const lvlMeta = (
+                    (nivelesActuacionGlobal && nivelesActuacionGlobal.length > 0
+                      ? nivelesActuacionGlobal
+                      : DEFAULT_NIVELES_ACTUACIONES) || []
+                  ).find((n) => n.key === item.key);
+                  const dotColor = lvlMeta?.color || item.fallbackColor;
+                  const label = lvlMeta?.nombre || item.fallbackNombre;
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-1.5 rounded-md bg-slate-800/70 px-1.5 py-1 border border-slate-700/60 text-[10px]"
+                    >
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: dotColor }}
+                        />
+                        <span className="truncate text-slate-200">{label}</span>
+                      </span>
+                      <span className="font-bold text-white shrink-0">
+                        {val} ({pct}%)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {isPinned && showFormulaHelp && (
               <div
                 data-testid="diana-categoria-popup-formula-note"
@@ -1340,3 +1856,524 @@ export const CategoriaPopupOverlay = React.memo<CategoriaPopupOverlayProps>(
   }
 );
 CategoriaPopupOverlay.displayName = 'CategoriaPopupOverlay';
+
+export interface CategoriasResumenPanelProps {
+  categoriasHabilidades?: CategoriaHabilidadRango[];
+  statsByCategoryId?: Record<string, OuterCategoriaAutonomiaStats>;
+  nivelesActuacionGlobal?: NivelActuacionItem[];
+  scopeMode?: 'estudiante' | 'aula';
+  store?: CategoriaInteractionStore;
+  targetSubKey?: string;
+}
+
+export const CategoriasResumenPanel = React.memo<CategoriasResumenPanelProps>(
+  ({
+    categoriasHabilidades,
+    statsByCategoryId,
+    nivelesActuacionGlobal,
+    scopeMode = 'aula',
+    store,
+    targetSubKey,
+  }) => {
+    const emptySnapshot = useMemo(() => ({ hovered: null, pinned: null }), []);
+    const interaction = useSyncExternalStore(
+      store ? store.subscribe : () => () => {},
+      store ? store.getState : () => emptySnapshot,
+      store ? store.getState : () => emptySnapshot
+    );
+
+    if (!categoriasHabilidades || categoriasHabilidades.length === 0 || !store) {
+      return null;
+    }
+
+    const hoveredMatch =
+      interaction.hovered &&
+      (!targetSubKey || interaction.hovered.subKey === targetSubKey)
+        ? interaction.hovered
+        : null;
+    const pinnedMatch =
+      interaction.pinned &&
+      (!targetSubKey || interaction.pinned.subKey === targetSubKey)
+        ? interaction.pinned
+        : null;
+    const activeData = hoveredMatch || pinnedMatch;
+
+    if (!activeData) return null;
+
+    const cat = activeData.cat;
+    const effectiveNiveles =
+      (nivelesActuacionGlobal && nivelesActuacionGlobal.length > 0
+        ? nivelesActuacionGlobal
+        : DEFAULT_NIVELES_ACTUACIONES) || [];
+
+    const orderedLevels = [
+      { key: 'autonomia', fallbackNombre: 'Autonomía', fallbackColor: '#8cb346' },
+      { key: 'consolidacion', fallbackNombre: 'Consolidación', fallbackColor: '#f97316' },
+      { key: 'iniciandose', fallbackNombre: 'Iniciándose', fallbackColor: '#9f4242' },
+      { key: 'por_desarrollo', fallbackNombre: 'Por desarrollar', fallbackColor: '#9ca3af' },
+    ] as const;
+
+    const stats: OuterCategoriaAutonomiaStats =
+      statsByCategoryId?.[cat.id] ||
+      activeData.stats || {
+        totalPreguntas: 0,
+        enAutonomia: 0,
+        porcentajeAutonomia: 0,
+        porcentajeRestante: 0,
+      };
+    const counts = stats.nivelesCounts || {
+      autonomia: stats.enAutonomia,
+      consolidacion: 0,
+      iniciandose: 0,
+      por_desarrollo: Math.max(0, stats.totalPreguntas - stats.enAutonomia),
+    };
+    const totalN =
+      counts.autonomia +
+      counts.consolidacion +
+      counts.iniciandose +
+      counts.por_desarrollo;
+    const attrs = Array.isArray(cat.atributos)
+      ? cat.atributos.filter((a) => a.valor?.trim())
+      : [];
+
+    return (
+      <div
+        data-testid="detalle-categorias-resumen-panel"
+        className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-2 shadow-2xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-300"
+              style={{ backgroundColor: cat.color }}
+            />
+            <span className="text-xs font-extrabold text-slate-900 truncate">
+              {cat.nombre}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10.5px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded-full border border-slate-200">
+              Preg. {cat.desde}–{cat.hasta}
+            </span>
+            {pinnedMatch && !hoveredMatch && (
+              <button
+                type="button"
+                onClick={() => store.clearPinned()}
+                className="p-0.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-white cursor-pointer"
+                title="Quitar filtro de categoría"
+                aria-label="Quitar filtro de categoría"
+              >
+                <MdClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] bg-white rounded-lg px-2.5 py-1 border border-slate-200/80">
+          <span className="font-bold text-emerald-700">
+            {stats.porcentajeAutonomia}% Autonomía ({stats.enAutonomia}/{stats.totalPreguntas})
+          </span>
+          {stats.porcentajeRestante > 0 && (
+            <span className="font-semibold text-rose-600">
+              {stats.porcentajeRestante}% faltante
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {orderedLevels.map((lvl) => {
+            const val = counts[lvl.key] || 0;
+            const pct = totalN > 0 ? Math.round((val / totalN) * 100) : 0;
+            const lvlMeta = effectiveNiveles.find((n) => n.key === lvl.key);
+            const dotColor = lvlMeta?.color || lvl.fallbackColor;
+            const label = lvlMeta?.nombre || lvl.fallbackNombre;
+            return (
+              <div
+                key={`${cat.id}-${lvl.key}`}
+                className="flex items-center justify-between gap-1 rounded-lg bg-white px-2 py-1 border border-slate-200/70 text-[10px]"
+              >
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: dotColor }}
+                  />
+                  <span className="truncate text-slate-600">{label}</span>
+                </span>
+                <span className="font-bold text-slate-900 shrink-0">
+                  {val} ({pct}%)
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {attrs.length > 0 && (
+          <div className="pt-1 border-t border-indigo-200/60 flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] text-slate-600">
+            {attrs.map((attr, idx) => (
+              <div key={attr.id || idx} className="break-words">
+                {attr.clave?.trim() ? (
+                  <>
+                    <span className="font-bold text-slate-700">{attr.clave.trim()}: </span>
+                    <span>{attr.valor.trim()}</span>
+                  </>
+                ) : (
+                  <span>{attr.valor.trim()}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {scopeMode === 'estudiante' && totalN === 0 && (
+          <div className="text-[10px] text-slate-400 italic">
+            Sin etapas evaluadas en este bloque
+          </div>
+        )}
+      </div>
+    );
+  }
+);
+CategoriasResumenPanel.displayName = 'CategoriasResumenPanel';
+
+export interface NivelResumenFooterItem {
+  key: string;
+  nombre: string;
+  color: string;
+  cantidad: number;
+  total: number;
+  porcentaje: number;
+}
+
+const ORDERED_NIVEL_FALLBACKS = [
+  { key: 'autonomia', fallbackNombre: 'Autonomía', fallbackColor: '#8cb346' },
+  { key: 'consolidacion', fallbackNombre: 'Consolidación', fallbackColor: '#f97316' },
+  { key: 'iniciandose', fallbackNombre: 'Iniciándose', fallbackColor: '#9f4242' },
+  { key: 'por_desarrollo', fallbackNombre: 'Por desarrollo', fallbackColor: '#9ca3af' },
+] as const;
+
+/**
+ * Clasifica cada habilidad del catálogo en uno de los 4 niveles de actuación
+ * a partir de su tasa de logro (0-100) y retorna el resumen cuantitativo.
+ */
+export function computeNivelesResumenFromTasas(
+  catalogoActuaciones: { order: number }[],
+  tasaPorActuacion: Record<number, number> | undefined,
+  totalEtapas: number,
+  nivelesActuacionGlobal?: NivelActuacionItem[]
+): NivelResumenFooterItem[] {
+  const effectiveNiveles =
+    (nivelesActuacionGlobal && nivelesActuacionGlobal.length > 0
+      ? nivelesActuacionGlobal
+      : DEFAULT_NIVELES_ACTUACIONES) || [];
+  const total = catalogoActuaciones.length;
+  const maxStages = Math.max(1, totalEtapas);
+
+  const counts: Record<string, number> = {
+    autonomia: 0,
+    consolidacion: 0,
+    iniciandose: 0,
+    por_desarrollo: 0,
+  };
+
+  catalogoActuaciones.forEach((act) => {
+    const tasa = tasaPorActuacion?.[act.order] ?? 0;
+    const superadasEquiv = Math.round((Math.max(0, Math.min(100, tasa)) / 100) * maxStages);
+    const nivel = determinarNivelActuacion(superadasEquiv, maxStages, effectiveNiveles);
+    const key = nivel?.key && counts[nivel.key] !== undefined ? nivel.key : 'por_desarrollo';
+    counts[key] += 1;
+  });
+
+  return ORDERED_NIVEL_FALLBACKS.map((fb) => {
+    const meta = effectiveNiveles.find((n) => n.key === fb.key);
+    const cantidad = counts[fb.key] || 0;
+    return {
+      key: fb.key,
+      nombre: meta?.nombre || fb.fallbackNombre,
+      color: meta?.color || fb.fallbackColor,
+      cantidad,
+      total,
+      porcentaje: total > 0 ? Math.round((cantidad / total) * 100) : 0,
+    };
+  });
+}
+
+/**
+ * Calcula el resumen de habilidades por nivel de actuación de forma dinámica
+ * usando la distribución real de estudiantes calculada sobre las etapas activadas.
+ * Si no se dispone de distribución por estudiante, usa `fallbackTasas` con `totalEtapasActivas`.
+ */
+export function computeNivelesResumenFromDistribucion(
+  catalogoActuaciones: { order: number }[],
+  distribucionPorActuacionMap:
+    | Record<
+        number,
+        {
+          total: number;
+          autonomia: number;
+          consolidacion: number;
+          iniciandose: number;
+          por_desarrollo: number;
+        }
+      >
+    | undefined,
+  fallbackTasas: Record<number, number> | undefined,
+  totalEtapasActivas: number,
+  nivelesActuacionGlobal?: NivelActuacionItem[]
+): NivelResumenFooterItem[] {
+  const hasDistribucion =
+    distribucionPorActuacionMap &&
+    catalogoActuaciones.some((act) => (distribucionPorActuacionMap[act.order]?.total ?? 0) > 0);
+
+  if (!hasDistribucion) {
+    return computeNivelesResumenFromTasas(
+      catalogoActuaciones,
+      fallbackTasas,
+      totalEtapasActivas,
+      nivelesActuacionGlobal
+    );
+  }
+
+  const effectiveNiveles =
+    (nivelesActuacionGlobal && nivelesActuacionGlobal.length > 0
+      ? nivelesActuacionGlobal
+      : DEFAULT_NIVELES_ACTUACIONES) || [];
+  const total = catalogoActuaciones.length;
+  const maxStages = Math.max(1, totalEtapasActivas);
+
+  const counts: Record<string, number> = {
+    autonomia: 0,
+    consolidacion: 0,
+    iniciandose: 0,
+    por_desarrollo: 0,
+  };
+
+  const levelKeys = ['autonomia', 'consolidacion', 'iniciandose', 'por_desarrollo'] as const;
+
+  catalogoActuaciones.forEach((act) => {
+    const dist = distribucionPorActuacionMap?.[act.order];
+    if (dist && dist.total > 0) {
+      let bestKey: (typeof levelKeys)[number] = 'por_desarrollo';
+      let bestVal = -1;
+      for (const k of levelKeys) {
+        if ((dist[k] || 0) > bestVal) {
+          bestVal = dist[k] || 0;
+          bestKey = k;
+        }
+      }
+      counts[bestKey] += 1;
+    } else {
+      const tasa = fallbackTasas?.[act.order] ?? 0;
+      const superadasEquiv = Math.round((Math.max(0, Math.min(100, tasa)) / 100) * maxStages);
+      const nivel = determinarNivelActuacion(superadasEquiv, maxStages, effectiveNiveles);
+      const key = nivel?.key && counts[nivel.key] !== undefined ? nivel.key : 'por_desarrollo';
+      counts[key] += 1;
+    }
+  });
+
+  return ORDERED_NIVEL_FALLBACKS.map((fb) => {
+    const meta = effectiveNiveles.find((n) => n.key === fb.key);
+    const cantidad = counts[fb.key] || 0;
+    return {
+      key: fb.key,
+      nombre: meta?.nombre || fb.fallbackNombre,
+      color: meta?.color || fb.fallbackColor,
+      cantidad,
+      total,
+      porcentaje: total > 0 ? Math.round((cantidad / total) * 100) : 0,
+    };
+  });
+}
+
+const NivelesResumenInfoButton: React.FC = React.memo(() => {
+  const [isPinnedOpen, setIsPinnedOpen] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = isPinnedOpen || isHovered;
+
+  useEffect(() => {
+    if (!isPinnedOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsPinnedOpen(false);
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setIsPinnedOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [isPinnedOpen]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      className="relative inline-flex items-center shrink-0 pl-1"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      <button
+        type="button"
+        data-testid="niveles-resumen-info-btn"
+        aria-label="Cómo se calculan los niveles de habilidades"
+        aria-expanded={isOpen}
+        title="¿Cómo se calculan estos valores de habilidades?"
+        onClick={(e) => {
+          e.stopPropagation();
+          setIsPinnedOpen((prev) => !prev);
+        }}
+        className={`inline-flex items-center justify-center w-7 h-7 rounded-full border transition-all cursor-pointer ${
+          isOpen
+            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+            : 'bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border-slate-200'
+        }`}
+      >
+        <MdInfoOutline className="w-4 h-4" />
+      </button>
+
+      {isOpen && (
+        <div
+          role="tooltip"
+          data-testid="niveles-resumen-info-popover"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-full right-0 mb-2.5 w-80 sm:w-96 rounded-2xl bg-slate-900/95 backdrop-blur-md text-white p-4 shadow-2xl border border-slate-700/80 z-50 text-left"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/80">
+            <span className="text-xs font-extrabold text-white tracking-wide">
+              ¿Cómo se calculan los niveles de habilidades?
+            </span>
+            {isPinnedOpen && (
+              <button
+                type="button"
+                onClick={() => setIsPinnedOpen(false)}
+                className="p-0.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Cerrar explicación"
+              >
+                <MdClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <ul className="space-y-1.5 text-[11px] text-slate-200 leading-relaxed">
+            <li>
+              <strong className="text-white">1. Global o etapas seleccionadas:</strong>{' '}
+              En <span className="text-indigo-300 font-semibold">Global</span> consolida todas las etapas configuradas; si marcas etapas puntuales (ej. <code className="text-indigo-300">EDI</code>, <code className="text-indigo-300">EP1</code>…), recalcula dinámicamente solo sobre esas etapas activas.
+            </li>
+            <li>
+              <strong className="text-white">2. Salones y estudiantes evaluados:</strong>{' '}
+              En salón toma los estudiantes del aula; en comparativa toma toda la I.E. (si <span className="text-slate-100 font-semibold">Promedio I.E.</span> está activo) o únicamente los de las secciones activadas.
+            </li>
+            <li>
+              <strong className="text-white">3. Clasificación por estudiante:</strong>{' '}
+              Para cada estudiante y habilidad se cuenta en cuántas de las etapas activas logró el criterio y se clasifica en <span className="text-emerald-300 font-semibold">Autonomía</span>,{' '}
+              <span className="text-amber-300 font-semibold">Consolidación</span>,{' '}
+              <span className="text-rose-300 font-semibold">Iniciándose</span> o{' '}
+              <span className="text-slate-300 font-semibold">Por desarrollo</span>.
+            </li>
+            <li>
+              <strong className="text-white">4. Nivel predominante por habilidad:</strong>{' '}
+              Cada habilidad se asigna al nivel que concentra mayor cantidad de estudiantes y muestra su proporción sobre el total (<code className="text-indigo-300">X / N</code> y <code className="text-indigo-300">%</code>).
+            </li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+});
+NivelesResumenInfoButton.displayName = 'NivelesResumenInfoButton';
+
+export const NivelesResumenFooterBar: React.FC<{
+  items: NivelResumenFooterItem[];
+}> = React.memo(({ items }) => {
+  if (!items || items.length === 0) return null;
+
+  return (
+    <div
+      data-testid="niveles-resumen-footer-bar"
+      className="w-full bg-white rounded-2xl border border-slate-200/80 p-3 sm:px-5 sm:py-3 shadow-2xs flex flex-wrap items-center justify-around gap-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100"
+    >
+      {items.map((st) => (
+        <div
+          key={st.key}
+          data-testid={`stats-nivel-${st.key}`}
+          className="flex items-center gap-3 sm:px-4 py-1.5 sm:py-0 flex-1 min-w-[155px] justify-between sm:justify-start rounded-xl transition-all"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: st.color }}
+            />
+            <div className="min-w-0">
+              <span
+                className="text-xs font-bold block truncate"
+                style={{ color: st.color }}
+              >
+                {st.nombre}
+              </span>
+              <span className="text-[11px] text-slate-500 font-medium">
+                <strong className="text-slate-800 font-bold">{st.cantidad}</strong> / {st.total}
+              </span>
+            </div>
+          </div>
+
+          <span
+            className="text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ml-auto"
+            style={{
+              backgroundColor: `${st.color}15`,
+              color: st.color,
+              borderColor: `${st.color}40`,
+            }}
+          >
+            {st.porcentaje}%
+          </span>
+        </div>
+      ))}
+      <NivelesResumenInfoButton />
+    </div>
+  );
+});
+NivelesResumenFooterBar.displayName = 'NivelesResumenFooterBar';
+
+/**
+ * Desplaza suavemente el contenedor de la tabla cuando el usuario hace hover
+ * sobre una habilidad desde el gráfico SVG, sin mover el scroll de la página.
+ */
+export function useHoverTableAutoScroll(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  hoverStore?: {
+    subscribe: (listener: () => void) => () => void;
+    getState: () => { order: number | null; source: 'svg' | 'table' | null };
+  }
+) {
+  useEffect(() => {
+    if (!hoverStore) return;
+    let lastOrder: number | null = null;
+    return hoverStore.subscribe(() => {
+      const state = hoverStore.getState();
+      if (state.source !== 'svg' || state.order === null || state.order === lastOrder) {
+        if (state.order === null) lastOrder = null;
+        return;
+      }
+      lastOrder = state.order;
+      const container = containerRef.current;
+      if (!container) return;
+      const row = container.querySelector<HTMLElement>(`[data-act-order="${state.order}"]`);
+      if (!row) return;
+      const containerRect = container.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      if (containerRect.height <= 0) return;
+      const targetTop =
+        container.scrollTop +
+        (rowRect.top - containerRect.top) -
+        container.clientHeight / 2 +
+        row.clientHeight / 2;
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      } else {
+        container.scrollTop = Math.max(0, targetTop);
+      }
+    });
+  }, [containerRef, hoverStore]);
+}

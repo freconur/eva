@@ -10,6 +10,9 @@ import {
   MdClass,
   MdFullscreen,
   MdFullscreenExit,
+  MdSwapVert,
+  MdArrowUpward,
+  MdArrowDownward,
 } from 'react-icons/md';
 import { Evaluaciones, PreguntasRespuestas } from '@/features/types/types';
 import CustomFilterDropdown, { FilterOption } from '@/components/reportes/CustomFilterDropdown';
@@ -17,6 +20,11 @@ import { DirectorMetricasResumen, SeccionMetrica } from './types';
 import { getAlertaInfo, formatQuestionCode } from './useMetricasDirector';
 import EvidenciaCaptureButton from './EvidenciaCaptureButton';
 import EvidenciaBanner from './EvidenciaBanner';
+import {
+  sortRowsByCriticalItem,
+  nextCriticalItemSort,
+  type CriticalItemSortDir,
+} from '@/components/reportes/shared/seccionAnalyticsUtils';
 import styles from './DirectorVisualizaciones.module.css';
 
 interface DirectorDecisionesTabProps {
@@ -202,6 +210,7 @@ export const DirectorDecisionesTab: React.FC<DirectorDecisionesTabProps> = ({
   }, [activeSelectedSeccion, displaySecciones, metricas.totalIe, kpis, isUgelView]);
 
   const [expandedSectionIds, setExpandedSectionIds] = useState<Record<string, boolean>>({});
+  const [criticalItemSort, setCriticalItemSort] = useState<CriticalItemSortDir>('none');
 
   // Auto-expandir cuando hay una sola sección en pantalla (sección individual o cohorte global)
   useEffect(() => {
@@ -524,7 +533,47 @@ export const DirectorDecisionesTab: React.FC<DirectorDecisionesTabProps> = ({
                 </th>
                 <th style={{ minWidth: '130px' }}>Nivel de Riesgo</th>
                 <th style={{ minWidth: '140px' }}>Alertas por Ítem</th>
-                <th style={{ minWidth: '140px' }}>Ítem Más Crítico</th>
+                <th
+                  style={{ minWidth: '140px' }}
+                  aria-sort={
+                    criticalItemSort === 'desc'
+                      ? 'descending'
+                      : criticalItemSort === 'asc'
+                      ? 'ascending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    data-testid="sort-item-critico-decisiones-btn"
+                    onClick={() => setCriticalItemSort((prev) => nextCriticalItemSort(prev))}
+                    title={
+                      criticalItemSort === 'none'
+                        ? 'Ordenar por Ítem Más Crítico (descendente)'
+                        : criticalItemSort === 'desc'
+                        ? 'Ordenado de mayor a menor criticidad (clic para ascendente)'
+                        : 'Ordenado de menor a mayor criticidad (clic para restaurar orden)'
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-200/70 transition-colors cursor-pointer select-none"
+                  >
+                    <span>Ítem Más Crítico</span>
+                    <span
+                      className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors ${
+                        criticalItemSort === 'none'
+                          ? 'bg-white text-slate-700 border-slate-300 shadow-2xs'
+                          : 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      }`}
+                    >
+                      {criticalItemSort === 'desc' ? (
+                        <MdArrowDownward className="w-3.5 h-3.5" />
+                      ) : criticalItemSort === 'asc' ? (
+                        <MdArrowUpward className="w-3.5 h-3.5" />
+                      ) : (
+                        <MdSwapVert className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+                </th>
                 <th style={{ minWidth: '240px', textAlign: 'left' }}>Acción Prioritaria Sugerida</th>
                 <th style={{ width: '80px' }}>Detalle</th>
               </tr>
@@ -537,7 +586,7 @@ export const DirectorDecisionesTab: React.FC<DirectorDecisionesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                displaySecciones.map((sec, idx) => {
+                sortRowsByCriticalItem(displaySecciones, criticalItemSort).map((sec, idx) => {
                   const isExpanded = !!expandedSectionIds[sec.id];
                   const position = idx + 1;
                   const topAlerta = sec.topPregunta

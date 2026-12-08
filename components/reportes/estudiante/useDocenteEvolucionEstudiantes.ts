@@ -87,9 +87,15 @@ export interface EvolucionCacheEntry {
 
 // Caché en memoria a nivel de módulo para evitar lecturas redundantes en Firestore al alternar pestañas
 const evolucionModuleCache = new Map<string, EvolucionCacheEntry>();
+const etapaEvalMetaCache = new Map<string, any>();
+const etapaPreguntasCache = new Map<string, any[]>();
+const docenteRosterCache = new Map<string, Record<string, any>>();
 
 export const clearEvolucionModuleCache = () => {
   evolucionModuleCache.clear();
+  etapaEvalMetaCache.clear();
+  etapaPreguntasCache.clear();
+  docenteRosterCache.clear();
 };
 
 /**
@@ -366,33 +372,54 @@ export const useDocenteEvolucionEstudiantes = ({
     const resultEtapas: Record<string, { evalObj: any; estudiantes: Estudiante[] }> = {};
     const localMasterRoster: Record<string, any> = {};
 
+    const fetchRosterForDocente = async (docDni: string) => {
+      const cleanDni = String(docDni || '').trim();
+      if (!cleanDni || cleanDni === 'DOCENTE_IE') return;
+
+      const cachedRoster = !forceRefresh ? docenteRosterCache.get(cleanDni) : undefined;
+      if (cachedRoster) {
+        Object.entries(cachedRoster).forEach(([key, rec]) => {
+          localMasterRoster[key] =
+            key.includes('_') ? rec : { ...localMasterRoster[key], ...rec };
+        });
+        return;
+      }
+
+      try {
+        const rosterColl = collection(db, 'usuarios', cleanDni, 'estudiantes-docentes');
+        const rosterSnap = await getDocs(rosterColl);
+        const perDocenteMap: Record<string, any> = {};
+        rosterSnap.forEach((d) => {
+          const dat = d.data();
+          const key = String(dat.dni || d.id || '').trim();
+          if (key) {
+            const officialRecord = {
+              id: d.id,
+              ...dat,
+              dniDocente: dat.dniDocente || cleanDni,
+              __isOfficialRoster: true,
+              officialGrado: dat.grado,
+            };
+            indexOfficialRosterRecord(localMasterRoster, cleanDni, key, officialRecord);
+            indexOfficialRosterRecord(perDocenteMap, cleanDni, key, officialRecord);
+          }
+        });
+        docenteRosterCache.set(cleanDni, perDocenteMap);
+      } catch (errRoster) {
+        console.warn(`Advertencia al consultar estudiantes-docentes (${cleanDni}):`, errRoster);
+      }
+    };
+
     try {
-      // 2.1 Cargar lista oficial de estudiantes registrados cuando hay dniDocente
+      // 2.1 Iniciar lectura de padrón oficial EN PARALELO con las etapas (sin esperar en serie)
+      const fetchedDocenteDnis = new Set<string>();
+      let initialRosterPromise: Promise<void> = Promise.resolve();
+
       if (dniDocente) {
-        try {
-          const cleanDocDni = String(dniDocente).trim();
-          const rosterColl = collection(db, 'usuarios', cleanDocDni, 'estudiantes-docentes');
-          const rosterSnap = await getDocs(rosterColl);
-          rosterSnap.forEach((d) => {
-            const dat = d.data();
-            const key = String(dat.dni || d.id || '').trim();
-            if (key) {
-              const record = {
-                id: d.id,
-                ...dat,
-                dniDocente: dat.dniDocente || cleanDocDni,
-                __isOfficialRoster: true,
-                officialGrado: dat.grado,
-              };
-              indexOfficialRosterRecord(localMasterRoster, cleanDocDni, key, record);
-            }
-          });
-          setMasterRosterMap(localMasterRoster);
-        } catch (errRoster) {
-          console.warn('Advertencia al consultar estudiantes-docentes:', errRoster);
-        }
+        const cleanDocDni = String(dniDocente).trim();
+        fetchedDocenteDnis.add(cleanDocDni);
+        initialRosterPromise = fetchRosterForDocente(cleanDocDni);
       } else if (dniDirector) {
-        // Para directores, inicializar con estudiantes en memoria (luego se enriquece con el padrón estudiantes-docentes)
         currentEstudiantesRef.current.forEach((est: any) => {
           const key = String(est.dni || est.id || '').trim();
           if (key) {
@@ -401,13 +428,41 @@ export const useDocenteEvolucionEstudiantes = ({
             });
           }
         });
-        setMasterRosterMap(localMasterRoster);
+
+        const docentesOficialesByNumeric = new Map<string, string>();
+        (docentesDeDirectoresRef.current || []).forEach((docObj: any) => {
+          const dStr = String(docObj?.dni || docObj?.id || '').trim();
+          if (dStr) {
+            fetchedDocenteDnis.add(dStr);
+            if (/^\d+$/.test(dStr)) {
+              docentesOficialesByNumeric.set(String(Number(dStr)), dStr);
+            }
+          }
+        });
+
+        currentEstudiantesRef.current.forEach((est: any) => {
+          const docDni = String(est?.dniDocente || '').trim();
+          if (docDni && docDni !== 'DOCENTE_IE') {
+            fetchedDocenteDnis.add(docDni);
+            if (/^\d+$/.test(docDni)) {
+              const officialMatch = docentesOficialesByNumeric.get(String(Number(docDni)));
+              if (officialMatch) {
+                fetchedDocenteDnis.add(officialMatch);
+              }
+            }
+          }
+        });
+
+        if (fetchedDocenteDnis.size > 0) {
+          initialRosterPromise = Promise.all(
+            Array.from(fetchedDocenteDnis).map((d) => fetchRosterForDocente(d))
+          ).then(() => undefined);
+        }
       }
 
-      // 2.2 Cargar las evaluaciones de cada etapa
-      await Promise.all(
+      // 2.2 Cargar todas las etapas en paralelo; dentro de cada etapa, preguntas y estudiantes también en paralelo
+      const etapasPromise = Promise.all(
         etapasConfiguradas.map(async (etapa) => {
-          // Si es la evaluación actual y ya tenemos los estudiantes en memoria
           const memStudents = currentEstudiantesRef.current;
           if (etapa.id === evaluacion.id && memStudents.length > 0) {
             const currentEvalWithQuestions = {
@@ -424,161 +479,153 @@ export const useDocenteEvolucionEstudiantes = ({
             return;
           }
 
-          // Buscar metadatos de la evaluación
-          let targetEvalObj = evaluacionesDbRef.current.find((ev) => ev.id === etapa.id);
+          let targetEvalObj =
+            evaluacionesDbRef.current.find((ev) => ev.id === etapa.id) ||
+            (!forceRefresh ? etapaEvalMetaCache.get(etapa.id) : undefined);
+
           if (!targetEvalObj) {
             try {
               const evalDocSnap = await getDoc(doc(db, 'evaluaciones', etapa.id));
               if (evalDocSnap.exists()) {
                 targetEvalObj = { id: evalDocSnap.id, ...evalDocSnap.data() };
+                etapaEvalMetaCache.set(etapa.id, targetEvalObj);
               }
             } catch (e) {
               console.error(`Error al recuperar evaluación ${etapa.id}:`, e);
             }
+          } else {
+            etapaEvalMetaCache.set(etapa.id, targetEvalObj);
           }
 
-          // Cargar banco de preguntas de la etapa (preguntasRespuestas) si no vienen embebidas
+          const cachedPreguntas = !forceRefresh ? etapaPreguntasCache.get(etapa.id) : undefined;
           let preguntasEtapa =
             etapa.id === evaluacion.id && preguntasRespuestas && preguntasRespuestas.length > 0
               ? preguntasRespuestas
-              : targetEvalObj?.preguntasRespuestas || (targetEvalObj as any)?.preguntas;
-
-          if (!preguntasEtapa || !Array.isArray(preguntasEtapa) || preguntasEtapa.length === 0) {
-            try {
-              const prColl = collection(db, 'evaluaciones', etapa.id, 'preguntasRespuestas');
-              const prSnap = await getDocs(query(prColl, orderBy('order', 'asc')));
-              if (!prSnap.empty) {
-                const loadedP: any[] = [];
-                prSnap.forEach((pDoc) => {
-                  loadedP.push({ id: pDoc.id, ...pDoc.data() });
-                });
-                preguntasEtapa = loadedP;
-              }
-            } catch (errPr) {
-              try {
-                const prColl = collection(db, 'evaluaciones', etapa.id, 'preguntasRespuestas');
-                const prSnap = await getDocs(prColl);
-                if (!prSnap.empty) {
-                  const loadedP: any[] = [];
-                  prSnap.forEach((pDoc) => {
-                    loadedP.push({ id: pDoc.id, ...pDoc.data() });
-                  });
-                  loadedP.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
-                  preguntasEtapa = loadedP;
-                }
-              } catch (eFallback) {
-                console.warn(`No se pudieron cargar preguntas de la etapa ${etapa.id}:`, eFallback);
-              }
-            }
-          }
+              : targetEvalObj?.preguntasRespuestas ||
+                (targetEvalObj as any)?.preguntas ||
+                cachedPreguntas;
 
           const baseEval = targetEvalObj || (etapa.id === evaluacion.id ? evaluacion : null);
-          if (preguntasEtapa && preguntasEtapa.length > 0) {
-            targetEvalObj = {
-              ...(baseEval || { id: etapa.id }),
-              preguntasRespuestas: preguntasEtapa,
-            };
-          } else if (!targetEvalObj && etapa.id === evaluacion.id) {
-            targetEvalObj = evaluacion;
-          }
-
-          const targetYear = targetEvalObj?.añoDelExamen || yearSelected || new Date().getFullYear();
+          const targetYear =
+            targetEvalObj?.añoDelExamen || yearSelected || new Date().getFullYear();
           const targetMonth =
             targetEvalObj?.mesDelExamen !== undefined && targetEvalObj.mesDelExamen !== ''
               ? Number(targetEvalObj.mesDelExamen)
               : monthSelected;
 
-          const coll = collection(
-            db,
-            `/evaluaciones/${etapa.id}/estudiantes-evaluados/${targetYear}/${targetMonth}`
-          );
+          const fetchPreguntasPromise =
+            !preguntasEtapa || !Array.isArray(preguntasEtapa) || preguntasEtapa.length === 0
+              ? (async () => {
+                  try {
+                    const prColl = collection(db, 'evaluaciones', etapa.id, 'preguntasRespuestas');
+                    const prSnap = await getDocs(query(prColl, orderBy('order', 'asc')));
+                    if (!prSnap.empty) {
+                      const loadedP: any[] = [];
+                      prSnap.forEach((pDoc) => {
+                        loadedP.push({ id: pDoc.id, ...pDoc.data() });
+                      });
+                      etapaPreguntasCache.set(etapa.id, loadedP);
+                      return loadedP;
+                    }
+                  } catch {
+                    try {
+                      const prColl = collection(db, 'evaluaciones', etapa.id, 'preguntasRespuestas');
+                      const prSnap = await getDocs(prColl);
+                      if (!prSnap.empty) {
+                        const loadedP: any[] = [];
+                        prSnap.forEach((pDoc) => {
+                          loadedP.push({ id: pDoc.id, ...pDoc.data() });
+                        });
+                        loadedP.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+                        etapaPreguntasCache.set(etapa.id, loadedP);
+                        return loadedP;
+                      }
+                    } catch (eFallback) {
+                      console.warn(`No se pudieron cargar preguntas de la etapa ${etapa.id}:`, eFallback);
+                    }
+                  }
+                  return preguntasEtapa;
+                })()
+              : Promise.resolve(preguntasEtapa);
 
-          let q = dniDirector
-            ? query(coll, where('dniDirector', '==', String(dniDirector)))
-            : query(coll, where('dniDocente', '==', String(dniDocente)));
-          let snap = await getDocs(q);
+          const fetchAlumnosPromise = (async () => {
+            const coll = collection(
+              db,
+              `/evaluaciones/${etapa.id}/estudiantes-evaluados/${targetYear}/${targetMonth}`
+            );
 
-          if (snap.empty) {
-            if (dniDirector && !isNaN(Number(dniDirector))) {
-              const snapNum = await getDocs(query(coll, where('dniDirector', '==', Number(dniDirector))));
-              if (!snapNum.empty) snap = snapNum;
-            } else if (dniDocente && !isNaN(Number(dniDocente))) {
-              const snapNum = await getDocs(query(coll, where('dniDocente', '==', Number(dniDocente))));
-              if (!snapNum.empty) snap = snapNum;
+            const q = dniDirector
+              ? query(coll, where('dniDirector', '==', String(dniDirector)))
+              : query(coll, where('dniDocente', '==', String(dniDocente)));
+            let snap = await getDocs(q);
+
+            if (snap.empty) {
+              if (dniDirector && !isNaN(Number(dniDirector))) {
+                const snapNum = await getDocs(
+                  query(coll, where('dniDirector', '==', Number(dniDirector)))
+                );
+                if (!snapNum.empty) snap = snapNum;
+              } else if (dniDocente && !isNaN(Number(dniDocente))) {
+                const snapNum = await getDocs(
+                  query(coll, where('dniDocente', '==', Number(dniDocente)))
+                );
+                if (!snapNum.empty) snap = snapNum;
+              }
             }
+
+            const alumnos: Estudiante[] = [];
+            snap.forEach((d) => {
+              alumnos.push({ id: d.id, ...d.data() } as Estudiante);
+            });
+            return alumnos;
+          })();
+
+          const [resolvedPreguntas, alumnos] = await Promise.all([
+            fetchPreguntasPromise,
+            fetchAlumnosPromise,
+          ]);
+
+          let finalEvalObj = targetEvalObj;
+          if (resolvedPreguntas && resolvedPreguntas.length > 0) {
+            finalEvalObj = {
+              ...(baseEval || { id: etapa.id }),
+              preguntasRespuestas: resolvedPreguntas,
+            };
+          } else if (!finalEvalObj && etapa.id === evaluacion.id) {
+            finalEvalObj = evaluacion;
           }
 
-          const alumnos: Estudiante[] = [];
-          snap.forEach((d) => {
-            alumnos.push({ id: d.id, ...d.data() } as Estudiante);
-          });
-
           resultEtapas[etapa.key] = {
-            evalObj: targetEvalObj || evaluacion,
+            evalObj: finalEvalObj || evaluacion,
             estudiantes: alumnos,
           };
         })
       );
 
-      // 2.3 En modo Director (o Especialista viendo un colegio), cargar padrón oficial estudiantes-docentes
-      // de los docentes presentes para conocer el grado real actual de cada estudiante.
+      await Promise.all([initialRosterPromise, etapasPromise]);
+
+      // 2.3 Si aparecieron docentes adicionales en etapas remotas del director, consultar únicamente el delta
       if (dniDirector && !dniDocente) {
-        const docenteDnisSet = new Set<string>();
-        const docentesOficialesByNumeric = new Map<string, string>();
-        (docentesDeDirectoresRef.current || []).forEach((docObj: any) => {
-          const dStr = String(docObj?.dni || docObj?.id || '').trim();
-          if (dStr) {
-            docenteDnisSet.add(dStr);
-            if (/^\d+$/.test(dStr)) {
-              docentesOficialesByNumeric.set(String(Number(dStr)), dStr);
-            }
-          }
-        });
-
-        const collectDocenteDni = (est: any) => {
-          const docDni = String(est?.dniDocente || '').trim();
-          if (docDni && docDni !== 'DOCENTE_IE') {
-            docenteDnisSet.add(docDni);
-            if (/^\d+$/.test(docDni)) {
-              const officialMatch = docentesOficialesByNumeric.get(String(Number(docDni)));
-              if (officialMatch) {
-                docenteDnisSet.add(officialMatch);
-              }
-            }
-          }
-        };
-        currentEstudiantesRef.current.forEach(collectDocenteDni);
+        const missingDocenteDnis = new Set<string>();
         Object.values(resultEtapas).forEach((et) => {
-          et.estudiantes.forEach(collectDocenteDni);
+          et.estudiantes.forEach((est: any) => {
+            const docDni = String(est?.dniDocente || '').trim();
+            if (docDni && docDni !== 'DOCENTE_IE' && !fetchedDocenteDnis.has(docDni)) {
+              missingDocenteDnis.add(docDni);
+              fetchedDocenteDnis.add(docDni);
+            }
+          });
         });
 
-        if (docenteDnisSet.size > 0) {
+        if (missingDocenteDnis.size > 0) {
           await Promise.all(
-            Array.from(docenteDnisSet).map(async (docDni) => {
-              try {
-                const rosterColl = collection(db, 'usuarios', docDni, 'estudiantes-docentes');
-                const rosterSnap = await getDocs(rosterColl);
-                rosterSnap.forEach((d) => {
-                  const dat = d.data();
-                  const key = String(dat.dni || d.id || '').trim();
-                  if (key) {
-                    const officialRecord = {
-                      id: d.id,
-                      ...dat,
-                      dniDocente: dat.dniDocente || docDni,
-                      __isOfficialRoster: true,
-                      officialGrado: dat.grado,
-                    };
-                    indexOfficialRosterRecord(localMasterRoster, docDni, key, officialRecord);
-                  }
-                });
-              } catch (errDirRoster) {
-                console.warn(`Advertencia al consultar estudiantes-docentes del docente ${docDni}:`, errDirRoster);
-              }
-            })
+            Array.from(missingDocenteDnis).map((docDni) => fetchRosterForDocente(docDni))
           );
-          setMasterRosterMap({ ...localMasterRoster });
         }
+      }
+
+      if (Object.keys(localMasterRoster).length > 0) {
+        setMasterRosterMap({ ...localMasterRoster });
       }
 
       setEtapasMapData(resultEtapas);

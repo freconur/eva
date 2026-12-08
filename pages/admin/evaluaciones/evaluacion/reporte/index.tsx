@@ -413,14 +413,12 @@ const Reporte = () => {
       evolucionExportNivelesByRole,
       evaluacion
     );
-  const allowEvolucionCategoriasRing =
-    isPureAdmin ||
-    isEvolucionCategoriasRingEnabledForRole(
-      evolucionCategoriasRingByRole,
-      'especialista',
-      evolucionCategoriasRingNivelesByRole,
-      evaluacion
-    );
+  const allowEvolucionCategoriasRing = isEvolucionCategoriasRingEnabledForRole(
+    evolucionCategoriasRingByRole,
+    'especialista',
+    evolucionCategoriasRingNivelesByRole,
+    evaluacion
+  );
 
   const userRegion = currentUserData?.region ?? (currentUserData as any)?.perfil?.region;
 

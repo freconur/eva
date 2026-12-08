@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   MdSettings,
   MdSave,
@@ -14,6 +14,7 @@ import {
   MdEdit,
   MdAdd,
   MdWarningAmber,
+  MdKeyboardArrowDown,
 } from 'react-icons/md';
 import { RiLoader4Line } from 'react-icons/ri';
 import { Evaluaciones } from '@/features/types/types';
@@ -30,6 +31,234 @@ import {
   DEFAULT_CAMPANA_ID,
 } from '@/features/hooks/useMatrizResultados';
 import styles from './PanelConfiguracionMatriz.module.css';
+
+interface EvaluacionDropdownProps {
+  value: string;
+  onChange: (newEvalId: string) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+  currentEtapaId: string;
+  etapas: EtapaMatrizConfig[];
+  evalsDeGradoYCat: Evaluaciones[];
+  otrasEvals: Evaluaciones[];
+  selectedGrado: number;
+  nombreGrado: string;
+  nombreCategoria: string;
+  contextCategorias: any[];
+}
+
+const EvaluacionDropdown: React.FC<EvaluacionDropdownProps> = ({
+  value,
+  onChange,
+  disabled,
+  ariaLabel,
+  currentEtapaId,
+  etapas,
+  evalsDeGradoYCat,
+  otrasEvals,
+  selectedGrado,
+  nombreGrado,
+  nombreCategoria,
+  contextCategorias,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
+  const [menuMaxHeight, setMenuMaxHeight] = useState(460);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const updatePlacement = useCallback(() => {
+    if (!containerRef.current || typeof window === 'undefined') return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const shouldOpenUpward = spaceBelow < 360 && spaceAbove > spaceBelow;
+    const available = shouldOpenUpward ? spaceAbove : spaceBelow;
+    setOpenUpward(shouldOpenUpward);
+    setMenuMaxHeight(Math.max(180, Math.min(460, Math.floor(available - 16))));
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    updatePlacement();
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', updatePlacement);
+    window.addEventListener('scroll', updatePlacement, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', updatePlacement);
+      window.removeEventListener('scroll', updatePlacement, true);
+    };
+  }, [isOpen, updatePlacement]);
+
+  const allEvals = useMemo(
+    () => [...evalsDeGradoYCat, ...otrasEvals],
+    [evalsDeGradoYCat, otrasEvals]
+  );
+  const selectedEval = useMemo(
+    () => allEvals.find((ev) => ev.id === value),
+    [allEvals, value]
+  );
+
+  const getEtapaAsignada = (evalId?: string) =>
+    evalId
+      ? etapas.find(
+          (et) => et.id !== currentEtapaId && Boolean(et.evaluacionId) && et.evaluacionId === evalId
+        )
+      : undefined;
+
+  const renderStatusBadge = (isActive?: boolean) =>
+    isActive ? (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+        ACTIVO
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+        CERRADO
+      </span>
+    );
+
+  const renderOptionButton = (ev: Evaluaciones, showExtraMeta: boolean) => {
+    const asignada = getEtapaAsignada(ev.id);
+    const isOptionDisabled = Boolean(asignada);
+    const isSelected = ev.id === value;
+    const isSameGrade = Number(ev.grado) === Number(selectedGrado);
+    const upperName = (ev.nombre || '').toUpperCase();
+
+    return (
+      <button
+        key={ev.id}
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        disabled={isOptionDisabled}
+        onClick={() => {
+          if (isOptionDisabled || !ev.id) return;
+          onChange(ev.id);
+          setIsOpen(false);
+        }}
+        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+          isOptionDisabled
+            ? 'opacity-50 cursor-not-allowed bg-slate-50 text-slate-400'
+            : isSelected
+            ? 'bg-indigo-50 text-indigo-900 font-semibold cursor-pointer'
+            : isSameGrade
+            ? 'text-blue-700 hover:bg-blue-50/70 font-semibold cursor-pointer'
+            : 'text-slate-600 hover:bg-slate-50 cursor-pointer'
+        }`}
+      >
+        <span className={`truncate ${isSameGrade && !isOptionDisabled ? 'font-semibold text-blue-700' : 'font-medium'}`}>
+          {upperName}
+          {showExtraMeta && (
+            <span className={`ml-1.5 text-[11px] font-normal ${isSameGrade && !isOptionDisabled ? 'text-blue-500' : 'text-slate-400'}`}>
+              ({getGradoTexto(ev.grado)} - {categoriaTransform(ev.categoria, contextCategorias)})
+            </span>
+          )}
+          {isOptionDisabled && (
+            <span className="ml-1.5 text-[11px] text-amber-600 font-semibold">
+              (⚠️ Ya asignada en {asignada?.codigo})
+            </span>
+          )}
+        </span>
+        {renderStatusBadge(Boolean(ev.active))}
+      </button>
+    );
+  };
+
+  return (
+    <div ref={containerRef} className="relative flex-1 min-w-0">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        disabled={disabled}
+        onClick={() => setIsOpen((prev) => !prev)}
+        className={`${styles.evalSelect} w-full flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}
+      >
+        {selectedEval ? (
+          <span className="flex items-center gap-2 min-w-0 flex-1">
+            <span
+              className={`truncate font-semibold ${
+                Number(selectedEval.grado) === Number(selectedGrado)
+                  ? 'text-blue-700'
+                  : 'text-slate-800'
+              }`}
+            >
+              {(selectedEval.nombre || '').toUpperCase()}
+            </span>
+            {renderStatusBadge(Boolean(selectedEval.active))}
+          </span>
+        ) : (
+          <span className="truncate text-slate-400">-- Sin evaluación asignada --</span>
+        )}
+        <MdKeyboardArrowDown
+          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          data-placement={openUpward ? 'top' : 'bottom'}
+          style={{ maxHeight: `${menuMaxHeight}px` }}
+          className={`absolute left-0 right-0 z-50 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg py-1 ${
+            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          }`}
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={!value}
+            onClick={() => {
+              onChange('');
+              setIsOpen(false);
+            }}
+            className={`w-full px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+              !value
+                ? 'bg-indigo-50 text-indigo-900 font-semibold'
+                : 'text-slate-500 hover:bg-slate-50'
+            }`}
+          >
+            -- Sin evaluación asignada --
+          </button>
+
+          {evalsDeGradoYCat.length > 0 && (
+            <div className="mt-1 border-t border-slate-100 pt-1">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Evaluaciones de {nombreGrado} - {nombreCategoria.toUpperCase()}
+              </div>
+              {evalsDeGradoYCat.map((ev) => renderOptionButton(ev, false))}
+            </div>
+          )}
+
+          {otrasEvals.length > 0 && (
+            <div className="mt-1 border-t border-slate-100 pt-1">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Otras evaluaciones registradas
+              </div>
+              {otrasEvals.map((ev) => renderOptionButton(ev, true))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface PanelConfiguracionMatrizProps {
   evaluaciones: Evaluaciones[];
@@ -365,48 +594,6 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
     }
   }, [isSaving, onSaveConfig, selectedGrado, selectedCategoria, etapas, evaluaciones]);
 
-  // Renderizador de opciones con deshabilitación preventiva de duplicados
-  const renderEvaluacionOptions = (currentEtapaId: string) => {
-    const getEtapaAsignada = (evalId?: string) =>
-      evalId
-        ? etapas.find((et) => et.id !== currentEtapaId && Boolean(et.evaluacionId) && et.evaluacionId === evalId)
-        : undefined;
-
-    return (
-      <>
-        <option value="">-- Sin evaluación asignada --</option>
-        {evalsDeGradoYCat.length > 0 && (
-          <optgroup label={`Evaluaciones de ${nombreGrado} - ${nombreCategoria.toUpperCase()}`}>
-            {evalsDeGradoYCat.map((ev) => {
-              const asignada = getEtapaAsignada(ev.id);
-              const isDisabled = Boolean(asignada);
-              return (
-                <option key={ev.id} value={ev.id} disabled={isDisabled}>
-                  {ev.nombre} {ev.active ? '● Activa' : '○ Borrador'}
-                  {isDisabled ? ` (⚠️ Ya asignada en ${asignada?.codigo})` : ''}
-                </option>
-              );
-            })}
-          </optgroup>
-        )}
-        {otrasEvals.length > 0 && (
-          <optgroup label="Otras evaluaciones registradas">
-            {otrasEvals.map((ev) => {
-              const asignada = getEtapaAsignada(ev.id);
-              const isDisabled = Boolean(asignada);
-              return (
-                <option key={ev.id} value={ev.id} disabled={isDisabled}>
-                  {ev.nombre} ({getGradoTexto(ev.grado)} - {categoriaTransform(ev.categoria, contextCategorias)})
-                  {isDisabled ? ` (⚠️ Ya asignada en ${asignada?.codigo})` : ''}
-                </option>
-              );
-            })}
-          </optgroup>
-        )}
-      </>
-    );
-  };
-
   return (
     <div className={styles.container}>
       {/* Header del Panel */}
@@ -460,6 +647,7 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <select
                   id="panel-select-campana"
+                  data-tour="tour-matriz-campana-select"
                   value={selectedCampanaId}
                   onChange={(e) => {
                     setCampanaMode('idle');
@@ -480,7 +668,7 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
                   })}
                 </select>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0" data-tour="tour-matriz-campana-actions">
                   {onCreateCampana && (
                     <button
                       type="button"
@@ -639,7 +827,7 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
       )}
 
       {/* Selectores de Grado y Área sincronizados */}
-      <div className={styles.selectorsRow}>
+      <div className={styles.selectorsRow} data-tour="tour-matriz-grado-categoria">
         <div className={styles.selectGroup}>
           <label htmlFor="panel-select-grado" className={styles.selectLabel}>
             <MdSchool className={styles.selectLabelIcon} />
@@ -716,7 +904,7 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
         </div>
 
         {/* Lista de Tarjetas de Etapa */}
-        <div className={styles.etapasList}>
+        <div className={styles.etapasList} data-tour="tour-matriz-etapas-grid">
           {etapas.map((etapa) => (
             <div key={etapa.id} className={styles.slotCard}>
               <div className={styles.slotLeft}>
@@ -732,15 +920,20 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
               </div>
 
               <div className={styles.slotRight}>
-                <select
+                <EvaluacionDropdown
                   value={etapa.evaluacionId || ''}
-                  onChange={(e) => handleUpdateEvaluacion(etapa.id, e.target.value)}
+                  onChange={(newVal) => handleUpdateEvaluacion(etapa.id, newVal)}
                   disabled={isSaving}
-                  className={styles.evalSelect}
-                  aria-label={`Seleccionar evaluación para ${etapa.nombre}`}
-                >
-                  {renderEvaluacionOptions(etapa.id)}
-                </select>
+                  ariaLabel={`Seleccionar evaluación para ${etapa.nombre}`}
+                  currentEtapaId={etapa.id}
+                  etapas={etapas}
+                  evalsDeGradoYCat={evalsDeGradoYCat}
+                  otrasEvals={otrasEvals}
+                  selectedGrado={selectedGrado}
+                  nombreGrado={nombreGrado}
+                  nombreCategoria={nombreCategoria}
+                  contextCategorias={contextCategorias}
+                />
                 {etapas.length > 1 && (
                   <button
                     type="button"
@@ -811,6 +1004,7 @@ export const PanelConfiguracionMatriz: React.FC<PanelConfiguracionMatrizProps> =
 
           <button
             type="button"
+            data-tour="tour-matriz-save-btn"
             className={styles.saveBtn}
             onClick={handleSave}
             disabled={isSaving}

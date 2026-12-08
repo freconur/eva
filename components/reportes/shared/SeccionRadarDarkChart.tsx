@@ -19,10 +19,12 @@ import {
 import {
   CATEGORIA_AUTONOMIA_COLOR,
   CategoriaFormulaInfoButton,
-  CategoriaPopupOverlay,
+  CategoriaRingMode,
+  CategoriaRingModeSwitch,
   CategoriasOuterRingSvg,
   computeOuterCategoriaSectors,
   createCategoriaInteractionStore,
+  type CategoriaInteractionStore,
   type OuterCategoriaAutonomiaStats,
 } from './CategoriasOuterRingSvg';
 import {
@@ -47,13 +49,18 @@ export interface SeccionRadarDarkChartProps {
   highlightedOrder?: number | null;
   onHoverOrder?: (order: number | null) => void;
   hoverStore?: RadarHoverStore;
+  categoriaStore?: CategoriaInteractionStore;
   categoriasHabilidades?: CategoriaHabilidadRango[];
+  noAutonomiaColor?: string;
   aulaCategoriasStatsMap?: Record<string, OuterCategoriaAutonomiaStats>;
   nivelesActuacionGlobal?: NivelActuacionItem[];
   showGlobalAverage?: boolean;
   onToggleGlobalAverage?: () => void;
   onlyGlobalAverage?: boolean;
   onToggleOnlyGlobal?: () => void;
+  hideHeader?: boolean;
+  ringMode?: CategoriaRingMode;
+  onRingModeChange?: (mode: CategoriaRingMode) => void;
 }
 
 export type DirectorSeccionRadarDarkChartProps = SeccionRadarDarkChartProps;
@@ -316,17 +323,26 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
   highlightedOrder: externalHighlightedOrder,
   onHoverOrder,
   hoverStore: externalHoverStore,
+  categoriaStore: externalCategoriaStore,
   categoriasHabilidades,
+  noAutonomiaColor,
   aulaCategoriasStatsMap,
   nivelesActuacionGlobal: externalNivelesActuacionGlobal,
   showGlobalAverage,
   onToggleGlobalAverage,
   onlyGlobalAverage,
   onToggleOnlyGlobal,
+  hideHeader = false,
+  ringMode: externalRingMode,
+  onRingModeChange,
 }) => {
   const { niveles: hookNiveles } = useNivelesActuacionesConfig();
   const nivelesActuacionGlobal = externalNivelesActuacionGlobal ?? hookNiveles;
-  const categoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const internalCategoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const categoriaStore = externalCategoriaStore ?? internalCategoriaStore;
+  const [internalRingMode, setInternalRingMode] = useState<CategoriaRingMode>('acumulado');
+  const ringMode = externalRingMode ?? internalRingMode;
+  const setRingMode = onRingModeChange ?? setInternalRingMode;
   const internalHoverStore = useMemo(() => createRadarHoverStore(), []);
   const hoverStore = externalHoverStore ?? internalHoverStore;
   const autonomiaColor = useMemo(() => {
@@ -555,22 +571,27 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
             : 'h-[560px] sm:h-[620px] md:h-[660px]'
         } relative`}
       >
-        <div className="w-full bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-600 px-5 py-3.5 rounded-t-[23px] text-white flex items-center justify-between gap-2 shadow-xs border-b border-indigo-800/20 shrink-0">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-amber-300 text-base font-bold select-none">✦</span>
-              <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
-                Radar del Aprendizaje · {M} habilidades
-              </h3>
+        {!hideHeader && (
+          <div className="w-full bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-600 px-5 py-3.5 rounded-t-[23px] text-white flex items-center justify-between gap-2 shadow-xs border-b border-indigo-800/20 shrink-0">
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-amber-300 text-base font-bold select-none">✦</span>
+                <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
+                  Radar del Aprendizaje · {M} habilidades
+                </h3>
+              </div>
+              <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
+                {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
+              </p>
             </div>
-            <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
-              {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
-            </p>
+            {hasCategoriaRing && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <CategoriaRingModeSwitch value={ringMode} onChange={setRingMode} variant="header" />
+                <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
+              </div>
+            )}
           </div>
-          {hasCategoriaRing && (
-            <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
-          )}
-        </div>
+        )}
 
         <div
           className={`w-full flex items-center justify-center relative my-auto ${
@@ -783,21 +804,12 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
                 totalEtapasCount={etapasConfiguradas.length}
                 statsByCategoryId={aulaCategoriasStatsMap}
                 nivelesActuacionGlobal={nivelesActuacionGlobal}
+                noAutonomiaColor={noAutonomiaColor}
+                ringMode={ringMode}
                 store={categoriaStore}
               />
             )}
           </svg>
-          {hasCategoriaRing && (
-            <CategoriaPopupOverlay
-              targetSubKey={categoriaSubKey}
-              vbMinX={vbMin}
-              vbWidth={vbSize}
-              vbMinY={vbMin}
-              vbHeight={vbSize}
-              store={categoriaStore}
-              scopeMode="aula"
-            />
-          )}
         </div>
 
         <div className="w-full py-2.5 px-4 border-t border-slate-200/80 bg-slate-50/70 rounded-b-[23px] flex items-center justify-between text-[11px] text-slate-600 font-semibold shrink-0">
@@ -836,7 +848,10 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             {headerSlot}
             {hasCategoriaRing && (
-              <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
+              <div className="flex items-center gap-2 flex-wrap">
+                <CategoriaRingModeSwitch value={ringMode} onChange={setRingMode} variant="header" />
+                <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
+              </div>
             )}
             <button
               type="button"
@@ -1175,21 +1190,12 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
                   totalEtapasCount={etapasConfiguradas.length}
                   statsByCategoryId={aulaCategoriasStatsMap}
                   nivelesActuacionGlobal={nivelesActuacionGlobal}
+                  noAutonomiaColor={noAutonomiaColor}
+                  ringMode={ringMode}
                   store={categoriaStore}
                 />
               )}
             </svg>
-            {hasCategoriaRing && (
-              <CategoriaPopupOverlay
-                targetSubKey={categoriaSubKey}
-                vbMinX={vbMin}
-                vbWidth={vbSize}
-                vbMinY={vbMin}
-                vbHeight={vbSize}
-                store={categoriaStore}
-                scopeMode="aula"
-              />
-            )}
           </div>
 
           {activeFocusItem && (
@@ -1205,7 +1211,7 @@ export const SeccionRadarDarkChart: React.FC<SeccionRadarDarkChartProps> = ({
                   >
                     {activeFocusItem.order}
                   </span>
-                  <span className="text-xs font-bold text-white line-clamp-1">
+                  <span className="text-xs font-bold text-white whitespace-normal break-words">
                     {activeFocusItem.actuacion || `Actuación N° ${activeFocusItem.order}`}
                   </span>
                 </div>

@@ -215,7 +215,13 @@ export function buildAulaCategoriasStatsMap(
   catalogoActuaciones: ActuacionCatalogoItem[],
   distribucionPorActuacionMap: Record<
     number,
-    { autonomia: number; total: number }
+    {
+      autonomia: number;
+      consolidacion?: number;
+      iniciandose?: number;
+      por_desarrollo?: number;
+      total: number;
+    }
   >
 ): Record<string, OuterCategoriaAutonomiaStats> {
   if (!Array.isArray(categorias) || categorias.length === 0) return {};
@@ -226,12 +232,18 @@ export function buildAulaCategoriasStatsMap(
       (act) => act.order >= cat.desde && act.order <= cat.hasta
     );
     let enAutonomia = 0;
+    let enConsolidacion = 0;
+    let enIniciandose = 0;
+    let enPorDesarrollo = 0;
     let totalRegistros = 0;
 
     for (const act of matching) {
       const dist = distribucionPorActuacionMap[act.order];
       if (dist && dist.total > 0) {
-        enAutonomia += dist.autonomia;
+        enAutonomia += dist.autonomia || 0;
+        enConsolidacion += dist.consolidacion || 0;
+        enIniciandose += dist.iniciandose || 0;
+        enPorDesarrollo += dist.por_desarrollo || 0;
         totalRegistros += dist.total;
       }
     }
@@ -246,6 +258,12 @@ export function buildAulaCategoriasStatsMap(
       enAutonomia,
       porcentajeAutonomia,
       porcentajeRestante,
+      nivelesCounts: {
+        por_desarrollo: enPorDesarrollo,
+        iniciandose: enIniciandose,
+        consolidacion: enConsolidacion,
+        autonomia: enAutonomia,
+      },
     };
   }
   return result;
@@ -331,4 +349,30 @@ export function createRadarHoverStore(): RadarHoverStore {
       };
     },
   };
+}
+
+export type CriticalItemSortDir = 'none' | 'desc' | 'asc';
+
+export function nextCriticalItemSort(current: CriticalItemSortDir): CriticalItemSortDir {
+  if (current === 'none') return 'desc';
+  if (current === 'desc') return 'asc';
+  return 'none';
+}
+
+export function sortRowsByCriticalItem<
+  T extends { topPregunta?: { prevPct: number; order?: number; pregunta?: number } | null }
+>(rows: T[], dir: CriticalItemSortDir): T[] {
+  if (dir === 'none' || rows.length <= 1) return rows;
+  return [...rows].sort((a, b) => {
+    const aHas = !!a.topPregunta;
+    const bHas = !!b.topPregunta;
+    if (!aHas && !bHas) return 0;
+    if (!aHas) return 1;
+    if (!bHas) return -1;
+    const diff = (a.topPregunta!.prevPct ?? 0) - (b.topPregunta!.prevPct ?? 0);
+    if (diff !== 0) return dir === 'asc' ? diff : -diff;
+    const aOrder = a.topPregunta!.order ?? a.topPregunta!.pregunta ?? 0;
+    const bOrder = b.topPregunta!.order ?? b.topPregunta!.pregunta ?? 0;
+    return dir === 'asc' ? aOrder - bOrder : bOrder - aOrder;
+  });
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -49,6 +49,14 @@ import {
 import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
 import AcordeonGraficosTendencia from '@/components/reportes/AcordeonGraficosTendencia';
 import { fetchStageConsolidados } from '@/features/utils/fetchStageConsolidados';
+import {
+  computeVersionTokenFromEvalData,
+  fetchEvaluacionVersionToken,
+  getTendenciaCacheSnapshot,
+  getTendenciaCachedEntry,
+  isCacheEntryFresh,
+  setTendenciaCachedEntry,
+} from '@/features/utils/reportCache';
 
 // Registrar componentes de Chart.js
 ChartJS.register(
@@ -331,8 +339,11 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
   // =========================================================================
   // CARGA Y AGREGACIÓN MULTI-NIVEL (GLOBAL Y POR UGEL) DE EDI, EP1, EP2
   // =========================================================================
-  const [etapasCache, setEtapasCache] = useState<Record<string, EtapaDataBundle>>({});
+  const [etapasCache, setEtapasCache] = useState<Record<string, EtapaDataBundle>>(() =>
+    getTendenciaCacheSnapshot()
+  );
   const [loadingEtapas, setLoadingEtapas] = useState<boolean>(false);
+  const verifiedEtapasRef = useRef<Set<string>>(new Set());
 
   // Helper para parsear los conteos de niveles en documentos
   const parseDocNiveles = useCallback((docData: any): Record<string, number> => {
@@ -365,9 +376,10 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
 
   // Función de consulta y agregación por evaluación para todas las UGELs y Global
   const fetchSingleEvalBundle = useCallback(
-    async (evalIdTarget: string): Promise<EtapaDataBundle> => {
+    async (evalIdTarget: string, prefetchedEval?: any): Promise<EtapaDataBundle> => {
       const db = getFirestore();
-      let targetEval = (evaluacionesDb || []).find((e) => e.id === evalIdTarget);
+      let targetEval =
+        prefetchedEval || (evaluacionesDb || []).find((e) => e.id === evalIdTarget);
       if (!targetEval) {
         try {
           const evalSnap = await getDoc(doc(db, 'evaluaciones', evalIdTarget));
@@ -395,12 +407,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       );
 
       // 1 y 2. Cargar en paralelo directores participantes y consolidados oficiales de regiones
-      const { directoresList, regionStatsMap } = await fetchStageConsolidados(
-        db,
-        evalIdTarget,
-        targetYear,
-        candidateMonths
-      );
+      const { directoresList, regionStatsMap, consolidadoDoc, resolvedMonth } =
+        await fetchStageConsolidados(db, evalIdTarget, targetYear, candidateMonths);
 
       // 3. Estructurar estadísticas por UGEL (1 a 14)
       const byUgel: Record<number, EtapaUgelStats> = {};
@@ -543,38 +551,109 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         hasData: sumTotalEstudiantesGlobal > 0,
       };
 
-      return { global, byUgel };
+      const bundle: EtapaDataBundle = { global, byUgel };
+      const versionToken = computeVersionTokenFromEvalData({
+        evalDoc: targetEval,
+        directoresList,
+        regionStatsMap,
+        consolidadoDoc,
+      });
+      setTendenciaCachedEntry(evalIdTarget, {
+        bundle,
+        versionToken,
+        year: targetYear,
+        month: resolvedMonth ?? targetMonth,
+      });
+
+      return bundle;
     },
     [evaluacionesDb, yearSelected, monthSelected, parseDocNiveles]
   );
 
-  // Carga asíncrona de todas las etapas configuradas en matriz
+  // Carga asíncrona de todas las etapas configuradas en matriz (con revalidación ligera de cambios)
   useEffect(() => {
     if (!isEtapaConfigurada) return;
 
-    const idsParaConsultar = etapasDeCategoria
-      .map((et) => (et.evaluacionId || '').trim())
-      .filter((id): id is string => Boolean(id) && !etapasCache[id]);
+    const idsParaRevisar = Array.from(
+      new Set(
+        etapasDeCategoria
+          .map((et) => (et.evaluacionId || '').trim())
+          .filter((id): id is string => Boolean(id) && !verifiedEtapasRef.current.has(id))
+      )
+    );
 
-    if (idsParaConsultar.length === 0) return;
+    if (idsParaRevisar.length === 0) return;
 
     let isMounted = true;
     const loadAll = async () => {
-      setLoadingEtapas(true);
+      const db = getFirestore();
+      const idsSinCache: string[] = [];
+      const idsConCache: Array<{ id: string; cached: NonNullable<ReturnType<typeof getTendenciaCachedEntry>> }> = [];
+
+      for (const id of idsParaRevisar) {
+        const cached = getTendenciaCachedEntry(id);
+        if (cached) {
+          idsConCache.push({ id, cached });
+        } else {
+          idsSinCache.push(id);
+        }
+      }
+
+      if (idsSinCache.length > 0 && isMounted) {
+        setLoadingEtapas(true);
+      }
+
       const updates: Record<string, EtapaDataBundle> = {};
 
-      await Promise.all(
-        idsParaConsultar.map(async (idTarget) => {
-          try {
-            const bundle = await fetchSingleEvalBundle(idTarget);
-            if (isMounted) {
-              updates[idTarget] = bundle;
+      // 1. Validar en paralelo si las etapas cacheadas tienen cambios en Firestore
+      const staleIds: Array<{ id: string; evalData?: any }> = [];
+      if (idsConCache.length > 0) {
+        await Promise.all(
+          idsConCache.map(async ({ id, cached }) => {
+            try {
+              const { token: remoteToken, evalData } = await fetchEvaluacionVersionToken(
+                db,
+                id,
+                cached.year,
+                cached.month,
+                { checkRegiones: true }
+              );
+              if (isCacheEntryFresh(cached, remoteToken)) {
+                verifiedEtapasRef.current.add(id);
+                if (isMounted) {
+                  updates[id] = cached.bundle;
+                }
+              } else {
+                staleIds.push({ id, evalData });
+              }
+            } catch {
+              staleIds.push({ id });
             }
-          } catch (err) {
-            console.error(`Error al cargar datos longitudinales de etapa ${idTarget}:`, err);
-          }
-        })
-      );
+          })
+        );
+      }
+
+      const toFetch: Array<{ id: string; evalData?: any }> = [
+        ...idsSinCache.map((id) => ({ id })),
+        ...staleIds,
+      ];
+
+      if (toFetch.length > 0) {
+        if (isMounted) setLoadingEtapas(true);
+        await Promise.all(
+          toFetch.map(async ({ id, evalData }) => {
+            try {
+              const bundle = await fetchSingleEvalBundle(id, evalData);
+              verifiedEtapasRef.current.add(id);
+              if (isMounted) {
+                updates[id] = bundle;
+              }
+            } catch (err) {
+              console.error(`Error al cargar datos longitudinales de etapa ${id}:`, err);
+            }
+          })
+        );
+      }
 
       if (isMounted) {
         if (Object.keys(updates).length > 0) {
@@ -589,7 +668,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [etapasDeCategoria, isEtapaConfigurada, etapasCache, fetchSingleEvalBundle]);
+  }, [etapasDeCategoria, isEtapaConfigurada, fetchSingleEvalBundle]);
 
   // Lista estructurada de etapas dinámicas según el ámbito seleccionado ('all' o ugelId)
   const etapasLista = useMemo(() => {

@@ -142,7 +142,8 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
     preguntasRespuestas,
   });
 
-  const { esquemas: esquemasCategoriasHabilidades } = useCategoriasHabilidadesConfig();
+  const { esquemas: esquemasCategoriasHabilidades, colorNoAutonomia } =
+    useCategoriasHabilidadesConfig();
   const categoriasHabilidadesActivas = useMemo(() => {
     if (!showCategoriasOuterRing) return undefined;
     const esquema = resolverCategoriasParaEvaluacion(
@@ -1093,6 +1094,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                   })`}
                   onToggleStage={toggleStage}
                   categoriasHabilidades={categoriasHabilidadesActivas}
+                  noAutonomiaColor={colorNoAutonomia}
                 />
               ))}
             </div>
@@ -1554,6 +1556,7 @@ export const DocenteEvolucionEstudiantesTab: React.FC<DocenteEvolucionEstudiante
                     etapasConfiguradas={etapasConfiguradas}
                     catalogoActuaciones={catalogoActuaciones}
                     categoriasHabilidades={categoriasHabilidadesActivas}
+                    noAutonomiaColor={colorNoAutonomia}
                     activeStages={activeStages}
                     onToggleStage={toggleStage}
                     layoutMode={radarLayoutMode}

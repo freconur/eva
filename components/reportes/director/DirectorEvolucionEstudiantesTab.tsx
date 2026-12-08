@@ -62,7 +62,12 @@ import {
   type SeccionEtapaDetalle,
   type SeccionDetalleAnalytics,
 } from '@/components/reportes/shared/seccionAnalyticsUtils';
-import { computeOuterCategoriaSectors } from '@/components/reportes/shared/CategoriasOuterRingSvg';
+import {
+  CategoriasResumenPanel,
+  computeOuterCategoriaSectors,
+  createCategoriaInteractionStore,
+  useHoverTableAutoScroll,
+} from '@/components/reportes/shared/CategoriasOuterRingSvg';
 import {
   DirectorComparativaRadarChart,
   type ComparativaRadarSeriesItem,
@@ -76,6 +81,7 @@ import {
   loadStoredCenterChartType,
 } from '@/components/reportes/estudiante/DocenteActuacionesRadarChart';
 import { DirectorSeccionRadarChart } from './DirectorSeccionRadarChart';
+import { getSeccionRadarEtapaPalette } from '@/components/reportes/shared/SeccionRadarChart';
 import {
   useNivelesActuacionesConfig,
   determinarNivelActuacion,
@@ -190,6 +196,7 @@ const ComparativaTableRow = React.memo<{
     return (
       <tr
         data-testid={`comparativa-table-row-${act.order}`}
+        data-act-order={act.order}
         onMouseEnter={() => hoverStore.setHovered(act.order, 'table')}
         onMouseLeave={() => hoverStore.setHovered(null)}
         className={
@@ -388,7 +395,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     preguntasRespuestas,
   });
 
-  const { esquemas: esquemasCategoriasHabilidades } = useCategoriasHabilidadesConfig();
+  const { esquemas: esquemasCategoriasHabilidades, colorNoAutonomia } =
+    useCategoriasHabilidadesConfig();
   const categoriasHabilidadesActivas = useMemo(() => {
     if (!showCategoriasOuterRing) return undefined;
     const esquema = resolverCategoriasParaEvaluacion(
@@ -469,8 +477,42 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   // Formato de visualización del Nivel 1: Matriz Compacta (por defecto) vs Tarjetas
   const [nivel1ViewFormat, setNivel1ViewFormat] = useState<'matriz' | 'tarjetas'>('matriz');
 
-  // Resuelve el nivel de logro y color para un puntaje dado según la configuración oficial de la evaluación
-  const resolveNivelBadge = (puntaje: number, evalObj?: any) => {
+  // Resuelve el nivel de logro y color para un puntaje o nombre dado según la configuración oficial
+  const resolveColorByNivelName = (nombre: string): string => {
+    const lower = (nombre || '').toLowerCase();
+    if (lower.includes('destacado')) return '#10b981';
+    if (lower.includes('satisfactorio')) return '#059669';
+    if (lower.includes('proceso')) return '#f59e0b';
+    if (lower.includes('previo')) return '#8b5cf6';
+    if (lower.includes('inicio')) return '#ef4444';
+    return '#3b82f6';
+  };
+
+  const normalizeHexColor = (rawColor: any, fallbackNombre: string): string => {
+    if (typeof rawColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawColor.trim())) {
+      const hex = rawColor.trim().toLowerCase();
+      if (hex !== '#ffffff' && hex !== '#000000') {
+        return hex;
+      }
+    }
+    return resolveColorByNivelName(fallbackNombre);
+  };
+
+  const resolveNivelBadge = (puntaje: number, evalObj?: any, nivelNombreHint?: string) => {
+    if (nivelNombreHint && String(nivelNombreHint).trim()) {
+      const hint = String(nivelNombreHint).trim();
+      const niveles = evalObj?.nivelYPuntaje || evaluacion?.nivelYPuntaje || [];
+      const matched = Array.isArray(niveles)
+        ? niveles.find(
+            (np: any) => String(np.nivel || np.nombre || '').toLowerCase() === hint.toLowerCase()
+          )
+        : undefined;
+      return {
+        nombre: hint,
+        color: normalizeHexColor(matched?.color, hint),
+      };
+    }
+
     const niveles =
       evalObj?.nivelYPuntaje ||
       evaluacion?.nivelYPuntaje ||
@@ -482,14 +524,13 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       );
       if (found?.nivel || found?.nombre) {
         const nombre = String(found.nivel || found.nombre);
-        const color = found.color || '#3b82f6';
-        return { nombre, color };
+        return { nombre, color: normalizeHexColor(found.color, nombre) };
       }
     }
 
     // Escala regional / ECE (ej. 500 puntos):
     if (puntaje > 100) {
-      if (puntaje >= 550) return { nombre: 'Satisfactorio', color: '#10b981' };
+      if (puntaje >= 550) return { nombre: 'Satisfactorio', color: '#059669' };
       if (puntaje >= 480) return { nombre: 'En Proceso', color: '#f59e0b' };
       if (puntaje >= 400) return { nombre: 'En Inicio', color: '#ef4444' };
       return { nombre: 'Previo al Inicio', color: '#8b5cf6' };
@@ -502,24 +543,59 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     return { nombre: 'En Inicio', color: '#ef4444' };
   };
 
-  // Etapa seleccionada para la comparativa transversal entre secciones (inicia en Global)
-  const [comparativaEtapaKey, setComparativaEtapaKey] = useState<string>(COMPARATIVA_GLOBAL_KEY);
+  // Etapas seleccionadas para la comparativa transversal entre secciones (soporta Global o selección múltiple)
+  const [comparativaEtapaKeys, setComparativaEtapaKeys] = useState<string[]>([COMPARATIVA_GLOBAL_KEY]);
 
   useEffect(() => {
-    if (
-      comparativaEtapaKey !== COMPARATIVA_GLOBAL_KEY &&
-      etapasConfiguradas.length > 0 &&
-      !etapasConfiguradas.some((e) => e.key === comparativaEtapaKey)
-    ) {
-      setComparativaEtapaKey(COMPARATIVA_GLOBAL_KEY);
-    }
-  }, [etapasConfiguradas, comparativaEtapaKey]);
+    if (etapasConfiguradas.length === 0) return;
+    setComparativaEtapaKeys((prev) => {
+      if (prev.includes(COMPARATIVA_GLOBAL_KEY)) return prev;
+      const validKeys = prev.filter((k) => etapasConfiguradas.some((e) => e.key === k));
+      if (validKeys.length === prev.length && validKeys.length > 0) return prev;
+      return validKeys.length > 0 ? validKeys : [COMPARATIVA_GLOBAL_KEY];
+    });
+  }, [etapasConfiguradas]);
+
+  const handleToggleComparativaEtapa = useCallback(
+    (etapaKey: string) => {
+      if (etapaKey === COMPARATIVA_GLOBAL_KEY) {
+        setComparativaEtapaKeys([COMPARATIVA_GLOBAL_KEY]);
+        return;
+      }
+      setComparativaEtapaKeys((prev) => {
+        const withoutGlobal = prev.filter((k) => k !== COMPARATIVA_GLOBAL_KEY);
+        const exists = withoutGlobal.includes(etapaKey);
+        const next = exists
+          ? withoutGlobal.filter((k) => k !== etapaKey)
+          : [...withoutGlobal, etapaKey];
+        if (next.length === 0) {
+          return [COMPARATIVA_GLOBAL_KEY];
+        }
+        // Mantener orden cronológico de etapasConfiguradas
+        const ordered = etapasConfiguradas
+          .map((e) => e.key)
+          .filter((k) => next.includes(k));
+        return ordered.length > 0 ? ordered : next;
+      });
+    },
+    [etapasConfiguradas]
+  );
 
   // Secciones activas para la comparativa en el Radar (por defecto solo las primeras 3 para no saturar)
   const [activeCompareSections, setActiveCompareSections] = useState<Record<string, boolean>>({});
   const [showIeBenchmark, setShowIeBenchmark] = useState<boolean>(true);
   const [searchQueryComparativa, setSearchQueryComparativa] = useState<string>('');
   const comparativaHoverStore = useMemo(() => createRadarHoverStore(), []);
+  const comparativaTableScrollRef = useRef<HTMLDivElement | null>(null);
+  useHoverTableAutoScroll(comparativaTableScrollRef, comparativaHoverStore);
+  const comparativaCategoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const comparativaCatInteraction = useSyncExternalStore(
+    comparativaCategoriaStore.subscribe,
+    comparativaCategoriaStore.getState,
+    comparativaCategoriaStore.getState
+  );
+  const activeCategoriaComparativa =
+    comparativaCatInteraction.hovered?.cat || comparativaCatInteraction.pinned?.cat || null;
 
   // Estado para el Buscador Centralizado Spotlight tipo Command Palette (Ctrl + K)
   const [isSpotlightOpen, setIsSpotlightOpen] = useState<boolean>(false);
@@ -763,8 +839,33 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     return result;
   }, [estudiantesDelGrado, etapasConfiguradas, catalogoActuaciones, seccionesResumen]);
 
-  // 1.2 Series y métricas para la Comparativa de Salones (soporta Global consolidado o etapa puntual)
-  const isComparativaGlobal = comparativaEtapaKey === COMPARATIVA_GLOBAL_KEY;
+  // 1.2 Series y métricas para la Comparativa de Salones (soporta Global, etapa puntual o múltiples etapas)
+  const isComparativaGlobal =
+    comparativaEtapaKeys.includes(COMPARATIVA_GLOBAL_KEY) || comparativaEtapaKeys.length === 0;
+
+  const selectedEtapasComparativa = useMemo(() => {
+    if (isComparativaGlobal) return [];
+    const keySet = new Set(comparativaEtapaKeys);
+    return etapasConfiguradas.filter((e) => keySet.has(e.key));
+  }, [isComparativaGlobal, comparativaEtapaKeys, etapasConfiguradas]);
+
+  const isMultiEtapaComparativa = !isComparativaGlobal && selectedEtapasComparativa.length > 1;
+
+  const comparativaEtapaLabel = useMemo(() => {
+    if (isComparativaGlobal) return 'Global (Consolidado de todas las etapas)';
+    if (selectedEtapasComparativa.length === 1) {
+      return (
+        selectedEtapasComparativa[0].label ||
+        selectedEtapasComparativa[0].key.toUpperCase()
+      );
+    }
+    if (selectedEtapasComparativa.length > 1) {
+      return selectedEtapasComparativa
+        .map((e) => e.label || e.key.toUpperCase())
+        .join(' vs ');
+    }
+    return 'Global';
+  }, [isComparativaGlobal, selectedEtapasComparativa]);
 
   const comparativaResumenPorGrupo = useMemo(() => {
     const map: Record<
@@ -777,18 +878,30 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       }
     > = {};
 
+    const etapasObjetivo = isComparativaGlobal
+      ? etapasConfiguradas
+      : selectedEtapasComparativa;
+
     const grupoKeys = ['__global__', ...seccionesResumen.map((s) => s.id)];
     for (const gKey of grupoKeys) {
       const grupoAnalytics = seccionEtapasMetricasMap[gKey];
       if (!grupoAnalytics) continue;
 
-      if (isComparativaGlobal) {
+      if (etapasObjetivo.length === 1 && !isComparativaGlobal) {
+        const metrica = grupoAnalytics.etapas?.[etapasObjetivo[0].key];
+        map[gKey] = {
+          promedioPuntaje: metrica?.promedioPuntaje ?? 0,
+          promedioPorcentaje: metrica?.promedioPorcentaje ?? 0,
+          tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
+          totalParticipantes: metrica?.totalParticipantes ?? 0,
+        };
+      } else {
         const globalAvg = buildAulaPromedioGlobalEtapa(
           catalogoActuaciones,
           grupoAnalytics,
-          etapasConfiguradas
+          etapasObjetivo
         );
-        const etapasConDatos = etapasConfiguradas
+        const etapasConDatos = etapasObjetivo
           .map((e) => grupoAnalytics.etapas?.[e.key])
           .filter((et): et is SeccionEtapaDetalle => Boolean(et && et.totalParticipantes > 0));
         const promPts =
@@ -811,14 +924,6 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
           tasaLogroPorActuacion: globalAvg?.tasaLogroPorActuacion ?? {},
           totalParticipantes: maxPart,
         };
-      } else {
-        const metrica = grupoAnalytics.etapas?.[comparativaEtapaKey];
-        map[gKey] = {
-          promedioPuntaje: metrica?.promedioPuntaje ?? 0,
-          promedioPorcentaje: metrica?.promedioPorcentaje ?? 0,
-          tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
-          totalParticipantes: metrica?.totalParticipantes ?? 0,
-        };
       }
     }
 
@@ -829,24 +934,52 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     isComparativaGlobal,
     catalogoActuaciones,
     etapasConfiguradas,
-    comparativaEtapaKey,
+    selectedEtapasComparativa,
   ]);
 
   const comparativaSeries = useMemo<ComparativaRadarSeriesItem[]>(() => {
-    return seccionesResumen
-      .filter((sec) => activeCompareSections[sec.id] ?? false)
-      .map((sec) => {
-        const i = seccionesResumen.findIndex((s) => s.id === sec.id);
-        const color = SECTION_COLORS[i % SECTION_COLORS.length];
-        const metrica = comparativaResumenPorGrupo[sec.id];
-        return {
-          id: sec.id,
-          label: `${sec.label} (${metrica?.promedioPuntaje || 0} pts)`,
-          color,
-          tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
-        };
+    const activeSecs = seccionesResumen.filter((sec) => activeCompareSections[sec.id] ?? false);
+
+    if (isMultiEtapaComparativa) {
+      const list: ComparativaRadarSeriesItem[] = [];
+      let colorCursor = 0;
+      activeSecs.forEach((sec) => {
+        const grupoAnalytics = seccionEtapasMetricasMap[sec.id];
+        selectedEtapasComparativa.forEach((etapa) => {
+          const metrica = grupoAnalytics?.etapas?.[etapa.key];
+          const color = SECTION_COLORS[colorCursor % SECTION_COLORS.length];
+          colorCursor += 1;
+          const etapaShort = etapa.key.toUpperCase();
+          list.push({
+            id: `${sec.id}__${etapa.key}`,
+            label: `${sec.label} · ${etapaShort} (${metrica?.promedioPuntaje ?? 0} pts)`,
+            color,
+            tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
+          });
+        });
       });
-  }, [seccionesResumen, activeCompareSections, comparativaResumenPorGrupo]);
+      return list;
+    }
+
+    return activeSecs.map((sec) => {
+      const i = seccionesResumen.findIndex((s) => s.id === sec.id);
+      const color = SECTION_COLORS[i % SECTION_COLORS.length];
+      const metrica = comparativaResumenPorGrupo[sec.id];
+      return {
+        id: sec.id,
+        label: `${sec.label} (${metrica?.promedioPuntaje || 0} pts)`,
+        color,
+        tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
+      };
+    });
+  }, [
+    seccionesResumen,
+    activeCompareSections,
+    comparativaResumenPorGrupo,
+    isMultiEtapaComparativa,
+    seccionEtapasMetricasMap,
+    selectedEtapasComparativa,
+  ]);
 
   const comparativaIeSeries = useMemo(() => {
     if (!showIeBenchmark) return undefined;
@@ -855,38 +988,86 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     return {
       label: isComparativaGlobal
         ? `Promedio I.E. Global (${ieMetrica.promedioPuntaje} pts)`
-        : `Promedio General I.E. (${ieMetrica.promedioPuntaje} pts)`,
+        : isMultiEtapaComparativa
+          ? `Promedio I.E. ${selectedEtapasComparativa.map((e) => e.key.toUpperCase()).join('+')} (${ieMetrica.promedioPuntaje} pts)`
+          : `Promedio General I.E. (${ieMetrica.promedioPuntaje} pts)`,
       tasaLogroPorActuacion: ieMetrica.tasaLogroPorActuacion,
     };
-  }, [showIeBenchmark, comparativaResumenPorGrupo, isComparativaGlobal]);
+  }, [
+    showIeBenchmark,
+    comparativaResumenPorGrupo,
+    isComparativaGlobal,
+    isMultiEtapaComparativa,
+    selectedEtapasComparativa,
+  ]);
 
   const comparativaEtapasEvaluadas = useMemo(() => {
     if (isComparativaGlobal) return etapasConfiguradas;
-    const idx = etapasConfiguradas.findIndex((e) => e.key === comparativaEtapaKey);
-    const maxIdx = idx >= 0 ? idx : etapasConfiguradas.length - 1;
-    return etapasConfiguradas.slice(0, maxIdx + 1);
-  }, [isComparativaGlobal, etapasConfiguradas, comparativaEtapaKey]);
+    if (selectedEtapasComparativa.length > 0) return selectedEtapasComparativa;
+    return etapasConfiguradas;
+  }, [isComparativaGlobal, etapasConfiguradas, selectedEtapasComparativa]);
 
   const comparativaTasaPorGrupo = useMemo(() => {
     const out: Record<string, Record<number, number>> = {};
     for (const [k, v] of Object.entries(comparativaResumenPorGrupo)) {
       out[k] = v.tasaLogroPorActuacion;
     }
+    if (isMultiEtapaComparativa) {
+      seccionesResumen.forEach((sec) => {
+        const grupoAnalytics = seccionEtapasMetricasMap[sec.id];
+        selectedEtapasComparativa.forEach((etapa) => {
+          const metrica = grupoAnalytics?.etapas?.[etapa.key];
+          out[`${sec.id}__${etapa.key}`] = metrica?.tasaLogroPorActuacion ?? {};
+        });
+      });
+    }
     return out;
-  }, [comparativaResumenPorGrupo]);
-
-  const comparativaSectionIndices = useMemo(() => {
-    const map: Record<string, number> = {};
-    seccionesResumen.forEach((sec, idx) => {
-      map[sec.id] = idx;
-    });
-    return map;
-  }, [seccionesResumen]);
+  }, [
+    comparativaResumenPorGrupo,
+    isMultiEtapaComparativa,
+    seccionesResumen,
+    seccionEtapasMetricasMap,
+    selectedEtapasComparativa,
+  ]);
 
   const comparativaActiveSecs = useMemo(
     () => seccionesResumen.filter((sec) => activeCompareSections[sec.id] ?? false),
     [seccionesResumen, activeCompareSections]
   );
+
+  const comparativaTableColumns = useMemo(() => {
+    if (!isMultiEtapaComparativa) {
+      return comparativaActiveSecs.map((sec) => ({
+        id: sec.id,
+        label: sec.label,
+      }));
+    }
+    const cols: Array<{ id: string; label: string }> = [];
+    comparativaActiveSecs.forEach((sec) => {
+      selectedEtapasComparativa.forEach((etapa) => {
+        const etapaShort = etapa.key.toUpperCase();
+        cols.push({
+          id: `${sec.id}__${etapa.key}`,
+          label: `${sec.label} · ${etapaShort}`,
+        });
+      });
+    });
+    return cols;
+  }, [isMultiEtapaComparativa, comparativaActiveSecs, selectedEtapasComparativa]);
+
+  const comparativaSectionIndices = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!isMultiEtapaComparativa) {
+      seccionesResumen.forEach((sec, idx) => {
+        map[sec.id] = idx;
+      });
+    } else {
+      comparativaTableColumns.forEach((col, idx) => {
+        map[col.id] = idx;
+      });
+    }
+    return map;
+  }, [seccionesResumen, isMultiEtapaComparativa, comparativaTableColumns]);
 
   // Estudiantes tomados en cuenta para la distribución por nivel en la comparativa de habilidades:
   const targetEstudiantesComparativa = useMemo(() => {
@@ -995,16 +1176,24 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     return computeOuterCategoriaSectors(categoriasHabilidadesActivas, geom).length > 0;
   }, [categoriasHabilidadesActivas, catalogoActuaciones]);
 
-  // Lista filtrada del catálogo de habilidades para la búsqueda en la tabla comparativa
+  // Lista filtrada del catálogo de habilidades (por categoría en hover/fijada + búsqueda)
   const filteredCatalogoComparativa = useMemo(() => {
-    if (!searchQueryComparativa.trim()) return catalogoActuaciones;
+    let base = catalogoActuaciones;
+    if (activeCategoriaComparativa) {
+      base = base.filter(
+        (act) =>
+          act.order >= activeCategoriaComparativa.desde &&
+          act.order <= activeCategoriaComparativa.hasta
+      );
+    }
+    if (!searchQueryComparativa.trim()) return base;
     const q = searchQueryComparativa.toLowerCase().trim();
-    return catalogoActuaciones.filter((act) => {
+    return base.filter((act) => {
       const matchOrder = String(act.order).includes(q);
       const matchText = (act.actuacion || act.pregunta || '').toLowerCase().includes(q);
       return matchOrder || matchText;
     });
-  }, [catalogoActuaciones, searchQueryComparativa]);
+  }, [catalogoActuaciones, searchQueryComparativa, activeCategoriaComparativa]);
 
   // 2. Estudiantes y Selección específica para el Modal
   const modalSectionStudents = useMemo(() => {
@@ -1954,14 +2143,19 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               </div>
             </div>
 
-            {/* Selector de Etapa Evaluativa para la Comparativa (inicia en Global) */}
+            {/* Selector de Etapa Evaluativa para la Comparativa (Global o selección múltiple de etapas) */}
             <div className="flex items-center gap-2 self-end sm:self-center flex-wrap">
               <span className="text-xs font-bold text-slate-500">Etapa Evaluativa:</span>
-              <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-xs font-semibold flex-wrap">
+              <div
+                className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-xs font-semibold flex-wrap"
+                role="group"
+                aria-label="Selector de etapas evaluativas para comparativa"
+              >
                 <button
                   type="button"
                   data-testid="comp-etapa-global-btn"
-                  onClick={() => setComparativaEtapaKey(COMPARATIVA_GLOBAL_KEY)}
+                  aria-pressed={isComparativaGlobal}
+                  onClick={() => handleToggleComparativaEtapa(COMPARATIVA_GLOBAL_KEY)}
                   className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                     isComparativaGlobal
                       ? 'bg-slate-900 text-white font-bold shadow-2xs'
@@ -1971,21 +2165,42 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                 >
                   Global
                 </button>
-                {etapasConfiguradas.map((etapa) => (
-                  <button
-                    key={`comp-etapa-${etapa.key}`}
-                    type="button"
-                    onClick={() => setComparativaEtapaKey(etapa.key)}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      comparativaEtapaKey === etapa.key
-                        ? 'bg-indigo-600 text-white font-bold shadow-2xs'
-                        : 'text-slate-600 hover:text-indigo-700'
-                    }`}
-                  >
-                    {etapa.label}
-                  </button>
-                ))}
+                {etapasConfiguradas.map((etapa, idx) => {
+                  const isSelected = !isComparativaGlobal && comparativaEtapaKeys.includes(etapa.key);
+                  const palette = getSeccionRadarEtapaPalette(etapa.key, idx);
+                  return (
+                    <button
+                      key={`comp-etapa-${etapa.key}`}
+                      type="button"
+                      data-testid={`comp-etapa-${etapa.key}-btn`}
+                      aria-pressed={isSelected}
+                      onClick={() => handleToggleComparativaEtapa(etapa.key)}
+                      title={`${etapa.label} — Haz clic para seleccionar o combinar varias etapas`}
+                      style={
+                        isSelected
+                          ? { backgroundColor: palette.dot, color: '#ffffff' }
+                          : undefined
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                        isSelected
+                          ? 'font-bold shadow-2xs'
+                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: isSelected ? '#ffffff' : palette.dot }}
+                      />
+                      <span>{etapa.key.toUpperCase()}</span>
+                    </button>
+                  );
+                })}
               </div>
+              {isMultiEtapaComparativa && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                  {selectedEtapasComparativa.length} etapas comparadas
+                </span>
+              )}
             </div>
           </div>
 
@@ -2097,144 +2312,148 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               })}
 
               {/* Tarjeta de Referencia: Promedio General I.E. */}
-              {comparativaResumenPorGrupo['__global__'] && comparativaResumenPorGrupo['__global__'].totalParticipantes > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowIeBenchmark((prev) => !prev)}
-                  className={`p-2 rounded-xl text-left transition-all cursor-pointer flex flex-col justify-between gap-1 shadow-2xs group ${
-                    showIeBenchmark
-                      ? 'bg-slate-50 border-2 border-dashed border-slate-600'
-                      : 'bg-slate-50/50 border-2 border-dashed border-slate-300 opacity-45 hover:opacity-90 hover:bg-white'
-                  }`}
-                  title={`${showIeBenchmark ? 'Ocultar' : 'Mostrar'} la línea de referencia general de la I.E.`}
-                >
-                  <div className="flex items-center justify-between gap-1 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
+              {comparativaResumenPorGrupo['__global__'] && comparativaResumenPorGrupo['__global__'].totalParticipantes > 0 && (() => {
+                const iePts = comparativaResumenPorGrupo['__global__'].promedioPuntaje || 0;
+                const ieNivel = resolveNivelBadge(iePts);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setShowIeBenchmark((prev) => !prev)}
+                    className={`p-2 rounded-xl text-left transition-all cursor-pointer flex flex-col justify-between gap-1 shadow-2xs group ${
+                      showIeBenchmark
+                        ? 'bg-slate-50 border-2 border-dashed border-slate-600'
+                        : 'bg-slate-50/50 border-2 border-dashed border-slate-300 opacity-45 hover:opacity-90 hover:bg-white'
+                    }`}
+                    title={`${showIeBenchmark ? 'Ocultar' : 'Mostrar'} la línea de referencia general de la I.E.`}
+                  >
+                    <div className="flex items-center justify-between gap-1 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-3.5 h-3.5 rounded-md shrink-0 flex items-center justify-center text-[9px] text-white font-black shadow-2xs"
+                          style={{ backgroundColor: showIeBenchmark ? '#475569' : '#94a3b8' }}
+                        >
+                          {showIeBenchmark ? '✓' : ''}
+                        </span>
+                        <span className="font-extrabold text-xs text-slate-900 truncate">
+                          {isComparativaGlobal ? 'Promedio I.E. (Global)' : 'Promedio I.E.'}
+                        </span>
+                      </div>
                       <span
-                        className="w-3.5 h-3.5 rounded-md shrink-0 flex items-center justify-center text-[9px] text-white font-black shadow-2xs"
-                        style={{ backgroundColor: showIeBenchmark ? '#475569' : '#94a3b8' }}
+                        data-testid="radar-card-ie-nivel"
+                        className="px-1.5 py-0.2 rounded text-[9px] font-black shrink-0"
+                        style={{
+                          backgroundColor: `${ieNivel.color}15`,
+                          color: ieNivel.color,
+                        }}
                       >
-                        {showIeBenchmark ? '✓' : ''}
-                      </span>
-                      <span className="font-extrabold text-xs text-slate-900 truncate">
-                        {isComparativaGlobal ? 'Promedio I.E. (Global)' : 'Promedio I.E.'}
+                        {ieNivel.nombre}
                       </span>
                     </div>
-                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-slate-200 text-slate-700 shrink-0">
-                      I.E.
-                    </span>
-                  </div>
 
-                  <div className="flex items-baseline justify-between gap-1 mt-0.5 text-[11px]">
-                    <span className="font-mono font-bold text-slate-800">
-                      {comparativaResumenPorGrupo['__global__'].promedioPuntaje || 0}{' '}
-                      <span className="text-[9px] font-normal text-slate-400">pts</span>
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {estudiantesDelGrado.length} evaluados
-                    </span>
-                  </div>
-                </button>
-              )}
+                    <div className="flex items-baseline justify-between gap-1 mt-0.5 text-[11px]">
+                      <span className="font-mono font-bold text-slate-800">
+                        {iePts}{' '}
+                        <span className="text-[9px] font-normal text-slate-400">pts</span>
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {estudiantesDelGrado.length} evaluados
+                      </span>
+                    </div>
+                  </button>
+                );
+              })()}
             </div>
           </div>
 
-          {/* Disposición en 2 Columnas a Todo el Ancho (Gráfico SVG a la Izquierda + Tabla Comparativa a la Derecha) */}
+          {/* Header a todo el ancho + Disposición en 2 Columnas (Gráfico SVG a la Izquierda + Tabla Comparativa a la Derecha) */}
           <div className="p-4 sm:p-5 w-full bg-white border-t border-slate-100">
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start w-full">
-              {/* Columna Izquierda: Radar SVG Comparativo con anillo de categorías y Modo Claro/Oscuro */}
-              <div
-                className={`${
-                  hasComparativaCategoriaRing ? 'xl:col-span-7' : 'xl:col-span-5'
-                } flex flex-col items-center justify-center w-full`}
-              >
-                <DirectorComparativaRadarChart
-                  catalogoActuaciones={catalogoActuaciones}
-                  series={comparativaSeries}
-                  ieSeries={comparativaIeSeries}
-                  etapaLabel={
-                    isComparativaGlobal
-                      ? 'Global (Consolidado de todas las etapas)'
-                      : etapasConfiguradas.find((e) => e.key === comparativaEtapaKey)?.label ||
-                        comparativaEtapaKey.toUpperCase()
-                  }
-                  etapasEvaluadas={comparativaEtapasEvaluadas}
-                  totalEtapasCount={etapasConfiguradas.length}
-                  categoriasHabilidades={categoriasHabilidadesActivas}
-                  aulaCategoriasStatsMap={aulaCategoriasStatsMapComparativa}
-                  nivelesActuacionGlobal={nivelesActuacionGlobal}
-                  hoverStore={comparativaHoverStore}
-                />
-              </div>
+            <DirectorComparativaRadarChart
+              catalogoActuaciones={catalogoActuaciones}
+              series={comparativaSeries}
+              ieSeries={comparativaIeSeries}
+              etapaLabel={comparativaEtapaLabel}
+              etapasEvaluadas={comparativaEtapasEvaluadas}
+              totalEtapasCount={etapasConfiguradas.length}
+              categoriasHabilidades={categoriasHabilidadesActivas}
+              noAutonomiaColor={colorNoAutonomia}
+              aulaCategoriasStatsMap={aulaCategoriasStatsMapComparativa}
+              nivelesActuacionGlobal={nivelesActuacionGlobal}
+              hoverStore={comparativaHoverStore}
+              categoriaStore={comparativaCategoriaStore}
+              distribucionPorActuacionMap={distribucionPorActuacionMap}
+              rightContent={
+                <>
+                  {/* Cabecera y Buscador de la tabla */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 tracking-tight">
+                        Detalle completo de habilidades por sección
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {catalogoActuaciones.length} habilidades · Tasa de logro por aula y distribución de estudiantes en{' '}
+                        {isComparativaGlobal ? 'Global (Todas las etapas)' : comparativaEtapaLabel}
+                      </p>
+                    </div>
 
-              {/* Columna Derecha: Tabla Completa de Habilidades Evaluadas con Comparativa por Salón */}
-              <div
-                className={`${
-                  hasComparativaCategoriaRing ? 'xl:col-span-5' : 'xl:col-span-7'
-                } flex flex-col gap-3 w-full`}
-              >
-                {/* Cabecera y Buscador de la tabla */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                      Detalle completo de habilidades por sección
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      {catalogoActuaciones.length} habilidades · Tasa de logro por aula y distribución de estudiantes en{' '}
-                      {isComparativaGlobal
-                        ? 'Global (Todas las etapas)'
-                        : etapasConfiguradas.find((e) => e.key === comparativaEtapaKey)?.label ||
-                          comparativaEtapaKey.toUpperCase()}
-                    </p>
+                    {/* Barra de Búsqueda */}
+                    <div className="relative w-full sm:w-64">
+                      <MdSearch className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchQueryComparativa}
+                        onChange={(e) => setSearchQueryComparativa(e.target.value)}
+                        placeholder="Buscar habilidad o N.°..."
+                        className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-2xs"
+                      />
+                      {searchQueryComparativa && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQueryComparativa('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                          title="Limpiar búsqueda"
+                        >
+                          <MdClose className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Barra de Búsqueda */}
-                  <div className="relative w-full sm:w-64">
-                    <MdSearch className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={searchQueryComparativa}
-                      onChange={(e) => setSearchQueryComparativa(e.target.value)}
-                      placeholder="Buscar habilidad o N.°..."
-                      className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-2xs"
+                  {/* Resumen de la categoría al hacer hover o fijar en el anillo */}
+                  {hasComparativaCategoriaRing && (
+                    <CategoriasResumenPanel
+                      categoriasHabilidades={categoriasHabilidadesActivas}
+                      statsByCategoryId={aulaCategoriasStatsMapComparativa}
+                      nivelesActuacionGlobal={nivelesActuacionGlobal}
+                      scopeMode="aula"
+                      store={comparativaCategoriaStore}
                     />
-                    {searchQueryComparativa && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQueryComparativa('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                        title="Limpiar búsqueda"
-                      >
-                        <MdClose className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  )}
 
-                {/* Tabla Scrolleable Interactiva */}
-                <div className="border border-slate-200/90 rounded-2xl bg-white shadow-2xs overflow-hidden w-full">
-                  <div
-                    className={`${
-                      hasComparativaCategoriaRing ? 'max-h-[675px]' : 'max-h-[500px]'
-                    } overflow-y-auto overflow-x-auto`}
-                  >
-                    <table className="w-full text-left text-xs border-collapse">
+                  {/* Tabla Scrolleable Interactiva */}
+                  <div className="border border-slate-200/90 rounded-2xl bg-white shadow-2xs overflow-hidden w-full">
+                    <div
+                      ref={comparativaTableScrollRef}
+                      className={`${
+                        hasComparativaCategoriaRing ? 'max-h-[675px]' : 'max-h-[500px]'
+                      } overflow-y-auto overflow-x-auto`}
+                    >
+                      <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 bg-slate-100/95 backdrop-blur-xs border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase tracking-wider z-10">
                         <tr>
                           <th className="py-2.5 px-3 text-center w-10 shrink-0">N.°</th>
                           <th className="py-2.5 px-3 min-w-[200px]">Habilidad Evaluada</th>
-                          {/* Columnas para cada salón activo */}
-                          {comparativaActiveSecs.map((sec) => {
-                            const i = comparativaSectionIndices[sec.id] ?? 0;
+                          {/* Columnas para cada salón activo (o salón × etapa en modo multi-etapa) */}
+                          {comparativaTableColumns.map((col) => {
+                            const i = comparativaSectionIndices[col.id] ?? 0;
                             const color = SECTION_COLORS[i % SECTION_COLORS.length];
                             return (
                               <th
-                                key={`th-comp-sec-${sec.id}`}
-                                className="py-2.5 px-2 text-center w-16 shrink-0"
+                                key={`th-comp-sec-${col.id}`}
+                                className="py-2.5 px-2 text-center w-20 shrink-0"
                                 style={{ color }}
-                                title={`Sección ${sec.label}`}
+                                title={`Sección ${col.label}`}
                               >
-                                {sec.label}
+                                {col.label}
                               </th>
                             );
                           })}
@@ -2262,7 +2481,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                         {filteredCatalogoComparativa.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={3 + comparativaActiveSecs.length + (showIeBenchmark ? 1 : 0)}
+                              colSpan={3 + comparativaTableColumns.length + (showIeBenchmark ? 1 : 0)}
                               className="py-8 text-center text-slate-400 text-xs"
                             >
                               No se encontraron habilidades que coincidan con la búsqueda.
@@ -2286,7 +2505,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                                 key={`comp-row-${act.order}`}
                                 act={act}
                                 hoverStore={comparativaHoverStore}
-                                activeSecs={comparativaActiveSecs}
+                                activeSecs={comparativaTableColumns}
                                 sectionIndices={comparativaSectionIndices}
                                 comparativaTasaPorGrupo={comparativaTasaPorGrupo}
                                 showIeBenchmark={showIeBenchmark}
@@ -2300,8 +2519,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     </table>
                   </div>
                 </div>
-              </div>
-            </div>
+                </>
+              }
+            />
           </div>
         </div>
       </section>
@@ -2368,10 +2588,14 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       </span>
                     )}
                     {modalStudent && (() => {
-                      const badge = resolveNivelBadge(modalStudent.puntajeFinal);
+                      const badge = resolveNivelBadge(
+                        modalStudent.puntajeFinal,
+                        evaluacion,
+                        modalStudent.nivelFinal
+                      );
                       return (
                         <span
-                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border"
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border capitalize"
                           style={{
                             backgroundColor: `${badge.color}18`,
                             borderColor: `${badge.color}40`,
@@ -2633,9 +2857,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     <MdLayers className="w-3.5 h-3.5" />
                   </span>
                   <div className="flex items-center gap-1">
-                    {etapasConfiguradas.map((etapa) => {
+                    {etapasConfiguradas.map((etapa, idx) => {
                       const isChecked = activeStages[etapa.key] ?? true;
-                      const color = etapa.key === 'edi' ? '#2563eb' : etapa.key === 'ep1' ? '#f59e0b' : '#10b981';
+                      const color = getSeccionRadarEtapaPalette(etapa.key, idx).dot;
                       return (
                         <button
                           key={`modal-pill-sec-${etapa.key}`}
@@ -2715,9 +2939,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     <MdLayers className="w-3.5 h-3.5" />
                   </span>
                   <div className="flex items-center gap-1">
-                    {etapasConfiguradas.map((etapa) => {
+                    {etapasConfiguradas.map((etapa, idx) => {
                       const isChecked = activeStages[etapa.key] ?? true;
-                      const color = etapa.key === 'edi' ? '#2563eb' : etapa.key === 'ep1' ? '#f59e0b' : '#10b981';
+                      const color = getSeccionRadarEtapaPalette(etapa.key, idx).dot;
                       const tieneDatos = !!modalStudent?.etapas[etapa.key];
 
                       return (
@@ -2817,116 +3041,264 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               /* PERSPECTIVA 1: EVOLUCIÓN GLOBAL DEL SALÓN SELECCIONADO  */
               /* ======================================================= */
               <div className="w-full max-w-full space-y-4 animate-fadeIn">
-                {/* 1.1 Tarjetas de resumen por Etapa Evaluativa (Siempre en 1 sola fila con diseño atractivo y llamativo) */}
-                <div
-                  className="grid gap-3 sm:gap-3.5 w-full overflow-x-auto pb-1.5 scrollbar-thin"
-                  style={{
-                    gridTemplateColumns: `repeat(${Math.max(
-                      1,
-                      etapasConfiguradas.filter((etapa) => activeStages[etapa.key] ?? true).length
-                    )}, minmax(min(100%, 210px), 1fr))`,
-                  }}
-                >
-                  {etapasConfiguradas
-                    .filter((etapa) => activeStages[etapa.key] ?? true)
-                    .map((etapa, idx) => {
-                      const targetSecKey = modalSeccionId || selectedSeccion || '__global__';
-                      const metrica = seccionEtapasMetricasMap[targetSecKey]?.etapas[etapa.key];
-                      const pts = metrica?.promedioPuntaje || 0;
-                      const participantes = metrica?.totalParticipantes || 0;
-                      const porcentajeAciertos = metrica?.promedioPorcentaje || 0;
-                      const nivelInfo = resolveNivelBadge(pts);
+                {/* 1.1 Tarjetas de resumen por Etapa Evaluativa + Promedio de Etapas Seleccionadas */}
+                {(() => {
+                  const activeEtapasModal = etapasConfiguradas.filter(
+                    (etapa) => activeStages[etapa.key] ?? true
+                  );
+                  const targetSecKey = modalSeccionId || selectedSeccion || '__global__';
+                  const etapasConDatos = activeEtapasModal
+                    .map((et) => seccionEtapasMetricasMap[targetSecKey]?.etapas[et.key])
+                    .filter((m): m is SeccionEtapaDetalle => Boolean(m && m.totalParticipantes > 0));
+                  const showAverageCard = etapasConDatos.length > 0;
+                  const totalCardsCount = activeEtapasModal.length + (showAverageCard ? 1 : 0);
 
-                      // Paleta de colores oficial por etapa
-                      const stageKey = etapa.key.toLowerCase();
-                      const color =
-                        stageKey === 'edi'
-                          ? '#2563eb'
-                          : stageKey === 'ep1'
-                          ? '#d97706'
-                          : stageKey === 'ep2'
-                          ? '#059669'
-                          : stageKey === 'ep3'
-                          ? '#7c3aed'
-                          : idx === 0
-                          ? '#2563eb'
-                          : idx === 1
-                          ? '#d97706'
-                          : idx === 2
-                          ? '#059669'
-                          : '#7c3aed';
+                  const avgPts =
+                    etapasConDatos.length > 0
+                      ? Number(
+                          (
+                            etapasConDatos.reduce((acc, m) => acc + (m.promedioPuntaje || 0), 0) /
+                            etapasConDatos.length
+                          ).toFixed(1)
+                        )
+                      : 0;
+                  const avgPct =
+                    etapasConDatos.length > 0
+                      ? Math.round(
+                          etapasConDatos.reduce((acc, m) => acc + (m.promedioPorcentaje || 0), 0) /
+                            etapasConDatos.length
+                        )
+                      : 0;
+                  const avgMaxPart =
+                    etapasConDatos.length > 0
+                      ? Math.max(...etapasConDatos.map((m) => m.totalParticipantes || 0))
+                      : 0;
+                  const avgNivelInfo = resolveNivelBadge(avgPts);
 
-                      const isPending = participantes === 0 && pts === 0;
+                  const ieEtapasConDatos = activeEtapasModal
+                    .map((et) => seccionEtapasMetricasMap['__global__']?.etapas[et.key])
+                    .filter((m): m is SeccionEtapaDetalle => Boolean(m && m.totalParticipantes > 0));
+                  const ieAvgPts =
+                    ieEtapasConDatos.length > 0
+                      ? Number(
+                          (
+                            ieEtapasConDatos.reduce((acc, m) => acc + (m.promedioPuntaje || 0), 0) /
+                            ieEtapasConDatos.length
+                          ).toFixed(1)
+                        )
+                      : 0;
+                  const ieAvgPct =
+                    ieEtapasConDatos.length > 0
+                      ? Math.round(
+                          ieEtapasConDatos.reduce((acc, m) => acc + (m.promedioPorcentaje || 0), 0) /
+                            ieEtapasConDatos.length
+                        )
+                      : 0;
+                  const ieNivelInfo = resolveNivelBadge(ieAvgPts);
 
-                      return (
+                  return (
+                    <div
+                      className="grid gap-3 sm:gap-3.5 w-full overflow-x-auto pb-1.5 scrollbar-thin"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(
+                          1,
+                          totalCardsCount
+                        )}, minmax(min(100%, 200px), 1fr))`,
+                      }}
+                    >
+                      {activeEtapasModal.map((etapa, idx) => {
+                        const metrica = seccionEtapasMetricasMap[targetSecKey]?.etapas[etapa.key];
+                        const pts = metrica?.promedioPuntaje || 0;
+                        const participantes = metrica?.totalParticipantes || 0;
+                        const porcentajeAciertos = metrica?.promedioPorcentaje || 0;
+                        const nivelInfo = resolveNivelBadge(pts);
+
+                        // Paleta de colores oficial por etapa
+                        const stageKey = etapa.key.toLowerCase();
+                        const color =
+                          stageKey === 'edi'
+                            ? '#2563eb'
+                            : stageKey === 'ep1'
+                            ? '#d97706'
+                            : stageKey === 'ep2'
+                            ? '#059669'
+                            : stageKey === 'ep3'
+                            ? '#7c3aed'
+                            : idx === 0
+                            ? '#2563eb'
+                            : idx === 1
+                            ? '#d97706'
+                            : idx === 2
+                            ? '#059669'
+                            : '#7c3aed';
+
+                        const isPending = participantes === 0 && pts === 0;
+
+                        return (
+                          <div
+                            key={`modal-kpi-stage-${etapa.key}`}
+                            className="group relative bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col justify-between p-4 sm:p-5 border-t-4 text-left"
+                            style={{ borderTopColor: color }}
+                          >
+                            {/* Cabecera de la tarjeta: Nombre de etapa + Badge de Nivel */}
+                            <div>
+                              <div className="flex items-center justify-between gap-1.5 mb-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs transition-transform duration-200 group-hover:scale-125"
+                                    style={{ backgroundColor: color }}
+                                  />
+                                  <span className="text-xs font-bold text-slate-700 truncate" title={etapa.label}>
+                                    {etapa.label}
+                                  </span>
+                                </div>
+                                <span
+                                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 transition-colors uppercase tracking-wider"
+                                  style={{
+                                    backgroundColor: isPending ? '#f1f5f9' : `${nivelInfo.color}15`,
+                                    borderColor: isPending ? '#cbd5e1' : `${nivelInfo.color}40`,
+                                    color: isPending ? '#64748b' : nivelInfo.color,
+                                  }}
+                                >
+                                  {isPending ? 'Pendiente' : nivelInfo.nombre}
+                                </span>
+                              </div>
+
+                              {/* Métrica principal: Puntaje Promedio */}
+                              <div className="my-1.5 flex items-baseline gap-2">
+                                <span
+                                  className={`text-3xl sm:text-4xl font-black tracking-tight ${
+                                    isPending ? 'text-slate-300' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {isPending ? '--' : pts}
+                                </span>
+                                <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">
+                                  {isPending ? 'por aplicar' : 'pts promedio'}
+                                </span>
+                              </div>
+
+                              {/* Subtítulo / Datos de evaluación: Aciertos y Evaluados */}
+                              <div className="flex items-center justify-between text-xs text-slate-500 font-medium pt-1">
+                                <span>
+                                  Aciertos: <strong className="text-slate-800 font-black">{porcentajeAciertos}%</strong>
+                                </span>
+                                <span>
+                                  Evaluados: <strong className="text-slate-800 font-black">{participantes}</strong>
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Barra de progreso visual inferior con el color de la etapa */}
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden shadow-2xs">
+                              <div
+                                className="h-full rounded-full transition-all duration-500"
+                                style={{
+                                  width: `${Math.min(100, Math.max(0, porcentajeAciertos))}%`,
+                                  backgroundColor: color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {showAverageCard && (
                         <div
-                          key={`modal-kpi-stage-${etapa.key}`}
-                          className="group relative bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col justify-between p-4 sm:p-5 border-t-4 text-left"
-                          style={{ borderTopColor: color }}
+                          data-testid="modal-kpi-stage-average"
+                          className="group relative bg-gradient-to-br from-cyan-50/70 via-white to-slate-50 rounded-2xl border border-cyan-200/90 shadow-2xs hover:shadow-md transition-all duration-200 overflow-hidden flex flex-col justify-between p-4 sm:p-5 border-t-4 text-left"
+                          style={{ borderTopColor: '#0891b2' }}
                         >
-                          {/* Cabecera de la tarjeta: Nombre de etapa + Badge de Nivel */}
                           <div>
                             <div className="flex items-center justify-between gap-1.5 mb-2">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs transition-transform duration-200 group-hover:scale-125"
-                                  style={{ backgroundColor: color }}
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: '#0891b2' }}
                                 />
-                                <span className="text-xs font-bold text-slate-700 truncate" title={etapa.label}>
-                                  {etapa.label}
+                                <span className="text-xs font-bold text-slate-800 truncate">
+                                  Promedio ({etapasConDatos.length}{' '}
+                                  {etapasConDatos.length === 1 ? 'etapa' : 'etapas'})
                                 </span>
                               </div>
                               <span
-                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 transition-colors uppercase tracking-wider"
+                                data-testid="modal-salon-nivel-badge"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 uppercase tracking-wider"
                                 style={{
-                                  backgroundColor: isPending ? '#f1f5f9' : `${nivelInfo.color}15`,
-                                  borderColor: isPending ? '#cbd5e1' : `${nivelInfo.color}40`,
-                                  color: isPending ? '#64748b' : nivelInfo.color,
+                                  backgroundColor: `${avgNivelInfo.color}18`,
+                                  borderColor: `${avgNivelInfo.color}45`,
+                                  color: avgNivelInfo.color,
                                 }}
                               >
-                                {isPending ? 'Pendiente' : nivelInfo.nombre}
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: avgNivelInfo.color }}
+                                />
+                                {avgNivelInfo.nombre}
                               </span>
                             </div>
 
-                            {/* Métrica principal: Puntaje Promedio */}
                             <div className="my-1.5 flex items-baseline gap-2">
-                              <span
-                                className={`text-3xl sm:text-4xl font-black tracking-tight ${
-                                  isPending ? 'text-slate-300' : 'text-slate-900'
-                                }`}
-                              >
-                                {isPending ? '--' : pts}
+                              <span className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
+                                {avgPts}
                               </span>
-                              <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">
-                                {isPending ? 'por aplicar' : 'pts promedio'}
+                              <span className="text-xs text-slate-500 font-bold uppercase tracking-wider">
+                                pts {modalSeccionItem?.label ? modalSeccionItem.label.replace(/^sección\s+/i, 'Sección ').toUpperCase() : 'SECCIÓN'}
                               </span>
                             </div>
 
-                            {/* Subtítulo / Datos de evaluación: Aciertos y Evaluados */}
                             <div className="flex items-center justify-between text-xs text-slate-500 font-medium pt-1">
                               <span>
-                                Aciertos: <strong className="text-slate-800 font-black">{porcentajeAciertos}%</strong>
+                                Aciertos: <strong className="text-slate-800 font-black">{avgPct}%</strong>
                               </span>
                               <span>
-                                Evaluados: <strong className="text-slate-800 font-black">{participantes}</strong>
+                                Eval.: <strong className="text-slate-800 font-black">{avgMaxPart}</strong>
                               </span>
                             </div>
+
+                            {ieEtapasConDatos.length > 0 && (
+                              <div
+                                data-testid="modal-ie-nivel-badge"
+                                className="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="text-slate-500 font-semibold">
+                                  Institucional (I.E.):{' '}
+                                  <strong className="text-slate-800 font-extrabold">
+                                    {ieAvgPts} pts ({ieAvgPct}%)
+                                  </strong>
+                                </span>
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 uppercase tracking-wider"
+                                  style={{
+                                    backgroundColor: `${ieNivelInfo.color}18`,
+                                    borderColor: `${ieNivelInfo.color}45`,
+                                    color: ieNivelInfo.color,
+                                  }}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: ieNivelInfo.color }}
+                                  />
+                                  {ieNivelInfo.nombre}
+                                </span>
+                              </div>
+                            )}
                           </div>
 
-                          {/* Barra de progreso visual inferior con el color de la etapa */}
-                          <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden shadow-2xs">
+                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full mt-3 overflow-hidden">
                             <div
                               className="h-full rounded-full transition-all duration-500"
                               style={{
-                                width: `${Math.min(100, Math.max(0, porcentajeAciertos))}%`,
-                                backgroundColor: color,
+                                width: `${Math.min(100, Math.max(0, avgPct))}%`,
+                                backgroundColor: '#0891b2',
                               }}
                             />
                           </div>
                         </div>
-                      );
-                    })}
-                </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* 1.2 Gráfico de Competencias del Salón (Radar con Modo Claro y Modo Oscuro) */}
                 {!modalShowRadarTable && (
@@ -2943,6 +3315,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     }
                     onToggleStage={toggleStage}
                     categoriasHabilidades={categoriasHabilidadesActivas}
+                    noAutonomiaColor={colorNoAutonomia}
                   />
                 )}
 
@@ -3084,9 +3457,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {etapasConfiguradas
                           .filter((etapa) => activeStages[etapa.key] ?? true)
-                          .map((etapa) => {
+                          .map((etapa, idx) => {
                             const item = modalStudent?.etapas[etapa.key];
-                            const color = etapa.key === 'edi' ? '#2563eb' : etapa.key === 'ep1' ? '#f59e0b' : '#10b981';
+                            const color = getSeccionRadarEtapaPalette(etapa.key, idx).dot;
 
                             if (!item) {
                               return (
@@ -3144,6 +3517,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       etapasConfiguradas={etapasConfiguradas}
                       catalogoActuaciones={catalogoActuaciones}
                       categoriasHabilidades={categoriasHabilidadesActivas}
+                      noAutonomiaColor={colorNoAutonomia}
                       activeStages={activeStages}
                       onToggleStage={toggleStage}
                       layoutMode={radarLayoutMode}

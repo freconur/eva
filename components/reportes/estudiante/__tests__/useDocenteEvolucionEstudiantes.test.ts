@@ -546,4 +546,48 @@ describe('useDocenteEvolucionEstudiantes Hook', () => {
     expect(dnis).toEqual(['1112222']);
     expect(dnis).not.toContain('6667777');
   });
+
+  it('inicia padrón de docente, preguntas y estudiantes-evaluados en paralelo sin esperas en serie innecesarias', async () => {
+    const { clearEvolucionModuleCache } = require('../useDocenteEvolucionEstudiantes');
+    clearEvolucionModuleCache();
+    const { getDocs } = require('firebase/firestore');
+
+    // Simular un getDocs con promesas diferidas para verificar que TODAS se disparan antes de resolver ninguna
+    const deferredResolvers: Array<(val: any) => void> = [];
+    const settledSnap = { empty: false, forEach: () => {} };
+    getDocs.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deferredResolvers.push(resolve);
+        })
+    );
+
+    const { result } = renderHook(() =>
+      useDocenteEvolucionEstudiantes({
+        evaluacion: {
+          ...mockEvaluacion,
+          id: 'eval-parallel',
+        },
+        dniDocente: '10203040',
+        currentEstudiantes: [],
+        yearSelected: 2026,
+        monthSelected: 6,
+        isDemoMode: false,
+      })
+    );
+
+    // Antes de resolver getDocs alguna, padrón + preguntasRespuestas + estudiantes-evaluados deben haberse lanzado simultáneamente
+    await waitFor(() => {
+      expect(deferredResolvers.length).toBeGreaterThanOrEqual(3);
+    });
+
+    deferredResolvers.forEach((resolve) => resolve(settledSnap));
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    // Restaurar getDocs default impl para limpieza
+    getDocs.mockRestore?.();
+  });
 });

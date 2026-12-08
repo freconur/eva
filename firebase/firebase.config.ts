@@ -1,5 +1,5 @@
 
-import { initializeApp } from "firebase/app";
+import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth, setPersistence, browserLocalPersistence } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
@@ -16,15 +16,18 @@ const firebaseConfig = {
   measurementId: "G-Y3MVL3NVRC"
 };
 
-// Initialize Firebase
-export const app = initializeApp(firebaseConfig);
+// Initialize Firebase (seguro ante Fast Refresh / HMR)
+export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 const db = getFirestore(app);
 const functions = getFunctions(app);
 const auth = getAuth(app);
-if (typeof window !== 'undefined') {
-  setPersistence(auth, browserLocalPersistence).catch(console.error);
-}
+export const authPersistenceReady: Promise<void> =
+  typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch((err) => {
+        console.error(err);
+      })
+    : Promise.resolve();
 const storage = getStorage(app);
 
 let analytics: Analytics | null = null;

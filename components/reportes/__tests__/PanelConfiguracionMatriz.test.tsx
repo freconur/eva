@@ -130,4 +130,95 @@ describe('PanelConfiguracionMatriz - Gestión de Campañas', () => {
       expect(onRenameCampana).toHaveBeenCalledWith('piloto_2026', 'Piloto 2026 Actualizado');
     });
   });
+
+  it('muestra nombres de evaluaciones en UPPERCASE, ACTIVO en verde y CERRADO en lugar de Borrador', () => {
+    const evaluacionesMock: any[] = [
+      { id: 'ev-1', nombre: 'Evaluación Diagnóstica', grado: 2, categoria: 2, active: true },
+      { id: 'ev-2', nombre: 'Evaluación Progresiva 1', grado: 2, categoria: 2, active: false },
+      { id: 'ev-3', nombre: 'Evaluación Otro Grado', grado: 4, categoria: 2, active: false },
+    ];
+
+    render(
+      <PanelConfiguracionMatriz
+        evaluaciones={evaluacionesMock}
+        configGrados={{}}
+        onSaveConfig={jest.fn()}
+        selectedGrado={2}
+        setSelectedGrado={jest.fn()}
+        selectedCategoria={2}
+        setSelectedCategoria={jest.fn()}
+      />
+    );
+
+    const dropdownBtn = screen.getByRole('button', {
+      name: /Seleccionar evaluación para Evaluación Diagnóstica \/ de Inicio/i,
+    });
+    fireEvent.click(dropdownBtn);
+
+    const sameGradeText = screen.getByText('EVALUACIÓN DIAGNÓSTICA');
+    expect(sameGradeText).toBeInTheDocument();
+    expect(sameGradeText).toHaveClass('text-blue-700');
+
+    const otherGradeText = screen.getByText('EVALUACIÓN OTRO GRADO');
+    expect(otherGradeText).toBeInTheDocument();
+    expect(otherGradeText).not.toHaveClass('text-blue-700');
+
+    expect(screen.getByText('EVALUACIÓN PROGRESIVA 1')).toBeInTheDocument();
+
+    const activoBadge = screen.getByText('ACTIVO');
+    expect(activoBadge).toBeInTheDocument();
+    expect(activoBadge).toHaveClass('text-emerald-700');
+
+    expect(screen.getAllByText('CERRADO').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Borrador/i)).not.toBeInTheDocument();
+  });
+
+  it('abre el dropdown hacia arriba cuando hay poco espacio debajo en el viewport', () => {
+    const evaluacionesMock: any[] = [
+      { id: 'ev-1', nombre: 'Evaluación Diagnóstica', grado: 2, categoria: 2, active: true },
+    ];
+
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { value: 700, configurable: true });
+    const rectSpy = jest
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        top: 520,
+        bottom: 560,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 40,
+        x: 0,
+        y: 520,
+        toJSON: () => ({}),
+      });
+
+    try {
+      render(
+        <PanelConfiguracionMatriz
+          evaluaciones={evaluacionesMock}
+          configGrados={{}}
+          onSaveConfig={jest.fn()}
+          selectedGrado={2}
+          setSelectedGrado={jest.fn()}
+          selectedCategoria={2}
+          setSelectedCategoria={jest.fn()}
+        />
+      );
+
+      const dropdownBtn = screen.getByRole('button', {
+        name: /Seleccionar evaluación para Evaluación Diagnóstica \/ de Inicio/i,
+      });
+      fireEvent.click(dropdownBtn);
+
+      const listbox = screen.getByRole('listbox', {
+        name: /Seleccionar evaluación para Evaluación Diagnóstica \/ de Inicio/i,
+      });
+      expect(listbox).toHaveAttribute('data-placement', 'top');
+    } finally {
+      rectSpy.mockRestore();
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true });
+    }
+  });
 });

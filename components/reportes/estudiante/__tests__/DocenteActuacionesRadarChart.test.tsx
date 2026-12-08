@@ -1468,6 +1468,21 @@ describe('DocenteActuacionesRadarChart Component', () => {
       expect(screen.getByTestId('diana-categoria-sector-cat-2')).toBeInTheDocument();
       expect(outerRing).toHaveTextContent('Literal');
       expect(outerRing).toHaveTextContent('Inferencial');
+
+      // Inicia por defecto en modo "Por Acumulado"
+      expect(screen.getByTestId('diana-ring-mode-acumulado-btn')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(
+        screen.getByTestId('diana-categoria-acumulado-arc-cat-1-autonomia')
+      ).toHaveAttribute('fill', '#8cb346');
+      expect(
+        screen.getByTestId('diana-categoria-acumulado-pct-cat-1-autonomia')
+      ).toHaveTextContent('100%');
+
+      // Al cambiar a "Por Autonomía", muestra los porcentajes de autonomía y faltante
+      fireEvent.click(screen.getByTestId('diana-ring-mode-autonomia-btn'));
       expect(screen.getByTestId('diana-categoria-pct-cat-1')).toHaveTextContent('100%');
       expect(screen.getByTestId('diana-categoria-faltante-pct-cat-2')).toHaveTextContent('0% (100%)');
 
@@ -1531,12 +1546,12 @@ describe('DocenteActuacionesRadarChart Component', () => {
       const sector = screen.getByTestId('diana-categoria-sector-cat-atr-1');
       fireEvent.mouseEnter(sector);
 
-      const tooltip = screen.getByTestId('diana-categoria-tooltip');
-      expect(tooltip).toHaveTextContent('Texto 1');
-      expect(tooltip).toHaveTextContent('Tipo textual:');
-      expect(tooltip).toHaveTextContent('Narrativo');
-      expect(tooltip).toHaveTextContent('Resuelve problemas de cantidad');
-      expect(tooltip).toHaveTextContent('100% Autonomía (1/1)');
+      const panel = screen.getByTestId('detalle-categorias-resumen-panel');
+      expect(panel).toHaveTextContent('Texto 1');
+      expect(panel).toHaveTextContent('Tipo textual:');
+      expect(panel).toHaveTextContent('Narrativo');
+      expect(panel).toHaveTextContent('Resuelve problemas de cantidad');
+      expect(panel).toHaveTextContent('100% Autonomía (1/1)');
     });
 
     it('divide proporcionalmente el arco exterior según Autonomía (100%, 50%/50% rojo y 0% rojo)', () => {
@@ -1555,28 +1570,31 @@ describe('DocenteActuacionesRadarChart Component', () => {
         />
       );
 
-      // 1/1 Autonomía -> 100% verde de Autonomía (ignorando el color propio del bloque)
-      expect(CATEGORIA_AUTONOMIA_COLOR).toBe('#8cb346');
+      // Cambiar al modo "Por Autonomía" para verificar la división 2 partes por categoría
+      fireEvent.click(screen.getByTestId('diana-ring-mode-autonomia-btn'));
+
+      // 1/1 Autonomía -> usa el color propio de la categoría (#3b82f6)
       expect(screen.getByTestId('diana-categoria-autonomia-arc-cat-100')).toHaveAttribute(
         'fill',
-        CATEGORIA_AUTONOMIA_COLOR
+        '#3b82f6'
       );
       expect(screen.queryByTestId('diana-categoria-faltante-arc-cat-100')).not.toBeInTheDocument();
 
-      // 0/2 Autonomía -> 100% rojo
+      // 0/2 Autonomía -> 100% color sin autonomía por defecto
       expect(screen.getByTestId('diana-categoria-faltante-arc-cat-0')).toHaveAttribute(
         'fill',
         CATEGORIA_NO_AUTONOMIA_COLOR
       );
       expect(screen.queryByTestId('diana-categoria-autonomia-arc-cat-0')).not.toBeInTheDocument();
 
-      // Caso 50% / 50%: bloque que cubre pregunta 1 (Autonomía) y pregunta 2 (no Autonomía)
+      // Caso 50% / 50% con color personalizado para sin autonomía
       rerender(
         <DocenteActuacionesRadarChart
           student={mockStudent}
           etapasConfiguradas={mockEtapas}
           catalogoActuaciones={mockCatalogo}
           layoutMode="diana"
+          noAutonomiaColor="#64748b"
           categoriasHabilidades={[
             { id: 'cat-50', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#f5b041' },
           ]}
@@ -1586,27 +1604,26 @@ describe('DocenteActuacionesRadarChart Component', () => {
       const autoArc = screen.getByTestId('diana-categoria-autonomia-arc-cat-50');
       const failArc = screen.getByTestId('diana-categoria-faltante-arc-cat-50');
       const gradArc = screen.getByTestId('diana-categoria-gradient-arc-cat-50');
-      expect(autoArc).toHaveAttribute('fill', CATEGORIA_AUTONOMIA_COLOR);
-      expect(failArc).toHaveAttribute('fill', CATEGORIA_NO_AUTONOMIA_COLOR);
+      expect(autoArc).toHaveAttribute('fill', '#f5b041');
+      expect(failArc).toHaveAttribute('fill', '#64748b');
       expect(gradArc).toBeInTheDocument();
       const autoPctLabel = screen.getByTestId('diana-categoria-pct-cat-50');
       const faltantePctLabel = screen.getByTestId('diana-categoria-faltante-pct-cat-50');
       expect(autoPctLabel).toHaveTextContent('50%');
-      expect(autoPctLabel).toHaveAttribute('fill', '#0f172a');
+      expect(autoPctLabel).toHaveAttribute('fill', '#ffffff');
       expect(faltantePctLabel).toHaveTextContent('50%');
       expect(faltantePctLabel).toHaveAttribute('fill', '#ffffff');
 
       fireEvent.mouseEnter(screen.getByTestId('diana-categoria-sector-cat-50'));
-      const tooltip = screen.getByTestId('diana-categoria-tooltip');
-      expect(tooltip).toHaveTextContent('50% Autonomía (1/2)');
-      expect(tooltip).toHaveTextContent('50% faltante');
+      const resumenPanel = screen.getByTestId('detalle-categorias-resumen-panel');
+      expect(resumenPanel).toHaveTextContent('50% Autonomía (1/2)');
+      expect(resumenPanel).toHaveTextContent('50% faltante');
     });
 
-    it('usa rojo #9f1414, resalta el sector en hover y permite fijar/arrastrar el popup al hacer click', () => {
-      window.localStorage.removeItem(DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY);
+    it('resalta el sector en hover y muestra el resumen de categoría en el panel derecho al hacer hover o click', () => {
       expect(CATEGORIA_NO_AUTONOMIA_COLOR).toBe('#9f1414');
 
-      const { unmount } = render(
+      render(
         <DocenteActuacionesRadarChart
           student={mockStudent}
           etapasConfiguradas={mockEtapas}
@@ -1621,77 +1638,31 @@ describe('DocenteActuacionesRadarChart Component', () => {
 
       const sector = screen.getByTestId('diana-categoria-sector-cat-pin');
       expect(sector).toHaveAttribute('data-active', 'false');
+      expect(screen.queryByTestId('detalle-categorias-resumen-panel')).not.toBeInTheDocument();
       const animatedGroup = sector.querySelector('g') as SVGGElement;
       expect(animatedGroup.style.transform).toBe('scale(1)');
       expect(animatedGroup.style.transition).toContain('220ms');
 
       fireEvent.mouseEnter(sector);
-      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toBe(sector);
       expect(sector).toHaveAttribute('data-active', 'true');
       expect(animatedGroup.style.transform).toBe('scale(1.032)');
-      expect(screen.getByTestId('diana-categoria-tooltip')).toBeInTheDocument();
+      expect(screen.getByTestId('detalle-categorias-resumen-panel')).toHaveTextContent('Narrativo');
 
-      fireEvent.mouseLeave(screen.getByTestId('diana-categoria-sector-cat-pin'));
-      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toHaveAttribute('data-active', 'false');
+      fireEvent.mouseLeave(sector);
+      expect(sector).toHaveAttribute('data-active', 'false');
       expect(animatedGroup.style.transform).toBe('scale(1)');
-      expect(screen.queryByTestId('diana-categoria-tooltip')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('detalle-categorias-resumen-panel')).not.toBeInTheDocument();
 
-      // Click fija el popup abierto y mantiene el sector activo aunque salga el cursor
-      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-pin'));
-      const pinnedPopup = screen.getByTestId('diana-categoria-pinned-popup');
-      expect(pinnedPopup).toHaveTextContent('Narrativo');
-      expect(pinnedPopup).toHaveTextContent('50% Autonomía (1/2)');
-      expect(screen.getByTestId('diana-categoria-sector-cat-pin')).toHaveAttribute('data-active', 'true');
+      // Click fija la categoría en el panel derecho aunque salga el cursor
+      fireEvent.click(sector);
+      const pinnedPanel = screen.getByTestId('detalle-categorias-resumen-panel');
+      expect(pinnedPanel).toHaveTextContent('Narrativo');
+      expect(pinnedPanel).toHaveTextContent('50% Autonomía (1/2)');
+      expect(sector).toHaveAttribute('data-active', 'true');
 
-      // Drag & drop del popup mediante la barra superior
-      const dragHandle = screen.getByTestId('diana-categoria-drag-handle');
-      fireEvent.mouseDown(dragHandle, { clientX: 100, clientY: 100 });
-      fireEvent.mouseMove(window, { clientX: 160, clientY: 135 });
-      fireEvent.mouseUp(window);
-
-      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('60px');
-      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('35px');
-
-      // Permite hacer hover en preguntas individuales sin cerrar el popup fijado
-      const questionSector = screen.getByTestId('diana-sector-edi-1');
-      fireEvent.mouseEnter(questionSector);
-      expect(screen.getByTestId('diana-categoria-pinned-popup')).toBeInTheDocument();
-
-      // Cerrar mediante Escape y verificar que al volver a abrir recuerda su ubicación
-      fireEvent.keyDown(window, { key: 'Escape' });
-      expect(screen.queryByTestId('diana-categoria-pinned-popup')).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-pin'));
-      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('60px');
-      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('35px');
-
-      // También persiste al volver a montar el componente y al seleccionar otra categoría
-      unmount();
-      render(
-        <DocenteActuacionesRadarChart
-          student={mockStudent}
-          etapasConfiguradas={mockEtapas}
-          catalogoActuaciones={mockCatalogo}
-          layoutMode="diana"
-          categoriasHabilidades={[
-            { id: 'cat-pin', nombre: 'Narrativo', desde: 1, hasta: 2, color: '#f5b041' },
-            { id: 'cat-other', nombre: 'Expositivo', desde: 3, hasta: 3, color: '#3b82f6' },
-          ]}
-        />
-      );
-      fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-other'));
-      const reopenedPopup = screen.getByTestId('diana-categoria-pinned-popup');
-      expect(reopenedPopup).toHaveTextContent('Expositivo');
-      expect(reopenedPopup.style.transform).toContain('60px');
-      expect(reopenedPopup.style.transform).toContain('35px');
-
-      // Doble clic en barra de arrastre restablece la ubicación por defecto y cerrar con botón funciona
-      fireEvent.doubleClick(screen.getByTestId('diana-categoria-drag-handle'));
-      expect(screen.getByTestId('diana-categoria-pinned-popup').style.transform).toContain('0px');
-      expect(window.localStorage.getItem(DIANA_CATEGORIA_POPUP_POS_STORAGE_KEY)).toBeNull();
-
-      fireEvent.click(screen.getByLabelText('Cerrar detalle de categoría'));
-      expect(screen.queryByTestId('diana-categoria-pinned-popup')).not.toBeInTheDocument();
+      // Cerrar filtro de categoría desde el botón del panel derecho
+      fireEvent.click(screen.getByLabelText('Quitar filtro de categoría'));
+      expect(screen.queryByTestId('detalle-categorias-resumen-panel')).not.toBeInTheDocument();
     });
 
     it('reproducción de evolución muestra primero las preguntas y luego llena cada evaluación con animación progresiva', () => {
@@ -1811,13 +1782,11 @@ describe('DocenteActuacionesRadarChart Component', () => {
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(screen.queryByTestId('diana-categoria-formula-popover')).not.toBeInTheDocument();
 
-      // También dentro del popup fijado de categoría hay botón para ver el cálculo exacto del bloque
+      // Al hacer clic en un sector, muestra su detalle en el panel derecho
       fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-help'));
-      const popupInfoBtn = screen.getByTestId('diana-categoria-popup-formula-btn');
-      fireEvent.click(popupInfoBtn);
-
-      const formulaNote = screen.getByTestId('diana-categoria-popup-formula-note');
-      expect(formulaNote).toHaveTextContent('(1 en Autonomía ÷ 2 preguntas) × 100 = 50%');
+      expect(screen.getByTestId('detalle-categorias-resumen-panel')).toHaveTextContent(
+        '50% Autonomía (1/2)'
+      );
     });
   });
 });

@@ -3,6 +3,7 @@ import React, {
   useMemo,
   useRef,
   useCallback,
+  useSyncExternalStore,
   useEffect,
 } from 'react';
 import {
@@ -45,8 +46,10 @@ import {
   computeOuterCategoriaSectors,
   createCategoriaInteractionStore,
   CategoriasOuterRingSvg,
+  CategoriasResumenPanel,
   CategoriaFormulaInfoButton,
-  CategoriaPopupOverlay,
+  CategoriaRingMode,
+  CategoriaRingModeSwitch,
   type SavedCategoriaPopupPosition,
   type OuterCategoriaAutonomiaStats,
   type OuterCategoriaSector,
@@ -725,6 +728,7 @@ export interface DocenteActuacionesRadarChartProps {
   textScale?: number | string;
   onTextScaleChange?: (scale: number) => void;
   categoriasHabilidades?: CategoriaHabilidadRango[];
+  noAutonomiaColor?: string;
 }
 
 export interface DocenteRadarControlsProps {
@@ -1106,6 +1110,7 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
   textScale: controlledTextScale,
   onTextScaleChange,
   categoriasHabilidades,
+  noAutonomiaColor,
 }) => {
   // Capas de evaluación efectivas (controladas globalmente desde el componente padre)
   const effectiveActiveStages = externalActiveStages ?? {
@@ -1145,6 +1150,7 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
   // Configuración global de niveles por actuación en Firestore
   const { niveles: nivelesActuacionGlobal } = useNivelesActuacionesConfig();
+  const [ringMode, setRingMode] = useState<CategoriaRingMode>('acumulado');
 
   const handleLayoutModeSelect = (newMode: 'columnas' | 'flotante' | 'diana') => {
     setInternalLayoutMode(newMode);
@@ -1171,6 +1177,11 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
   // Store aislado para hover/pin/drag del anillo exterior sin re-renderizar todo el gráfico
   const [categoriaInteractionStore] = useState<CategoriaInteractionStore>(() =>
     createCategoriaInteractionStore()
+  );
+  const dianaCatInteraction = useSyncExternalStore(
+    categoriaInteractionStore.subscribe,
+    categoriaInteractionStore.getState,
+    categoriaInteractionStore.getState
   );
 
   // Feature: Dividir en 2 gráficos (mitad y mitad, aplicable tanto a diseño columnas como flotante)
@@ -2135,6 +2146,8 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
         totalEtapasCount={activeEtapasList.length}
         student={student}
         nivelesActuacionGlobal={nivelesActuacionGlobal}
+        noAutonomiaColor={noAutonomiaColor}
+        ringMode={ringMode}
         store={categoriaInteractionStore}
       />
     );
@@ -2142,21 +2155,12 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
   // Popup unificado de Categoría (hover instantáneo o fijado mediante clic con soporte drag & drop)
   const renderCategoriaPopupOverlay = (
-    targetSubKey: string,
-    vbMinX: number,
-    vbWidth: number,
-    vbMinY: number = vbMinX,
-    vbHeight: number = vbWidth
-  ) => (
-    <CategoriaPopupOverlay
-      targetSubKey={targetSubKey}
-      vbMinX={vbMinX}
-      vbWidth={vbWidth}
-      vbMinY={vbMinY}
-      vbHeight={vbHeight}
-      store={categoriaInteractionStore}
-    />
-  );
+    _targetSubKey: string,
+    _vbMinX: number,
+    _vbWidth: number,
+    _vbMinY: number = _vbMinX,
+    _vbHeight: number = _vbWidth
+  ) => null;
 
   // Renderizado del núcleo SVG de Diana Polar para el centro conmutable (Diseño 1 y Diseño 2)
   const renderDianaCenterCore = (
@@ -3606,11 +3610,23 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
     // Lista de habilidades evaluadas para la tabla lateral interactiva:
     // Al hacer hover sobre el gráfico diana polar, la tabla se enfoca en esa habilidad.
-    // Al interactuar con la tabla, se muestran todas las habilidades para permitir explorar y hacer clic libremente.
+    // Al hacer hover o fijar una categoría del anillo, la tabla se filtra a sus preguntas.
     const activeFilterOrder = hoveredDianaSource === 'chart' ? hoveredDianaOrder : null;
-    const filteredList = activeFilterOrder !== null
-      ? actuacionesList.filter((a) => a.order === activeFilterOrder)
-      : actuacionesList;
+    const activeDianaCategoria =
+      dianaCatInteraction.hovered?.subKey === subKey
+        ? dianaCatInteraction.hovered.cat
+        : dianaCatInteraction.pinned?.subKey === subKey
+        ? dianaCatInteraction.pinned.cat
+        : null;
+    const filteredList =
+      activeFilterOrder !== null
+        ? actuacionesList.filter((a) => a.order === activeFilterOrder)
+        : activeDianaCategoria
+        ? actuacionesList.filter(
+            (a) =>
+              a.order >= activeDianaCategoria.desde && a.order <= activeDianaCategoria.hasta
+          )
+        : actuacionesList;
 
     // Geometría polar SVG de la Diana
     const cx = 290;
@@ -3690,6 +3706,30 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
         };
       });
 
+      const etapasEvaluadas = stageSummaries.filter((_, idx) =>
+        Boolean(student.etapas[activeEtapasList[idx]?.key])
+      );
+      const baseEtapasPromedio = etapasEvaluadas.length > 0 ? etapasEvaluadas : stageSummaries;
+      const promedioPctRaw =
+        baseEtapasPromedio.length > 0
+          ? baseEtapasPromedio.reduce((acc, s) => acc + s.pct, 0) / baseEtapasPromedio.length
+          : 0;
+      const promedioPctFormatted =
+        promedioPctRaw % 1 === 0 ? `${promedioPctRaw.toFixed(0)}%` : `${promedioPctRaw.toFixed(1)}%`;
+      const promedioAciertosRaw =
+        baseEtapasPromedio.length > 0
+          ? baseEtapasPromedio.reduce((acc, s) => acc + s.aciertos, 0) / baseEtapasPromedio.length
+          : 0;
+      const promedioAciertos = Number(promedioAciertosRaw.toFixed(1));
+      const promedioAciertosPct = M > 0 ? Math.round((promedioAciertosRaw / M) * 100) : 0;
+      const promedioAutonomiaCount =
+        baseEtapasPromedio.length > 0
+          ? Math.round(
+              baseEtapasPromedio.reduce((acc, s) => acc + s.autonomiaCount, 0) /
+                baseEtapasPromedio.length
+            )
+          : 0;
+
       const firstStage = stageSummaries[0];
       const lastStage = stageSummaries[stageSummaries.length - 1];
       let trendText = '→ Mantiene nivel';
@@ -3707,7 +3747,24 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
         }
       }
 
-      return { stageSummaries, trendText, trendColor };
+      return {
+        stageSummaries,
+        promedioSummary:
+          stageSummaries.length > 1
+            ? {
+                etapasCount: baseEtapasPromedio.length,
+                pct: promedioPctRaw,
+                pctFormatted: promedioPctFormatted,
+                autonomiaCount: promedioAutonomiaCount,
+                aciertos: promedioAciertos,
+                aciertosPct: promedioAciertosPct,
+                total: M,
+                color: '#4f46e5',
+              }
+            : null,
+        trendText,
+        trendColor,
+      };
     })();
 
     const momentosTexto = (() => {
@@ -3812,9 +3869,15 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
           <div
             data-testid={selectedAct ? "diana-card-actuacion-detalle" : "diana-card-global-resumen"}
-            className="grid gap-3 sm:gap-4 w-full"
+            className="grid gap-3 sm:gap-4 w-full overflow-x-auto pb-1 scrollbar-thin"
             style={{
-              gridTemplateColumns: `repeat(${Math.max(1, activeEtapasList.length)}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${Math.max(
+                1,
+                selectedAct && trayectoriaInfo
+                  ? trayectoriaInfo.steps.length
+                  : globalResumenInfo.stageSummaries.length +
+                      (globalResumenInfo.promedioSummary ? 1 : 0)
+              )}, minmax(min(100%, 190px), 1fr))`,
             }}
           >
             {selectedAct && trayectoriaInfo
@@ -3905,6 +3968,15 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                         <div className="text-xs text-slate-400 font-medium">
                           Índice de desarrollo · {st.autonomiaCount} en autonomía
                         </div>
+                        <div
+                          data-testid={`global-card-aciertos-${st.key}`}
+                          className="mt-1.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="text-slate-500">Aciertos:</span>
+                          <span className="font-bold" style={{ color: st.color }}>
+                            {`${st.total > 0 ? Math.round((st.aciertos / st.total) * 100) : 0}% (${st.aciertos} de ${st.total})`}
+                          </span>
+                        </div>
                       </div>
                       {/* Barra de progreso visual con track suave */}
                       <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden">
@@ -3919,98 +3991,145 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
                     </div>
                   );
                 })}
-          </div>
-        </div>
-
-        {/* Cuerpo principal en 2 columnas: Diana a la izquierda y Buscador + Tabla a la derecha */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Columna Izquierda: Rueda Diana Polar SVG con Cabecera y Reproductor */}
-          <div className="lg:col-span-6 flex flex-col rounded-3xl border border-slate-200/80 bg-white shadow-2xs overflow-visible">
-            {/* Cabecera estilo Radar del Aprendizaje */}
-            <div className="w-full rounded-t-[23px] bg-gradient-to-r from-blue-900 via-indigo-700 to-indigo-600 px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs relative">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-amber-300 text-sm sm:text-base font-bold">✦</span>
-                  <h3 className="text-sm sm:text-base font-bold text-white tracking-wide">
-                    Radar del Aprendizaje · {M} habilidades
-                  </h3>
-                </div>
-                <p className="text-[11px] sm:text-xs text-blue-100/90 font-normal mt-0.5">
-                  {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleEvolutionPlay}
-                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-300 transform active:scale-95 shadow-md cursor-pointer shrink-0 ${
-                    isEvolutionPlaying
-                      ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300/60 shadow-emerald-500/30'
-                      : 'bg-white/20 hover:bg-white/30 text-white border border-white/30 hover:border-white/50 backdrop-blur-xs'
-                  }`}
-                  title={isEvolutionPlaying ? 'Pausar evolución' : 'Reproducir evolución'}
-                >
-                  {isEvolutionPlaying ? (
-                    <>
-                      <span className="relative flex h-2 w-2">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
-                      </span>
-                      <MdPause className="text-sm" />
-                      <span>Pausar ({evolutionStep}/{activeEtapasList.length})</span>
-                    </>
-                  ) : (
-                    <>
-                      <MdPlayArrow className="text-base text-amber-300" />
-                      <span>Reproducir evolución</span>
-                    </>
-                  )}
-                </button>
-                {hasCategoriaRing && (
-                  <CategoriaFormulaInfoButton
-                    autonomiaColor={
-                      nivelesActuacionGlobal.find(
-                        (n) =>
-                          n.key === 'autonomia' ||
-                          n.nombre?.toLowerCase().includes('autonom')
-                      )?.color || CATEGORIA_AUTONOMIA_COLOR
-                    }
-                  />
-                )}
-              </div>
-            </div>
-
-            {isEvolutionPlaying && (
+            {!selectedAct && globalResumenInfo.promedioSummary && (
               <div
-                data-testid="diana-evolution-status"
-                className="px-5 py-2 bg-indigo-50/90 border-b border-indigo-100 flex items-center justify-between gap-3 text-xs text-indigo-900"
+                key="global-card-promedio"
+                data-testid="global-card-promedio"
+                className="w-full bg-white rounded-2xl border border-indigo-200/90 shadow-2xs flex flex-col justify-between p-4 sm:p-5 border-t-4 transition-all duration-300 text-left"
+                style={{ borderTopColor: globalResumenInfo.promedioSummary.color }}
               >
-                <div className="flex items-center gap-2 min-w-0 font-semibold">
-                  <span className="w-2 h-2 rounded-full bg-indigo-600 animate-ping shrink-0" />
-                  <span className="truncate">
-                    {evolutionStep === 0
-                      ? `Mostrando las ${M} preguntas antes de iniciar...`
-                      : `Evaluación ${evolutionStep} de ${activeEtapasList.length}: ${
-                          activeEtapasList[evolutionStep - 1]?.label ||
-                          activeEtapasList[evolutionStep - 1]?.key?.toUpperCase() ||
-                          ''
-                        } — llenando progreso`}
-                  </span>
-                </div>
-                <div className="w-28 h-1.5 bg-indigo-200/80 rounded-full overflow-hidden shrink-0">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: globalResumenInfo.promedioSummary.color }}
+                    />
+                    <span className="truncate">
+                      Promedio ({globalResumenInfo.promedioSummary.etapasCount} etapas)
+                    </span>
+                  </div>
+                  <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-1 flex items-baseline gap-2">
+                    <span>{globalResumenInfo.promedioSummary.pctFormatted}</span>
+                  </div>
+                  <div className="text-xs text-slate-400 font-medium">
+                    Promedio estudiante · {globalResumenInfo.promedioSummary.autonomiaCount} en autonomía
+                  </div>
                   <div
-                    className="h-full bg-indigo-600 rounded-full transition-all duration-500 ease-out"
+                    data-testid="global-card-promedio-aciertos"
+                    className="mt-1.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="text-slate-500">Aciertos:</span>
+                    <span className="font-bold text-indigo-700">
+                      {`${globalResumenInfo.promedioSummary.aciertosPct}% (${globalResumenInfo.promedioSummary.aciertos} de ${globalResumenInfo.promedioSummary.total})`}
+                    </span>
+                  </div>
+                </div>
+                <div className="w-full h-1.5 bg-slate-100 rounded-full mt-3 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-700 ease-out"
                     style={{
-                      width: `${Math.round(
-                        (evolutionStep / Math.max(1, activeEtapasList.length)) * 100
-                      )}%`,
+                      width: `${Math.min(100, Math.max(0, globalResumenInfo.promedioSummary.pct))}%`,
+                      backgroundColor: globalResumenInfo.promedioSummary.color,
                     }}
                   />
                 </div>
               </div>
             )}
+          </div>
+        </div>
 
-            <div className="flex flex-col items-center justify-center p-2 sm:p-4 bg-slate-50/40 rounded-b-[23px]">
+        {/* Cabecera estilo Radar del Aprendizaje a todo el ancho */}
+        <div className="w-full rounded-2xl bg-gradient-to-r from-blue-900 via-indigo-700 to-indigo-600 px-4 sm:px-5 py-4 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-3 shadow-xs relative">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-amber-300 text-sm sm:text-base font-bold shrink-0">✦</span>
+              <h3 className="text-sm sm:text-base font-bold text-white tracking-wide">
+                Radar del Aprendizaje · {M} habilidades
+              </h3>
+            </div>
+            <p className="text-[11px] sm:text-xs text-blue-100/90 font-normal mt-0.5">
+              {momentosTexto}, {M} caminos de progreso. Selecciona un número para descubrir su historia.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleEvolutionPlay}
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-300 transform active:scale-95 shadow-md cursor-pointer shrink-0 ${
+                isEvolutionPlaying
+                  ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300/60 shadow-emerald-500/30'
+                  : 'bg-white/20 hover:bg-white/30 text-white border border-white/30 hover:border-white/50 backdrop-blur-xs'
+              }`}
+              title={isEvolutionPlaying ? 'Pausar evolución' : 'Reproducir evolución'}
+            >
+              {isEvolutionPlaying ? (
+                <>
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+                  </span>
+                  <MdPause className="text-sm" />
+                  <span>Pausar ({evolutionStep}/{activeEtapasList.length})</span>
+                </>
+              ) : (
+                <>
+                  <MdPlayArrow className="text-base text-amber-300" />
+                  <span>Reproducir evolución</span>
+                </>
+              )}
+            </button>
+            {hasCategoriaRing && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <CategoriaRingModeSwitch value={ringMode} onChange={setRingMode} variant="header" />
+                <CategoriaFormulaInfoButton
+                  autonomiaColor={
+                    nivelesActuacionGlobal.find(
+                      (n) =>
+                        n.key === 'autonomia' ||
+                        n.nombre?.toLowerCase().includes('autonom')
+                    )?.color || CATEGORIA_AUTONOMIA_COLOR
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {isEvolutionPlaying && (
+          <div
+            data-testid="diana-evolution-status"
+            className="w-full px-5 py-2.5 rounded-xl bg-indigo-50/90 border border-indigo-200/80 flex items-center justify-between gap-3 text-xs text-indigo-900 shadow-2xs"
+          >
+            <div className="flex items-center gap-2 min-w-0 font-semibold">
+              <span className="w-2 h-2 rounded-full bg-indigo-600 animate-ping shrink-0" />
+              <span className="truncate">
+                {evolutionStep === 0
+                  ? `Mostrando las ${M} preguntas antes de iniciar...`
+                  : `Evaluación ${evolutionStep} de ${activeEtapasList.length}: ${
+                      activeEtapasList[evolutionStep - 1]?.label ||
+                      activeEtapasList[evolutionStep - 1]?.key?.toUpperCase() ||
+                      ''
+                    } — llenando progreso`}
+              </span>
+            </div>
+            <div className="w-28 h-1.5 bg-indigo-200/80 rounded-full overflow-hidden shrink-0">
+              <div
+                className="h-full bg-indigo-600 rounded-full transition-all duration-500 ease-out"
+                style={{
+                  width: `${Math.round(
+                    (evolutionStep / Math.max(1, activeEtapasList.length)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Cuerpo principal en 2 columnas: Diana a la izquierda y Buscador + Tabla a la derecha */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Columna Izquierda: Rueda Diana Polar SVG */}
+          <div className="lg:col-span-6 flex flex-col rounded-3xl border border-slate-200/80 bg-white shadow-2xs overflow-visible">
+            <div className="flex flex-col items-center justify-center p-2 sm:p-4 bg-slate-50/40 rounded-3xl">
               <div
                 className={`w-full ${
                   hasCategoriaRing ? 'max-w-[600px]' : 'max-w-[540px]'
@@ -4466,6 +4585,30 @@ export const DocenteActuacionesRadarChart: React.FC<DocenteActuacionesRadarChart
 
           {/* Columna Derecha: Tabla interactiva scrolleable de Habilidades Evaluadas */}
           <div className="lg:col-span-6 flex flex-col gap-3">
+            {hasCategoriaRing && (
+              <div className="sticky top-2 z-20 shrink-0">
+                <CategoriasResumenPanel
+                  categoriasHabilidades={categoriasHabilidades}
+                  statsByCategoryId={Object.fromEntries(
+                    (categoriasHabilidades || []).map((cat) => [
+                      cat.id,
+                      computeCategoriaAutonomiaStats(
+                        cat,
+                        catalogoActuaciones.map((act) => ({ act })),
+                        activeEtapasList,
+                        activeEtapasList.length,
+                        student,
+                        nivelesActuacionGlobal
+                      ),
+                    ])
+                  )}
+                  nivelesActuacionGlobal={nivelesActuacionGlobal}
+                  scopeMode="estudiante"
+                  store={categoriaInteractionStore}
+                  targetSubKey={subKey}
+                />
+              </div>
+            )}
             {/* Tabla interactiva scrolleable */}
             <div className="border border-slate-200/90 rounded-2xl bg-white shadow-2xs overflow-hidden">
               {/* Cabecera de la tabla de habilidades */}

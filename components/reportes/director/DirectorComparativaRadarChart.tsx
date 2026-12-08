@@ -9,10 +9,14 @@ import {
 import {
   CATEGORIA_AUTONOMIA_COLOR,
   CategoriaFormulaInfoButton,
-  CategoriaPopupOverlay,
+  CategoriaRingMode,
+  CategoriaRingModeSwitch,
   CategoriasOuterRingSvg,
+  NivelesResumenFooterBar,
+  computeNivelesResumenFromDistribucion,
   computeOuterCategoriaSectors,
   createCategoriaInteractionStore,
+  type CategoriaInteractionStore,
   type OuterCategoriaAutonomiaStats,
 } from '@/components/reportes/shared/CategoriasOuterRingSvg';
 import {
@@ -38,10 +42,23 @@ export interface DirectorComparativaRadarChartProps {
   etapasEvaluadas: { key: string; label?: string }[];
   totalEtapasCount: number;
   categoriasHabilidades?: CategoriaHabilidadRango[];
+  noAutonomiaColor?: string;
   aulaCategoriasStatsMap?: Record<string, OuterCategoriaAutonomiaStats>;
   nivelesActuacionGlobal?: NivelActuacionItem[];
   hoverStore?: RadarHoverStore;
+  categoriaStore?: CategoriaInteractionStore;
   initialMode?: 'claro' | 'oscuro';
+  rightContent?: React.ReactNode;
+  distribucionPorActuacionMap?: Record<
+    number,
+    {
+      total: number;
+      autonomia: number;
+      consolidacion: number;
+      iniciandose: number;
+      por_desarrollo: number;
+    }
+  >;
 }
 
 const COMP_DARK_BADGE_COLORS = ['#ffcf33', '#ff499e', '#4ce0b3'];
@@ -207,9 +224,9 @@ const ComparativaTooltipOverlay = React.memo<{
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute top-3 left-3 z-20 max-w-[270px] rounded-xl bg-slate-900/95 px-3 py-2.5 text-white shadow-lg border border-slate-700/60"
+      className="pointer-events-none absolute top-3 left-3 z-20 max-w-[340px] sm:max-w-[380px] rounded-xl bg-slate-900/95 px-3 py-2.5 text-white shadow-lg border border-slate-700/60"
     >
-      <div className="text-[11px] font-bold text-slate-100 leading-snug mb-1.5 line-clamp-2">
+      <div className="text-[11px] font-bold text-slate-100 leading-snug mb-1.5 whitespace-normal break-words">
         Actuación N° {act.order}: {act.actuacion || act.pregunta}
       </div>
       <div className="flex flex-col gap-1">
@@ -255,14 +272,19 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
   etapasEvaluadas,
   totalEtapasCount,
   categoriasHabilidades,
+  noAutonomiaColor,
   aulaCategoriasStatsMap,
   nivelesActuacionGlobal: externalNiveles,
   hoverStore: externalHoverStore,
+  categoriaStore: externalCategoriaStore,
   initialMode,
+  rightContent,
+  distribucionPorActuacionMap,
 }) => {
   const { niveles: hookNiveles } = useNivelesActuacionesConfig();
   const nivelesActuacionGlobal = externalNiveles ?? hookNiveles;
-  const categoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const internalCategoriaStore = useMemo(() => createCategoriaInteractionStore(), []);
+  const categoriaStore = externalCategoriaStore ?? internalCategoriaStore;
   const internalHoverStore = useMemo(() => createRadarHoverStore(), []);
   const hoverStore = externalHoverStore ?? internalHoverStore;
 
@@ -274,6 +296,7 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
     }
     return 'claro';
   });
+  const [ringMode, setRingMode] = useState<CategoriaRingMode>('acumulado');
 
   const handleModeChange = (next: 'claro' | 'oscuro') => {
     setMode(next);
@@ -403,6 +426,38 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
     };
   }, [ieSeries, vertices, cx, cy, R_outer, isDark]);
 
+  const nivelesFooterItems = useMemo(() => {
+    const tasaMap: Record<number, number> = {};
+    if (ieSeries?.tasaLogroPorActuacion) {
+      catalogoActuaciones.forEach((act) => {
+        tasaMap[act.order] = ieSeries.tasaLogroPorActuacion[act.order] ?? 0;
+      });
+    } else if (series.length > 0) {
+      catalogoActuaciones.forEach((act) => {
+        const sum = series.reduce(
+          (acc, s) => acc + (s.tasaLogroPorActuacion[act.order] ?? 0),
+          0
+        );
+        tasaMap[act.order] = sum / series.length;
+      });
+    }
+    return computeNivelesResumenFromDistribucion(
+      catalogoActuaciones,
+      distribucionPorActuacionMap,
+      tasaMap,
+      Math.max(1, etapasEvaluadas.length || totalEtapasCount),
+      nivelesActuacionGlobal
+    );
+  }, [
+    catalogoActuaciones,
+    distribucionPorActuacionMap,
+    ieSeries,
+    series,
+    totalEtapasCount,
+    etapasEvaluadas.length,
+    nivelesActuacionGlobal,
+  ]);
+
   if (M === 0) {
     return (
       <div className="bg-white rounded-3xl border border-slate-200/90 p-8 text-center text-slate-400">
@@ -411,67 +466,78 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
     );
   }
 
-  return (
+  const headerContent = (
     <div
-      data-testid="director-comparativa-radar-container"
+      className={`w-full bg-gradient-to-r from-indigo-700 via-blue-700 to-purple-600 px-5 py-3.5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs border-b border-indigo-800/20 shrink-0 ${
+        rightContent ? 'rounded-2xl' : 'rounded-t-[23px]'
+      }`}
+    >
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-amber-300 text-base font-bold select-none">✦</span>
+          <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
+            Comparativa Institucional · {M} habilidades
+          </h3>
+        </div>
+        <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
+          {etapaLabel} · {series.length} {series.length === 1 ? 'sección activa' : 'secciones activas'}
+        </p>
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap shrink-0">
+        <div
+          className="inline-flex items-center p-0.5 bg-white/15 rounded-xl border border-white/25"
+          role="group"
+          aria-label="Conmutador de modo de radar comparativo"
+        >
+          <button
+            type="button"
+            onClick={() => handleModeChange('claro')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              !isDark
+                ? 'bg-white text-indigo-800 shadow-2xs'
+                : 'text-white/85 hover:text-white hover:bg-white/10'
+            }`}
+            title="Modo Claro: Polígono comparativo limpio"
+          >
+            <MdLightMode className="w-3.5 h-3.5 text-amber-400" />
+            <span>Claro</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleModeChange('oscuro')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              isDark
+                ? 'bg-white text-indigo-800 shadow-2xs'
+                : 'text-white/85 hover:text-white hover:bg-white/10'
+            }`}
+            title="Modo Oscuro: Diana circular con insignias perimetrales"
+          >
+            <MdDarkMode className="w-3.5 h-3.5" />
+            <span>Oscuro</span>
+          </button>
+        </div>
+
+        {hasCategoriaRing && (
+          <>
+            <CategoriaRingModeSwitch value={ringMode} onChange={setRingMode} variant="header" />
+            <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const radarCardBody = (
+    <div
+      data-testid={rightContent ? undefined : 'director-comparativa-radar-container'}
       className={`flex flex-col items-center justify-between bg-white rounded-3xl border border-slate-200/90 w-full overflow-visible shadow-2xs ${
         hasCategoriaRing
           ? 'h-[620px] sm:h-[680px] md:h-[740px]'
           : 'h-[500px] sm:h-[560px]'
       } relative`}
     >
-      <div className="w-full bg-gradient-to-r from-indigo-700 via-blue-700 to-purple-600 px-5 py-3.5 rounded-t-[23px] text-white flex items-center justify-between gap-2 shadow-xs border-b border-indigo-800/20 shrink-0">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-amber-300 text-base font-bold select-none">✦</span>
-            <h3 className="text-sm sm:text-base font-bold text-white tracking-wide truncate">
-              Comparativa Institucional · {M} habilidades
-            </h3>
-          </div>
-          <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
-            {etapaLabel} · {series.length} {series.length === 1 ? 'sección activa' : 'secciones activas'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <div
-            className="inline-flex items-center p-0.5 bg-white/15 rounded-xl border border-white/25"
-            role="group"
-            aria-label="Conmutador de modo de radar comparativo"
-          >
-            <button
-              type="button"
-              onClick={() => handleModeChange('claro')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                !isDark
-                  ? 'bg-white text-indigo-800 shadow-2xs'
-                  : 'text-white/85 hover:text-white hover:bg-white/10'
-              }`}
-              title="Modo Claro: Polígono comparativo limpio"
-            >
-              <MdLightMode className="w-3.5 h-3.5 text-amber-400" />
-              <span>Claro</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleModeChange('oscuro')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                isDark
-                  ? 'bg-white text-indigo-800 shadow-2xs'
-                  : 'text-white/85 hover:text-white hover:bg-white/10'
-              }`}
-              title="Modo Oscuro: Diana circular con insignias perimetrales"
-            >
-              <MdDarkMode className="w-3.5 h-3.5" />
-              <span>Oscuro</span>
-            </button>
-          </div>
-
-          {hasCategoriaRing && (
-            <CategoriaFormulaInfoButton autonomiaColor={autonomiaColor} scopeMode="aula" />
-          )}
-        </div>
-      </div>
+      {!rightContent && headerContent}
 
       <div
         className={`w-full flex items-center justify-center relative my-auto ${
@@ -678,22 +744,12 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
               totalEtapasCount={totalEtapasCount}
               statsByCategoryId={aulaCategoriasStatsMap}
               nivelesActuacionGlobal={nivelesActuacionGlobal}
+              noAutonomiaColor={noAutonomiaColor}
+              ringMode={ringMode}
               store={categoriaStore}
             />
           )}
         </svg>
-
-        {hasCategoriaRing && (
-          <CategoriaPopupOverlay
-            targetSubKey={categoriaSubKey}
-            vbMinX={vbMin}
-            vbWidth={vbSize}
-            vbMinY={vbMin}
-            vbHeight={vbSize}
-            store={categoriaStore}
-            scopeMode="aula"
-          />
-        )}
 
         <ComparativaTooltipOverlay
           hoverStore={hoverStore}
@@ -707,6 +763,41 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
         <span>Escala radial: <strong className="text-slate-800">0% a 100%</strong></span>
         <span>Vértices: <strong className="text-slate-800">1 a {M} habilidades</strong></span>
       </div>
+    </div>
+  );
+
+  if (!rightContent) {
+    return (
+      <div className="w-full flex flex-col gap-4">
+        {radarCardBody}
+        <NivelesResumenFooterBar items={nivelesFooterItems} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="director-comparativa-radar-container"
+      className="w-full flex flex-col gap-5"
+    >
+      {headerContent}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start w-full">
+        <div
+          className={`${
+            hasCategoriaRing ? 'xl:col-span-7' : 'xl:col-span-5'
+          } flex flex-col items-center justify-center w-full`}
+        >
+          {radarCardBody}
+        </div>
+        <div
+          className={`${
+            hasCategoriaRing ? 'xl:col-span-5' : 'xl:col-span-7'
+          } flex flex-col gap-3 w-full`}
+        >
+          {rightContent}
+        </div>
+      </div>
+      <NivelesResumenFooterBar items={nivelesFooterItems} />
     </div>
   );
 };
