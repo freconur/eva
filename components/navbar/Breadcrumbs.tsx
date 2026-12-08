@@ -50,7 +50,7 @@ const Breadcrumbs = () => {
         <nav aria-label="Breadcrumb" className={styles.breadcrumbNav}>
             <ol className={styles.breadcrumbList}>
                 <li className={styles.breadcrumbItem}>
-                    <Link href="/" className={styles.breadcrumbLink}>
+                    <Link prefetch={false} href="/" className={styles.breadcrumbLink}>
                         <AiOutlineHome className={styles.homeIcon} />
                     </Link>
                 </li>
@@ -70,7 +70,7 @@ const Breadcrumbs = () => {
                                         {crumb.title}
                                     </span>
                                 ) : isNavigable ? (
-                                    <Link href={crumb.href} className={styles.breadcrumbLinkText}>
+                                    <Link prefetch={false} href={crumb.href} className={styles.breadcrumbLinkText}>
                                         {crumb.title}
                                     </Link>
                                 ) : (

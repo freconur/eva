@@ -147,6 +147,7 @@ const Evaluacion = () => {
                   <div className={styles.actions}>
                     {evaluacion.active && !evaluacion.cerrada ? (
                       <Link
+                        prefetch={false}
                         className={styles.reportButton}
                         style={{ backgroundColor: 'var(--primary-color)' }}
                         href={`prueba/evaluar-estudiante?idExamen=${route.query.idExamen}`}
@@ -165,6 +166,7 @@ const Evaluacion = () => {
                       </span>
                     )}
                     <Link
+                      prefetch={false}
                       href={`prueba/reporte?idExamen=${route.query.idExamen}`}
                       className={styles.reportButton}
                       style={{

@@ -209,6 +209,7 @@ const EvaluacionesDesempeñoDocentes = () => {
                     </td>
                     <td className={styles.tableCell}>
                       <Link
+                        prefetch={false}
                         href={`/admin/especialistas/evaluaciones-especialistas/evaluacion/${evaluacion.id}`}
                         className={styles.tableCellLink}
                       >

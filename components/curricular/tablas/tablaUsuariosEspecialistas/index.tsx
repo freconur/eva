@@ -96,7 +96,7 @@ const TablaUsuariosAdminDirectores = ({ docentesDeDirectores, rol }: TablaUsuari
 				</form>
 
 				{Object.keys(resultadoBusquedaUsuario).length > 0 ? (
-					<Link href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${resultadoBusquedaUsuario.dni}`} className={styles.resultadoBusqueda}>
+					<Link prefetch={false} href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${resultadoBusquedaUsuario.dni}`} className={styles.resultadoBusqueda}>
 						<h3>Resultado de la búsqueda</h3>
 						<p><strong>DNI:</strong> {resultadoBusquedaUsuario.dni}</p>
 						<p><strong>Nombres:</strong> {resultadoBusquedaUsuario.nombres?.toLocaleUpperCase()}</p>
@@ -119,12 +119,12 @@ const TablaUsuariosAdminDirectores = ({ docentesDeDirectores, rol }: TablaUsuari
 							return (
 								<tr key={index} className={styles.tableRow}>
 									<td className={styles.tableCell}>
-										<Link href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`} className={styles.tableLink}>
+										<Link prefetch={false} href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`} className={styles.tableLink}>
 											{index + 1}
 										</Link>
 									</td>
 									<td className={styles.tableCell}>
-										<Link href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`} className={styles.tableLink}>
+										<Link prefetch={false} href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`} className={styles.tableLink}>
 											{director.nombres?.toLocaleUpperCase()} {director.apellidos?.toLocaleUpperCase()}
 										</Link>
 									</td>

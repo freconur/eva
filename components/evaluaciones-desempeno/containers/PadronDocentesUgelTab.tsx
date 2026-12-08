@@ -641,12 +641,14 @@ export const PadronDocentesUgelTab: React.FC<PadronDocentesUgelTabProps> = ({
                         ) : isMonitoreado ? (
                           <div className="flex items-center gap-2">
                             <Link
+                              prefetch={false}
                               href={evalUrl}
                               className="inline-flex items-center justify-center gap-1 px-3.5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
                             >
                               <span>Reevaluar Docente</span>
                             </Link>
                             <Link
+                              prefetch={false}
                               href={reporteUrl}
                               className="inline-flex items-center justify-center gap-1 px-3.5 py-2 text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition-all cursor-pointer"
                             >
@@ -655,6 +657,7 @@ export const PadronDocentesUgelTab: React.FC<PadronDocentesUgelTabProps> = ({
                           </div>
                         ) : (
                           <Link
+                            prefetch={false}
                             href={evalUrl}
                             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm shadow-emerald-900/20 transition-all cursor-pointer active:scale-95"
                           >
@@ -1071,12 +1074,14 @@ export const PadronDocentesUgelTab: React.FC<PadronDocentesUgelTabProps> = ({
                             {isMonitoreado ? (
                               <>
                                 <Link
+                                  prefetch={false}
                                   href={evalUrl}
                                   className="px-2.5 py-1 text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
                                 >
                                   Reevaluar
                                 </Link>
                                 <Link
+                                  prefetch={false}
                                   href={reporteUrl}
                                   className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                                 >
@@ -1085,6 +1090,7 @@ export const PadronDocentesUgelTab: React.FC<PadronDocentesUgelTabProps> = ({
                               </>
                             ) : (
                               <Link
+                                prefetch={false}
                                 href={evalUrl}
                                 className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-xs transition-colors cursor-pointer"
                               >

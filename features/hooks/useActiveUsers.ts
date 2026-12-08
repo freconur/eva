@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface ActiveUsersState {
   activeUsers: number;
@@ -7,7 +7,9 @@ interface ActiveUsersState {
   lastUpdated: number | null;
 }
 
-export const useActiveUsers = (pollIntervalMs: number = 60000) => {
+const DEFAULT_POLL_INTERVAL_MS = 180000; // 3 minutos
+
+export const useActiveUsers = (pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS) => {
   const [state, setState] = useState<ActiveUsersState>({
     activeUsers: 0,
     isLoading: true,
@@ -15,13 +17,19 @@ export const useActiveUsers = (pollIntervalMs: number = 60000) => {
     lastUpdated: null,
   });
 
-  const fetchActiveUsers = async () => {
+  const lastFetchedAtRef = useRef<number>(0);
+  const inFlightRef = useRef<boolean>(false);
+
+  const fetchActiveUsers = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const res = await fetch('/api/analytics/realtime');
       if (!res.ok) {
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
+      lastFetchedAtRef.current = Date.now();
       setState({
         activeUsers: data.activeUsers ?? 0,
         isLoading: false,
@@ -30,25 +38,49 @@ export const useActiveUsers = (pollIntervalMs: number = 60000) => {
       });
     } catch (err: any) {
       console.warn('Error al obtener usuarios activos:', err);
+      lastFetchedAtRef.current = Date.now();
       setState((prev) => ({
         ...prev,
         isLoading: false,
         error: err?.message || 'Error de conexión',
       }));
+    } finally {
+      inFlightRef.current = false;
     }
-  };
+  }, []);
 
   useEffect(() => {
-    // Primera consulta al montar el componente
-    fetchActiveUsers();
+    const isHidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
-    // Consulta periódica (por defecto cada 60 segundos)
-    const interval = setInterval(() => {
+    // Consultar solo si la pestaña está visible
+    if (!isHidden()) {
       fetchActiveUsers();
+    }
+
+    const interval = setInterval(() => {
+      if (!isHidden()) {
+        fetchActiveUsers();
+      }
     }, pollIntervalMs);
 
-    return () => clearInterval(interval);
-  }, [pollIntervalMs]);
+    const handleVisibilityChange = () => {
+      if (!isHidden() && Date.now() - lastFetchedAtRef.current >= pollIntervalMs) {
+        fetchActiveUsers();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [fetchActiveUsers, pollIntervalMs]);
 
   return {
     ...state,

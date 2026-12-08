@@ -387,6 +387,7 @@ const GestiónEstudiantes = () => {
                         </div>
                         <div className={estudiantesStyles.buttonGroup}>
                             <Link
+                                prefetch={false}
                                 href="/docentes/evaluaciones"
                                 className={estudiantesStyles.backButton}
                             >

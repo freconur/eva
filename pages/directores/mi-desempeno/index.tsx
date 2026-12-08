@@ -221,6 +221,7 @@ const MiDesempenoDirector = () => {
 
                         {tieneSesiones ? (
                           <Link
+                            prefetch={false}
                             href={`/directores/mi-desempeno/${item.id}?sessionId=${ultSesion?.id || ''}`}
                             className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
                           >
@@ -248,6 +249,7 @@ const MiDesempenoDirector = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                           {item.sesiones.map((ses, idx) => (
                             <Link
+                              prefetch={false}
                               key={ses.id || idx}
                               href={`/directores/mi-desempeno/${item.id}?sessionId=${ses.id}`}
                               className="p-2.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-colors flex items-center justify-between text-xs"

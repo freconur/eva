@@ -31,7 +31,7 @@ export const EvaluadosHeader: React.FC<EvaluadosHeaderProps> = ({
 	return (
 		<div className={styles.header}>
 			<div className={styles.headerTop}>
-				<Link href={returnUrl} className={styles.backButton}>
+				<Link prefetch={false} href={returnUrl} className={styles.backButton}>
 					<MdArrowBack /> Volver
 				</Link>
 

@@ -243,6 +243,7 @@ const HeaderControlesReporte: React.FC<HeaderControlesReporteProps> = ({
           {/* Botón Atajo a Configurar Evaluación (Solo Administradores) */}
           {isAdmin && idEvaluacion && (
             <Link
+              prefetch={false}
               href={`/admin/evaluaciones/evaluacion/${idEvaluacion}`}
               className={styles.layoutButton}
               style={{

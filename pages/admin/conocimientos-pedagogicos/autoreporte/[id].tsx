@@ -590,7 +590,7 @@ const EvaluacionEscalaLikert = () => {
                 <HiEyeOff className={styles.actionIcon} />
               )}
             </button>
-            <Link href={`/admin/conocimientos-pedagogicos/autoreporte/reporte/${id}`}>
+            <Link prefetch={false} href={`/admin/conocimientos-pedagogicos/autoreporte/reporte/${id}`}>
               <button
                 className={styles.reportButton}
                 title="Ver reporte"

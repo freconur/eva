@@ -6,7 +6,7 @@ import { useGlobalContext } from '@/features/context/GlolbalContext'
 import { app } from '@/firebase/firebase.config'
 import { RiLoader4Line } from 'react-icons/ri'
 import Image from 'next/image'
-import logo from '../assets/cl-logo.png'
+import logo from '../assets/cl-logo.webp'
 import styles from '@/styles/login.module.css'
 import ModalRecuperarContrasena from '@/modals/ModalRecuperarContrasena'
 

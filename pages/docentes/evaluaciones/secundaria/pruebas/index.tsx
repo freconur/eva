@@ -67,7 +67,7 @@ const Pruebas = () => {
               const isCerrada = eva.cerrada === true;
               return (
                 <div key={`${eva.id}-${index}`} className={styles.card}>
-                  <Link href={`pruebas/prueba?idExamen=${eva.id}`} className={styles.cardLink}>
+                  <Link prefetch={false} href={`pruebas/prueba?idExamen=${eva.id}`} className={styles.cardLink}>
                     <div className={styles.cardHeader}>
                       <div className={styles.iconContainer}>
                         <PiFilesFill className={styles.icon} />
@@ -104,7 +104,7 @@ const Pruebas = () => {
             <p className={styles.emptyStateText}>
               Actualmente no hay evaluaciones vigentes para calificar en este grado y área curricular.
             </p>
-            <Link href="/docentes/evaluaciones" className={styles.resetBtn}>
+            <Link prefetch={false} href="/docentes/evaluaciones" className={styles.resetBtn}>
               Ver evaluaciones anteriores y reportes en Acceso Rápido
             </Link>
           </div>

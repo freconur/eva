@@ -70,6 +70,7 @@ const CoberturaCurricular = () => {
               Crear unidad didáctica
             </button>
             <Link
+            prefetch={false}
             href="/admin/estandares"
               /* onClick={handleShowModalPreguntasAlternativas}  */
               className={styles.headerButton}

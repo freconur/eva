@@ -15,9 +15,43 @@ const nextConfig = {
       },
     ]
   },
+  async headers() {
+    return [
+      {
+        // Fondo de login versionado en WebP: cache inmutable de 1 año en navegador y CDN
+        source: '/login-bg.webp',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+      {
+        // Recursos estáticos raíz en /public: evita revalidaciones 304 en cada navegación
+        source: '/:file(logo\\.png|favicon\\.ico|escudo-puno\\.png|next\\.svg|vercel\\.svg)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, stale-while-revalidate=2592000',
+          },
+        ],
+      },
+      {
+        source: '/robots.txt',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400',
+          },
+        ],
+      },
+    ];
+  },
   reactStrictMode: true,
   distDir: process.env.BUILD_DIR || '.next',
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         hostname: "https://console.firebase.google.com/",

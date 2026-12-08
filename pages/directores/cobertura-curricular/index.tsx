@@ -74,6 +74,7 @@ const CoberturaCurricular = () => {
               Agregar
             </button> */}
                   <Link
+                    prefetch={false}
                     href="/admin/estandares"
                     /* onClick={handleShowModalPreguntasAlternativas}  */
                     className={styles.headerButton}

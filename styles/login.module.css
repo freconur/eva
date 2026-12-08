@@ -8,7 +8,7 @@
   align-items: center;
   justify-content: center;
   background-color: var(--color-login-background, #0b132b);
-  background-image: url('/login-bg.png');
+  background-image: url('/login-bg.webp');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

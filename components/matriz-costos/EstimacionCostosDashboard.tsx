@@ -363,6 +363,7 @@ export default function EstimacionCostosDashboard() {
 
         <div className="flex flex-wrap items-center gap-3">
           <Link
+            prefetch={false}
             href="/admin/matriz-costos"
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
           >

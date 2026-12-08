@@ -759,6 +759,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
               </button>
 
               <Link
+                prefetch={false}
                 href={`${effectiveBasePath}/evaluacion/reporte?idEvaluacion=${idEvaluacion}`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 shadow-xs transition-all backdrop-blur-sm cursor-pointer"
                 title="Ver reporte general y analíticas consolidadas"
@@ -925,6 +926,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
 
             {/* Botón Resultados y Analíticas */}
             <Link
+              prefetch={false}
               href={`${effectiveBasePath}/evaluacion/${idEvaluacion}/evaluados`}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 text-xs font-bold rounded-xl shadow-2xs transition-all cursor-pointer shrink-0"
               title="Ver panel general de directores evaluados y analíticas"
@@ -935,6 +937,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
 
             {/* Botón Acción + Monitorear */}
             <Link
+              prefetch={false}
               href={`${effectiveBasePath}/evaluacion/evaluar-director?idEvaluacion=${idEvaluacion}`}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer shrink-0"
             >
@@ -966,6 +969,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
                 : 'Comienza evaluando a los directivos en la pestaña "Padrón de Directores por UGEL" o haz clic en "+ Monitorear".'}
             </p>
             <Link
+              prefetch={false}
               href={`${effectiveBasePath}/evaluacion/evaluar-director?idEvaluacion=${idEvaluacion}`}
               className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
             >
@@ -1040,6 +1044,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
 
                     <div className="flex items-center gap-2.5 self-end sm:self-center" onClick={(e) => e.stopPropagation()}>
                       <Link
+                        prefetch={false}
                         href={`${effectiveBasePath}/evaluacion/reporte?idEvaluacion=${idEvaluacion}${
                           grupo.key && grupo.key !== 'SIN_UGEL'
                             ? `&region=${encodeURIComponent(grupo.key)}`
@@ -1053,6 +1058,7 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
                       </Link>
 
                       <Link
+                        prefetch={false}
                         href={`${effectiveBasePath}/evaluacion/${idEvaluacion}/evaluados${
                           grupo.key && grupo.key !== 'SIN_UGEL'
                             ? `?region=${encodeURIComponent(grupo.key)}`
@@ -1144,12 +1150,14 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
                                 <td className="py-3 px-4 text-center">
                                   <div className="flex items-center justify-center gap-2">
                                     <Link
+                                      prefetch={false}
                                       href={evalUrl}
                                       className="px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                                     >
                                       Reevaluar
                                     </Link>
                                     <Link
+                                      prefetch={false}
                                       href={reporteUrl}
                                       className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                                     >
@@ -1232,12 +1240,14 @@ export const EvaluacionDetalleDirectorContainer: React.FC<EvaluacionDetalleDirec
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           <Link
+                            prefetch={false}
                             href={evalUrl}
                             className="px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                           >
                             Reevaluar
                           </Link>
                           <Link
+                            prefetch={false}
                             href={reporteUrl}
                             className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                           >

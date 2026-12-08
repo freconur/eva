@@ -201,6 +201,7 @@ const GradosAcordeon: React.FC<GradosAcordeonProps> = ({
                                 <div key={evaluacion.id} className={styles.evaluacionCardWrapper}>
                                   {puedeAcceder ? (
                                     <Link
+                                      prefetch={false}
                                       href={`${baseRoute}/${evaluacion.id}`}
                                       className={styles.evaluacionCardLink}
                                     >

@@ -71,7 +71,7 @@ const EvaluacionCurricularId = () => {
             />
             {
               dataDocente.dni &&
-              <Link href={`reporte-docente-individual?idDocente=${dataDocente.dni}&idEvaluacion=${router.query.id}`} className='p-1  border-[1px] h-[50px] border-green-500 rounded-sm drop-shadow-xl'>
+              <Link prefetch={false} href={`reporte-docente-individual?idDocente=${dataDocente.dni}&idEvaluacion=${router.query.id}`} className='p-1  border-[1px] h-[50px] border-green-500 rounded-sm drop-shadow-xl'>
                 <div className='text-white text-[14px]'>Dni: <strong>{dataDocente.dni}</strong></div>
                 <div className='text-white text-[14px]'>Nombres: <strong>{dataDocente.nombres} {dataDocente.apellidos}</strong> </div>
               </Link>

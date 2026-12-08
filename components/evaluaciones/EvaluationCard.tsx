@@ -22,7 +22,7 @@ const EvaluationCard: React.FC<EvaluationCardProps> = ({
   icon
 }) => {
   return (
-    <Link 
+    <Link prefetch={false} 
       href={href} 
       className={`${styles.evaluationCard} ${isActive ? styles.active : ''} ${isCompleted ? styles.completed : ''}`}
       style={{ '--card-bg': backgroundColor } as React.CSSProperties}

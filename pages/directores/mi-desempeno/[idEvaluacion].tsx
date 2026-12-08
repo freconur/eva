@@ -76,6 +76,7 @@ const DetalleMiDesempenoDirector = () => {
         {/* Barra superior de navegación y acciones */}
         <div className="flex items-center justify-between gap-4 print:hidden">
           <Link
+            prefetch={false}
             href="/directores/mi-desempeno"
             className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold rounded-xl border border-slate-200 shadow-sm transition-colors"
           >
@@ -108,6 +109,7 @@ const DetalleMiDesempenoDirector = () => {
               guardada.
             </p>
             <Link
+              prefetch={false}
               href="/directores/mi-desempeno"
               className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl mt-2"
             >

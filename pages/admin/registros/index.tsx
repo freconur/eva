@@ -32,12 +32,12 @@ const Registros = () => {
                 return (
                   <tr key={index} className='h-[60px] hover:bg-blue-100 duration-100 cursor-pointer'>
                     <td className='uppercase text-slate-500 pl-1 md:pl-2 px-1 text-center'>
-                      <Link href={`/admin/registros/registros-directores/${dir.dni}`}>
+                      <Link prefetch={false} href={`/admin/registros/registros-directores/${dir.dni}`}>
                         {index + 1}
                       </Link>
                     </td>
                     <td className='uppercase text-slate-500 pl-1 md:pl-2 px-1 text-left'>
-                      <Link href={`/admin/registros/registros-directores/${dir.dni}`}>
+                      <Link prefetch={false} href={`/admin/registros/registros-directores/${dir.dni}`}>
                         {dir.nombres} {dir.apellidos}
                       </Link>
                     </td>

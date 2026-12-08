@@ -277,7 +277,7 @@ const EvaluacionesDemo = () => {
 
       {/* Botón de Retorno */}
       <div style={{ marginBottom: '1rem' }}>
-        <Link href="/admin/evaluaciones" style={{ textDecoration: 'none' }}>
+        <Link prefetch={false} href="/admin/evaluaciones" style={{ textDecoration: 'none' }}>
           <span style={{ 
             display: 'inline-flex', 
             alignItems: 'center', 

@@ -388,6 +388,7 @@ export const DocentesReporteHeroBanner: React.FC<DocentesReporteHeroBannerProps>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               {backHref && (
                 <Link
+                  prefetch={false}
                   href={backHref}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white backdrop-blur-md border border-white/15 shadow-2xs transition-all cursor-pointer"
                   title="Volver a la evaluación"
@@ -741,6 +742,7 @@ export const DocentesReporteHeroBanner: React.FC<DocentesReporteHeroBannerProps>
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {backHref && (
               <Link
+                prefetch={false}
                 href={backHref}
                 className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white backdrop-blur-md border border-white/15 shadow-2xs transition-all cursor-pointer"
                 title="Volver a la evaluación"

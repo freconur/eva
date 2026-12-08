@@ -88,6 +88,7 @@ const EvaluacionesDesempeñoDocentes = () => {
                       <tr key={index} className={styles.tableRow}>
                         <td className={styles.tableCell}>
                           <Link
+                            prefetch={false}
                             href={`/admin/evaluaciones-docentes/evaluacion/${evaluacion.id}`}
                             className={styles.tableLink}
                           >
@@ -96,6 +97,7 @@ const EvaluacionesDesempeñoDocentes = () => {
                         </td>
                         <td className={styles.tableCell}>
                           <Link
+                            prefetch={false}
                             href={`/admin/evaluaciones-docentes/evaluacion/${evaluacion.id}`}
                             className={styles.tableLink}
                           >
@@ -104,6 +106,7 @@ const EvaluacionesDesempeñoDocentes = () => {
                         </td>
                         <td className={styles.tableCell}>
                           <Link
+                            prefetch={false}
                             href={`/admin/evaluaciones-docentes/evaluacion/${evaluacion.id}`}
                             className={styles.tableLink}
                           >

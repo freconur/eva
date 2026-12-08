@@ -522,7 +522,7 @@ export const ReporteIndividualContainer: React.FC<ReporteIndividualContainerProp
 				{/* Barra de navegación superior */}
 				<div className={styles.navBar}>
 					<div className={styles.navBarInner}>
-						<Link href={computedBackHref} className={styles.backLink}>
+						<Link prefetch={false} href={computedBackHref} className={styles.backLink}>
 							<IoArrowBack className={styles.backIcon} />
 							Volver a evaluados
 						</Link>

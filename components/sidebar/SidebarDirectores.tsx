@@ -106,6 +106,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
             <div className={styles.sectionHeader}>{getLabel('sidebar_seccionPrincipal', 'Principal')}</div>
 
             <Link
+              prefetch={false}
               href="/mi-cuenta"
               className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
               title={getLabel('director_miCuenta', 'Mi cuenta')}
@@ -139,6 +140,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
                     <li className={styles.flyoutHeader}>{getLabel('director_estudiantes', 'Estudiantes')}</li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/directores/estudiantes"
                         className={`${styles.submenuLink} ${router.pathname.includes('/directores/estudiantes') ? styles.activeLink : ''}`}
                         title={getLabel('director_estudiantes_nomina', 'Padrón de estudiantes')}
@@ -148,6 +150,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
                     </li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/directores/evaluaciones"
                         className={`${styles.submenuLink} ${router.pathname.includes('/directores/evaluaciones') && !router.pathname.includes('docentes') ? styles.activeLink : ''}`}
                         title={getLabel('director_estudiantes_seguimiento', 'Seguimiento de aprendizaje')}
@@ -178,6 +181,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
                     <PermissionGate permission={PERMISSIONS.VIEW_MEDIACION_DIDACTICA}>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/directores/evaluaciones-docentes"
                           className={`${styles.submenuLink} ${router.pathname.includes('/directores/evaluaciones-docentes') ? styles.activeLink : ''}`}
                           title={getLabel('director_docentes_mediacion', 'Mediación didáctica')}
@@ -189,6 +193,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
 
                     <li>
                       <Link
+                        prefetch={false}
                         href="/directores/agregar-profesores"
                         className={`${styles.submenuLink} ${router.pathname.includes('/directores/agregar-profesores') ? styles.activeLink : ''}`}
                         title={getLabel('director_docentes_crearUsuario', 'Crear usuario')}
@@ -200,6 +205,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
                     <PermissionGate permission={PERMISSIONS.VIEW_COBERTURA_CURRICULAR}>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/directores/cobertura-curricular"
                           className={`${styles.submenuLink} ${router.pathname.includes('/directores/cobertura-curricular') ? styles.activeLink : ''}`}
                           title={getLabel('director_docentes_cobertura', 'Cobertura curricular')}
@@ -211,6 +217,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
 
                     <li>
                       <Link
+                        prefetch={false}
                         href="/directores/reporte"
                         className={`${styles.submenuLink} ${router.pathname.includes('/directores/reporte') ? styles.activeLink : ''}`}
                         title={getLabel('director_docentes_reporte', 'Reporte')}

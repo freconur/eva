@@ -161,6 +161,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
             <div className={styles.sectionHeader}>{getLabel('sidebar_seccionPrincipal', 'Principal')}</div>
 
             <Link
+              prefetch={false}
               href="/mi-cuenta"
               className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
               title={getLabel('admin_miCuenta', 'Mi cuenta')}
@@ -173,6 +174,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
             </Link>
 
             <Link
+              prefetch={false}
               href="/admin/gestion-usuarios"
               className={`${styles.dashboardMenuItem} ${router.pathname.includes('/admin/gestion-usuarios') ? styles.activeLink : ''}`}
               title={getLabel('admin_gestionUsuarios', 'Gestión de Usuarios')}
@@ -196,6 +198,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
 
             {isAdmin && (
               <Link
+                prefetch={false}
                 href="/admin/configuracion"
                 className={`${styles.dashboardMenuItem} ${router.pathname.includes('/admin/configuracion') ? styles.activeLink : ''}`}
                 title={getLabel('admin_configuracion', 'Configuración')}
@@ -210,6 +213,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
 
             {isAdmin && (
               <Link
+                prefetch={false}
                 href="/admin/pruebas"
                 className={`${styles.dashboardMenuItem} ${router.pathname.includes('/admin/pruebas') ? styles.activeLink : ''}`}
                 title={getLabel('admin_pizarra', 'Pizarra')}
@@ -252,6 +256,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       <li className={styles.flyoutHeader}>{getLabel('admin_costos', 'Costos')}</li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/matriz-costos"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-costos') ? styles.activeLink : ''}`}
                           title={getLabel('admin_matrizCostos', 'Matriz de Costos')}
@@ -261,6 +266,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/estimacion-costos"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/estimacion-costos') ? styles.activeLink : ''}`}
                           title={getLabel('admin_estimacionCostos', 'Estimación de Costos')}
@@ -296,6 +302,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       <li className={styles.flyoutHeader}>{getLabel('admin_especialistaRegional', 'Especialista Regional')}</li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/especialista-regional/usuarios-especialistas-regional"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/especialista-regional/usuarios-especialistas-regional') ? styles.activeLink : ''}`}
                           title={getLabel('admin_especialistaRegional_crearUsuario', 'Crear usuario')}
@@ -324,6 +331,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                     <li className={styles.flyoutHeader}>{getLabel('admin_especialistas', 'Especialistas')}</li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/admin/especialistas/agregar-especialista"
                         className={`${styles.submenuLink} ${router.pathname.includes('/admin/especialistas/agregar-especialista') ? styles.activeLink : ''}`}
                         title={getLabel('admin_especialistas_crearUsuario', 'Crear usuario')}
@@ -335,6 +343,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       <>
                         <li>
                           <Link
+                            prefetch={false}
                             href="/admin/especialistas/evaluaciones-especialistas"
                             className={`${styles.submenuLink} ${router.pathname.includes('/admin/especialistas/evaluaciones-especialistas') ? styles.activeLink : ''}`}
                             title={getLabel('admin_especialistas_seguimiento', 'Seguimiento y retroalimentacion')}
@@ -344,6 +353,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                         </li>
                         <li>
                           <Link
+                            prefetch={false}
                             href="/admin/especialistas/cobertura-curricular"
                             className={`${styles.submenuLink} ${router.pathname.includes('/admin/especialistas/cobertura-curricular') ? styles.activeLink : ''}`}
                             title={getLabel('admin_especialistas_cobertura', 'Cobertura curricular')}
@@ -353,6 +363,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                         </li>
                         <li>
                           <Link
+                            prefetch={false}
                             href="/admin/conocimientos-pedagogicos?rol=1"
                             className={`${styles.submenuLink} ${router.pathname.includes('/admin/conocimientos-pedagogicos') && router.query.rol === '1' ? styles.activeLink : ''}`}
                             title={getLabel('admin_especialistas_autorreporte', 'Autorreporte')}
@@ -384,6 +395,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       <li className={styles.flyoutHeader}>{getLabel('admin_directores', 'Directores')}</li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/especialistas/agregar-directores"
                           className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/agregar-directores') ? styles.activeLink : ''}`}
                           title={getLabel('admin_directores_crearUsuario', 'Crear usuario')}
@@ -393,6 +405,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/evaluaciones-directores"
                           className={`${styles.submenuLink} ${(router.pathname.includes('/admin/evaluaciones-directores') || router.pathname.includes('/especialistas/evaluaciones-director')) ? styles.activeLink : ''}`}
                           title={getLabel('admin_directores_seguimiento', 'Seguimiento y retroalimentacion')}
@@ -402,6 +415,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/especialistas/cobertura-curricular"
                           className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/cobertura-curricular') ? styles.activeLink : ''}`}
                           title={getLabel('admin_directores_cobertura', 'Cobertura curricular')}
@@ -411,6 +425,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/conocimientos-pedagogicos?rol=2"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/conocimientos-pedagogicos') && router.query.rol === '2' ? styles.activeLink : ''}`}
                           title={getLabel('admin_directores_autorreporte', 'Autorreporte')}
@@ -441,6 +456,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       <li className={styles.flyoutHeader}>{getLabel('admin_docentes', 'Docentes')}</li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/docentes/usuarios"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/docentes/usuarios') ? styles.activeLink : ''}`}
                           title={getLabel('admin_docentes_usuarios', 'Usuarios')}
@@ -450,6 +466,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/evaluaciones-docentes"
                           className={`${styles.submenuLink} ${(router.pathname.includes('/admin/evaluaciones-docentes') || router.pathname.includes('/directores/evaluaciones-docentes')) ? styles.activeLink : ''}`}
                           title={getLabel('admin_docentes_seguimiento', 'Seguimiento y retroalimentacion')}
@@ -459,6 +476,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/directores/cobertura-curricular"
                           className={`${styles.submenuLink} ${router.pathname.includes('/directores/cobertura-curricular') ? styles.activeLink : ''}`}
                           title={getLabel('admin_docentes_cobertura', 'Cobertura curricular')}
@@ -468,6 +486,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                       </li>
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/conocimientos-pedagogicos?rol=3"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/conocimientos-pedagogicos') && router.query.rol === '3' ? styles.activeLink : ''}`}
                           title={getLabel('admin_docentes_autorreporte', 'Autorreporte')}
@@ -497,6 +516,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                     <li className={styles.flyoutHeader}>{getLabel('admin_estudiantes', 'Estudiantes')}</li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/admin/evaluaciones"
                         className={`${styles.submenuLink} ${router.pathname.includes('/admin/evaluaciones') ? styles.activeLink : ''}`}
                         title={getLabel('admin_estudiantes_seguimiento', 'Seguimiento de Aprendizaje')}
@@ -507,6 +527,7 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                     {canSeeMatriz && (
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/matriz-resultados"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-resultados') ? styles.activeLink : ''}`}
                           title={getLabel('admin_estudiantes_matriz', 'Matriz de Resultados')}

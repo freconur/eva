@@ -175,6 +175,7 @@ const TablaUsuariosAdminEspecialistas = ({ docentesDeDirectores = [], rol }: Tab
 								<tr key={director.dni || index} className={styles.tableRow}>
 									<td className={styles.tableCell}>
 										<Link
+											prefetch={false}
 											href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`}
 											className={styles.tableLink}
 										>
@@ -183,6 +184,7 @@ const TablaUsuariosAdminEspecialistas = ({ docentesDeDirectores = [], rol }: Tab
 									</td>
 									<td className={styles.tableCell}>
 										<Link
+											prefetch={false}
 											href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`}
 											className={styles.tableLink}
 										>
@@ -191,6 +193,7 @@ const TablaUsuariosAdminEspecialistas = ({ docentesDeDirectores = [], rol }: Tab
 									</td>
 									<td className={styles.tableCell}>
 										<Link
+											prefetch={false}
 											href={`/${convertRolToPath(currentUserData.rol || 0)}/cobertura-curricular/curricular/evaluar-curricula?idDocente=${director.dni}`}
 											className={styles.tableLink}
 										>

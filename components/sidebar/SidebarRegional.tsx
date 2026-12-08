@@ -2,7 +2,7 @@ import { useGlobalContext } from '@/features/context/GlolbalContext'
 import { regionTexto } from '@/fuctions/regiones'
 import Image from 'next/image'
 import React from 'react'
-import logo from '@/assets/cl-logo.png'
+import logo from '@/assets/cl-logo.webp'
 import styles from './layout.module.css'
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext'
 

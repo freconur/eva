@@ -75,6 +75,7 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
             return (
               <li key={item.id}>
                 <Link
+                  prefetch={false}
                   href={item.route}
                   className={`${styles.submenuLink} ${isActive ? styles.activeLink : ''}`}
                 >
@@ -168,6 +169,7 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
             return (
               <li key={item.id} className={styles.menuItem}>
                 <Link
+                  prefetch={false}
                   href={item.route}
                   className={`${styles.menuHeader} ${isActive ? styles.activeLink : ''}`}
                 >
@@ -260,6 +262,7 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
         if (isInternal) {
           return (
             <Link
+              prefetch={false}
               key={item.id}
               href={item.route}
               className={`${styles.dashboardMenuItem} ${isActive ? styles.activeLink : ''}`}

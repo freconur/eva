@@ -102,7 +102,7 @@ const EspecialistaRegionales = () => {
                 <HiPlus className={styles.addIcon} />
                 Agregar Especialista
               </button>
-              <Link href="/admin/especialista-regional/usuarios-especialistas-regional/reporte">
+              <Link prefetch={false} href="/admin/especialista-regional/usuarios-especialistas-regional/reporte">
                 <button className={styles.reportButton}>
                   <HiChartBar className={styles.addIcon} />
                   Reporte

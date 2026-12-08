@@ -126,6 +126,7 @@ export const EvaluacionesTable: React.FC<EvaluacionesTableProps> = ({
                       {evaluacionHref ? (
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <Link
+                            prefetch={false}
                             href={evaluacionHref}
                             className="inline-flex items-center gap-2 text-slate-800 font-semibold hover:text-colorSegundo transition-colors text-sm group/link"
                           >
@@ -204,6 +205,7 @@ export const EvaluacionesTable: React.FC<EvaluacionesTableProps> = ({
                     <td className="py-4 px-6 text-right">
                       {reporteHref ? (
                         <Link
+                          prefetch={false}
                           href={reporteHref}
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/90 rounded-xl transition-all duration-150 font-semibold text-xs shadow-xs active:scale-95 hover:border-slate-300"
                           title="Ver reporte y resultados"

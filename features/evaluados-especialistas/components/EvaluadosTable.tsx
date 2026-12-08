@@ -397,6 +397,7 @@ export const EvaluadosTable: React.FC<EvaluadosTableProps> = ({
 																				<MdHistory /> Evolución
 																			</button>
 																			<Link
+																				prefetch={false}
 																				href={
 																					getReporteIndividualHref
 																						? getReporteIndividualHref(String(id), evalu)

@@ -294,6 +294,7 @@ const Evaluaciones = () => {
           onResetTexts={bannerConfig.resetBannerTexts}
           actions={
             <Link
+              prefetch={false}
               href="/admin/evaluaciones"
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md transition-all duration-200 group shadow-2xs hover:shadow-xs"
               title="Panel de administración de evaluaciones"

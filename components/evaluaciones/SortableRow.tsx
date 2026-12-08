@@ -342,7 +342,7 @@ const SortableRow = ({
         <td className={styles.tableCell}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
             {puedeAcceder ? (
-              <Link href={`/admin/evaluaciones/evaluacion/${eva.id}`}>
+              <Link prefetch={false} href={`/admin/evaluaciones/evaluacion/${eva.id}`}>
                 <HighlightMatch text={eva.nombre || ''} query={searchQuery} />
               </Link>
             ) : (
@@ -617,6 +617,7 @@ const SortableRow = ({
         <td className={styles.tableCell}>
           {(puedeAcceder || currentUserData?.perfil?.rol === 5) ? (
             <Link
+              prefetch={false}
               href={`/admin/evaluaciones/evaluacion/reporte?id=${currentUserData?.dni}&idEvaluacion=${eva.id}`}
               className={styles.reportLink}
             >

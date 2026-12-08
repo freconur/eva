@@ -689,6 +689,7 @@ const EvaluarEstudianteForm = ({
                 </h3>
                 {!isInsideDrawer ? (
                   <Link
+                    prefetch={false}
                     href={{
                       pathname: router.pathname.includes('/tercerNivel')
                         ? '/docentes/evaluaciones/tercerNivel/pruebas/prueba/reporte'

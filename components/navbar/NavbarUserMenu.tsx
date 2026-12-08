@@ -218,6 +218,7 @@ const NavbarUserMenu = () => {
             {/* Actions */}
             <div className={styles.cardActions}>
               <Link
+                prefetch={false}
                 href="/mi-cuenta"
                 className={styles.actionLink}
                 onClick={() => setIsOpen(false)}

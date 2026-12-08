@@ -787,6 +787,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
           </div>
           <div>
             <Link
+              prefetch={false}
               href={effectiveBasePath}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
             >
@@ -921,6 +922,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
               </button>
 
               <Link
+                prefetch={false}
                 href={`${effectiveBasePath}/evaluacion/reporte?idEvaluacion=${idEvaluacion}`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 shadow-xs transition-all backdrop-blur-sm cursor-pointer"
                 title="Ver reporte general y analíticas consolidadas"
@@ -1090,6 +1092,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
 
               {/* Botón Acción Nuevo Monitoreo */}
               <Link
+                prefetch={false}
                 href={`${effectiveBasePath}/evaluacion/evaluar-docente?id=${idEvaluacion}`}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer shrink-0"
               >
@@ -1227,6 +1230,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
 
                 {!isDocenteSearching && !isDocenteNotFound && !dniSearchResult.wrongRole && !isDifferentRegion && (
                   <Link
+                    prefetch={false}
                     href={`${effectiveBasePath}/evaluacion/evaluar-docente?id=${idEvaluacion}&idDocente=${searchDocente.trim()}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition-all"
                   >
@@ -1260,6 +1264,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                   : 'Comienza evaluando a los docentes de las instituciones educativas asignadas.'}
               </p>
               <Link
+                prefetch={false}
                 href={`${effectiveBasePath}/evaluacion/evaluar-docente?id=${idEvaluacion}`}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
               >
@@ -1342,6 +1347,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                       {/* Acciones del Colegio */}
                       <div className="flex items-center gap-2.5 self-end sm:self-center" onClick={(e) => e.stopPropagation()}>
                         <Link
+                          prefetch={false}
                           href={`${effectiveBasePath}/evaluacion/reporte?idEvaluacion=${idEvaluacion}&institucion=${encodeURIComponent(grupo.institucion)}${grupo.dniDirector ? `&dniDirector=${encodeURIComponent(grupo.dniDirector)}` : ''}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer shadow-2xs"
                           title={`Ver reporte detallado de ${grupo.institucion}`}
@@ -1351,6 +1357,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                         </Link>
 
                         <Link
+                          prefetch={false}
                           href={`${effectiveBasePath}/evaluacion/${idEvaluacion}/evaluados?institucion=${encodeURIComponent(grupo.institucion)}${grupo.dniDirector ? `&dniDirector=${encodeURIComponent(grupo.dniDirector)}` : ''}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors cursor-pointer shadow-2xs"
                           title={`Ver resultados y analíticas de ${grupo.institucion}`}
@@ -1360,6 +1367,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                         </Link>
 
                         <Link
+                          prefetch={false}
                           href={`${effectiveBasePath}/evaluacion/evaluar-docente?id=${idEvaluacion}`}
                           className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
                           title="Evaluar a otro docente de esta institución"
@@ -1468,6 +1476,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                                   <td className="px-4 py-3 whitespace-nowrap text-center">
                                     <div className="flex items-center justify-center gap-1.5">
                                       <Link
+                                        prefetch={false}
                                         href={evalUrl}
                                         className="px-2.5 py-1 text-xs font-bold rounded-lg transition-colors bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
                                       >
@@ -1475,6 +1484,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                                       </Link>
 
                                       <Link
+                                        prefetch={false}
                                         href={reporteUrl}
                                         className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                                       >
@@ -1572,6 +1582,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                         <td className="px-6 py-4 whitespace-nowrap text-center">
                           <div className="flex items-center justify-center gap-2">
                             <Link
+                              prefetch={false}
                               href={evalUrl}
                               className="px-3 py-1 text-xs font-bold rounded-lg transition-colors bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
                             >
@@ -1579,6 +1590,7 @@ export const EvaluacionDetalleDocenteContainer: React.FC<EvaluacionDetalleDocent
                             </Link>
 
                             <Link
+                              prefetch={false}
                               href={reporteUrl}
                               className="px-3 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                             >

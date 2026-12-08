@@ -265,7 +265,7 @@ const ConocimientoPedagogicosMain = () => {
                   .map((evaluacion, index) => (
                     <tr key={evaluacion.id || index} className={styles.tableRow}>
                       <td className={styles.tableCell}>
-                        <Link href={`${currentUserData.rol === 4 ? `/admin/conocimientos-pedagogicos/autoreporte/${evaluacion.id}` : `/autorreporte?idEvaluacion=${evaluacion.id}`}`}>
+                        <Link prefetch={false} href={`${currentUserData.rol === 4 ? `/admin/conocimientos-pedagogicos/autoreporte/${evaluacion.id}` : `/autorreporte?idEvaluacion=${evaluacion.id}`}`}>
                           {/* <Link href={`${currentUserData.rol === 3 ? `/docentes/conocimiento-pedagogico?idEvaluacion=${evaluacion.id}` : `/admin/docentes/conocimiento-pedagogico/${evaluacion.id}`}`}> */}
                           <div className={styles.evaluationName}>
                             {evaluacion.name || 'Sin nombre'}

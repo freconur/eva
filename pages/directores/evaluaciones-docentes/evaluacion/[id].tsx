@@ -438,6 +438,7 @@ const EvaluacionDetalleDirector = () => {
           </div>
           <div>
             <Link
+              prefetch={false}
               href="/directores/evaluaciones-docentes"
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
             >
@@ -536,6 +537,7 @@ const EvaluacionDetalleDirector = () => {
             )}
 
             <Link
+              prefetch={false}
               href={`/directores/evaluaciones-docentes/evaluacion/reporte?idEvaluacion=${idEvaluacion}`}
               className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold rounded-xl border border-white/20 shadow-md shadow-blue-900/30 transition-all cursor-pointer active:scale-95"
             >
@@ -717,6 +719,7 @@ const EvaluacionDetalleDirector = () => {
 
               {/* Botón Acción Evaluar */}
               <Link
+                prefetch={false}
                 href={`/directores/evaluaciones-docentes/evaluacion/evaluar-docente?id=${idEvaluacion}`}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer shrink-0"
                 title="Evaluar a un docente"
@@ -825,6 +828,7 @@ const EvaluacionDetalleDirector = () => {
                         )}
 
                         <Link
+                          prefetch={false}
                           href={`/directores/evaluaciones-docentes/evaluacion/evaluar-docente?id=${idEvaluacion}`}
                           className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
                           title="Evaluar docente de esta institución"
@@ -920,6 +924,7 @@ const EvaluacionDetalleDirector = () => {
                                     <td className="px-4 py-3 whitespace-nowrap text-center">
                                       <div className="flex items-center justify-center gap-1.5">
                                         <Link
+                                          prefetch={false}
                                           href={evalUrl}
                                           className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                                             docente.isEvaluated
@@ -931,6 +936,7 @@ const EvaluacionDetalleDirector = () => {
                                         </Link>
                                         {docente.isEvaluated && (
                                           <Link
+                                            prefetch={false}
                                             href={reporteUrl}
                                             className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
                                           >
@@ -1018,6 +1024,7 @@ const EvaluacionDetalleDirector = () => {
                         <td className="px-6 py-4 whitespace-nowrap text-center">
                           <div className="flex items-center justify-center gap-2">
                             <Link
+                              prefetch={false}
                               href={evalUrl}
                               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors ${
                                 docente.isEvaluated
@@ -1030,6 +1037,7 @@ const EvaluacionDetalleDirector = () => {
 
                             {docente.isEvaluated && (
                               <Link
+                                prefetch={false}
                                 href={reporteUrl}
                                 className="px-3 py-1.5 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
                               >

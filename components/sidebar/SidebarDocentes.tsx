@@ -78,6 +78,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
 
             <div className={styles.menuContainer}>
               <Link
+                prefetch={false}
                 href="/mi-cuenta"
                 className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
               >
@@ -108,6 +109,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
                   <ul className={`${styles.submenu} ${openDropdown === 'seguimiento' ? styles.show : ''}`}>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/docentes/evaluaciones"
                         className={`${styles.submenuLink} ${router.pathname.includes('/docentes/evaluaciones') ? styles.activeLink : ''}`}
                         title={getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
@@ -120,6 +122,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
                 </div>
               ) : (
                 <Link
+                  prefetch={false}
                   href="/docentes/evaluaciones"
                   className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/evaluaciones') ? styles.activeLink : ''}`}
                   title={getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
@@ -153,6 +156,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
                   <ul className={`${styles.submenu} ${openDropdown === 'estudiantes' ? styles.show : ''}`}>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/docentes/estudiantes"
                         className={`${styles.submenuLink} ${router.pathname.includes('/docentes/estudiantes') ? styles.activeLink : ''}`}
                         title={getLabel('docente_estudiantes', 'Mis Estudiantes')}
@@ -165,6 +169,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
                 </div>
               ) : (
                 <Link
+                  prefetch={false}
                   href="/docentes/estudiantes"
                   className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/estudiantes') ? styles.activeLink : ''}`}
                   title={getLabel('docente_estudiantes', 'Mis Estudiantes')}

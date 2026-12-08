@@ -120,6 +120,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
             <div className={styles.sectionHeader}>{getLabel('sidebar_seccionPrincipal', 'Principal')}</div>
 
             <Link
+              prefetch={false}
               href="/mi-cuenta"
               className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
               title={getLabel('especialista_miCuenta', 'Mi cuenta')}
@@ -155,6 +156,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                       <>
                         <li>
                           <Link
+                            prefetch={false}
                             href="/especialistas/evaluaciones-director"
                             className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/evaluaciones-director') ? styles.activeLink : ''}`}
                             title={getLabel('especialista_directivos_seguimiento', 'Seguimiento y retroalimentación')}
@@ -164,6 +166,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                         </li>
                         <li>
                           <Link
+                            prefetch={false}
                             href="/especialistas/cobertura-curricular"
                             className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/cobertura-curricular') ? styles.activeLink : ''}`}
                             title={getLabel('especialista_directivos_cobertura', 'Cobertura curricular')}
@@ -175,6 +178,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                     )}
                     <li>
                       <Link
+                        prefetch={false}
                         href="/especialistas/agregar-directores"
                         className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/agregar-directores') ? styles.activeLink : ''}`}
                         title={getLabel('especialista_directivos_crear', 'Crear directivo')}
@@ -204,6 +208,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                     <li className={styles.flyoutHeader}>{getLabel('especialista_docentes', 'Docentes')}</li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/admin/docentes/usuarios"
                         className={`${styles.submenuLink} ${router.pathname.includes('/admin/docentes/usuarios') ? styles.activeLink : ''}`}
                         title={getLabel('especialista_docentes_usuarios', 'Usuarios')}
@@ -213,6 +218,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                     </li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/especialistas/autoreporte"
                         className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/autoreporte') ? styles.activeLink : ''}`}
                         title={getLabel('especialista_autorreporte', 'Autorreporte')}
@@ -242,6 +248,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                     <li className={styles.flyoutHeader}>{getLabel('especialista_estudiantes', 'Estudiantes')}</li>
                     <li>
                       <Link
+                        prefetch={false}
                         href="/especialistas/evaluaciones"
                         className={`${styles.submenuLink} ${router.pathname.includes('/especialistas/evaluaciones') ? styles.activeLink : ''}`}
                         title={getLabel('especialista_estudiantes_seguimiento', 'Seguimiento de aprendizaje')}
@@ -252,6 +259,7 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
                     {canSeeMatriz && (
                       <li>
                         <Link
+                          prefetch={false}
                           href="/admin/matriz-resultados"
                           className={`${styles.submenuLink} ${router.pathname.includes('/admin/matriz-resultados') ? styles.activeLink : ''}`}
                           title={getLabel('especialista_estudiantes_matriz', 'Matriz de Resultados')}

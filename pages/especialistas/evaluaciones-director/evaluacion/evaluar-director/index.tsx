@@ -88,6 +88,7 @@ const EvaluarDirector = () => {
                 <div className={styles.headerTop}>
                   <div className={styles.headerLeft}>
                     <Link
+                      prefetch={false}
                       href={`/especialistas/evaluaciones-director/evaluacion/${evaluacionId}`}
                       className={styles.backLink}
                     >

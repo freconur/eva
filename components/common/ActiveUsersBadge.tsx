@@ -8,7 +8,7 @@ interface Props {
 }
 
 export const ActiveUsersBadge: React.FC<Props> = ({ className, showAlways = true }) => {
-  const { activeUsers, isLoading } = useActiveUsers(60000); // Actualiza cada 60s
+  const { activeUsers, isLoading } = useActiveUsers(180000); // Actualiza cada 3 min cuando la pestaña está activa
 
   if (!showAlways && activeUsers === 0 && !isLoading) {
     return null;
@@ -17,7 +17,7 @@ export const ActiveUsersBadge: React.FC<Props> = ({ className, showAlways = true
   return (
     <div
       className={`${styles.badgeContainer} ${className || ''}`}
-      title="Usuarios navegando en la plataforma (Google Analytics en tiempo real, actualizado cada minuto)"
+      title="Usuarios navegando en la plataforma (Google Analytics en tiempo real, actualizado cada 3 minutos)"
     >
       <div className={styles.pulseWrapper}>
         <span className={styles.pulsePing} />

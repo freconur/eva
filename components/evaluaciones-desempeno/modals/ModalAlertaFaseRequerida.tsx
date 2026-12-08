@@ -113,6 +113,7 @@ export const ModalAlertaFaseRequerida: React.FC<ModalAlertaFaseRequeridaProps> =
 
           {detailUrl && (
             <Link
+              prefetch={false}
               href={detailUrl}
               onClick={onClose}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-md shadow-amber-600/20 transition-all cursor-pointer"

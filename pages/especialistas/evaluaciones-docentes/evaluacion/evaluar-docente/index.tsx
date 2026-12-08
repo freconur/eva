@@ -97,6 +97,7 @@ const EvaluarDocenteEspecialista = () => {
             </div>
             <div>
               <Link
+                prefetch={false}
                 href="/especialistas/evaluaciones-docentes"
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer"
               >
@@ -121,6 +122,7 @@ const EvaluarDocenteEspecialista = () => {
                 <div className={styles.headerTop}>
                   <div className={styles.headerLeft}>
                     <Link
+                      prefetch={false}
                       href={`/especialistas/evaluaciones-docentes/evaluacion/${evaluacionId}`}
                       className={styles.backLink}
                     >

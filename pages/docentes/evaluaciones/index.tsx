@@ -4,9 +4,9 @@ import { useAgregarEvaluaciones } from "@/features/hooks/useAgregarEvaluaciones"
 import Image from "next/image";
 import Link from "next/link";
 import React, { useEffect, useState, useMemo, useRef } from "react";
-import primaria from "../../../assets/primaria.png";
-import secundaria from "../../../assets/secundaria.png";
-import inicial from "../../../assets/inicial.png";
+import primaria from "../../../assets/primaria.webp";
+import secundaria from "../../../assets/secundaria.webp";
+import inicial from "../../../assets/inicial.webp";
 import {
   RiLoader4Line,
   RiArrowRightLine,
@@ -802,6 +802,7 @@ const Evaluaciones = () => {
                             <div className={styles.qaTableCellTitle}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                                 <Link
+                                  prefetch={false}
                                   href={`${basePath}?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                   className={styles.qaTableTitleLink}
                                 >
@@ -837,6 +838,7 @@ const Evaluaciones = () => {
                               {isAbierta ? (
                                 <>
                                   <Link
+                                    prefetch={false}
                                     href={`${basePath}/evaluar-estudiante?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                     className={styles.qaTableBtnEvaluar}
                                     title="Evaluar estudiantes"
@@ -846,6 +848,7 @@ const Evaluaciones = () => {
                                   </Link>
 
                                   <Link
+                                    prefetch={false}
                                     href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                     className={styles.qaTableBtnReporte}
                                     title="Ver reporte"
@@ -857,6 +860,7 @@ const Evaluaciones = () => {
                               ) : (
                                 <>
                                   <Link
+                                    prefetch={false}
                                     href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                     className={styles.qaTableBtnReporteFull}
                                     title="Ver resultados y estadísticas"
@@ -876,6 +880,7 @@ const Evaluaciones = () => {
                               )}
 
                               <Link
+                                prefetch={false}
                                 href={`${basePath}?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                 className={styles.qaTableBtnDetalle}
                                 title="Ver detalles de la prueba"
@@ -986,6 +991,7 @@ const Evaluaciones = () => {
                       {isAbierta ? (
                         <>
                           <Link
+                            prefetch={false}
                             href={`${basePath}/evaluar-estudiante?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                             className={styles.qaBtnEvaluar}
                           >
@@ -994,6 +1000,7 @@ const Evaluaciones = () => {
                           </Link>
 
                           <Link
+                            prefetch={false}
                             href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                             className={styles.qaBtnReporte}
                           >
@@ -1004,6 +1011,7 @@ const Evaluaciones = () => {
                       ) : (
                         <>
                           <Link
+                            prefetch={false}
                             href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                             className={styles.qaBtnReporteFull}
                           >
@@ -1022,6 +1030,7 @@ const Evaluaciones = () => {
                       )}
 
                       <Link
+                        prefetch={false}
                         href={`${basePath}?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                         className={styles.qaBtnDetalle}
                         title="Ver detalles generales de la prueba"
@@ -1182,6 +1191,7 @@ const Evaluaciones = () => {
                       <div className={styles.levelsGrid}>
                         {level.levels.map((subLevel) => (
                           <Link
+                            prefetch={false}
                             key={subLevel.number}
                             href={level.href}
                             className={styles.levelCard}

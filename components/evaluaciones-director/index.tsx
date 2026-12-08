@@ -46,12 +46,12 @@ const EvaluacionesDirector = () => {
                   return (
                     <tr key={index} className='h-[60px] hover:bg-blue-100 duration-300 cursor-pointer'>
                       <td className='uppercase text-slate-500 pl-1 md:pl-2 px-1 text-center'>
-                        <Link href={`/directores/evaluaciones/evaluacion/${eva.id}`}>
+                        <Link prefetch={false} href={`/directores/evaluaciones/evaluacion/${eva.id}`}>
                           {index + 1}
                         </Link>
                       </td>
                       <td className='uppercase text-slate-500 pl-1 md:pl-2 px-1 text-left'>
-                        <Link href={`/directores/evaluaciones/evaluacion/${eva.id}`}>
+                        <Link prefetch={false} href={`/directores/evaluaciones/evaluacion/${eva.id}`}>
                           {eva.nombre}
                         </Link>
                       </td>

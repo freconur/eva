@@ -69,7 +69,7 @@ const TablaMaestroUsuarios = ({ docentesDeDirectores, rol }: TablaUsuariosProps)
 				</form>
 
 				{Object.keys(dataDocenteMaster).length > 0 ? (
-					<Link 
+					<Link prefetch={false} 
 					href={`/especialistas/cobertura-curricular-master/curricular/evaluar-curricula?idDocente=${dataDocenteMaster.dni}`} className={styles.resultadoBusqueda}>
 						<h3>Resultado de la búsqueda</h3>
 						<p><strong>DNI:</strong> {dataDocenteMaster.dni}</p>

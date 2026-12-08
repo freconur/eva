@@ -32,12 +32,12 @@ const TablasEvaluacionesDocentes = ({ evaluacionCurricular }: TablasEvaluaciones
               return (
                 <tr key={index} className={styles.tableRow}>
                   <td className={styles.tableCell}>
-                    <Link href="" className={styles.tableLink}>
+                    <Link prefetch={false} href="" className={styles.tableLink}>
                       {index + 1}
                     </Link>
                   </td>
                   <td className={styles.tableCell}>
-                    <Link href="" className={styles.tableLink}>
+                    <Link prefetch={false} href="" className={styles.tableLink}>
                       {evaluacion.name?.toUpperCase()}
                     </Link>
                   </td>
@@ -45,7 +45,7 @@ const TablasEvaluacionesDocentes = ({ evaluacionCurricular }: TablasEvaluaciones
                     <Link href={`/${convertRolToPath(rol)}/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
                   </td> */}
                   <td>
-                    <Link href={`/directores/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
+                    <Link prefetch={false} href={`/directores/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
                   </td>
                   {/*  <td className={styles.tableCell}>
                               <div className={styles.tableActions}>

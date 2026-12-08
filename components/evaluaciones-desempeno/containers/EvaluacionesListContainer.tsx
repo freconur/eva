@@ -399,6 +399,7 @@ export const EvaluacionesListContainer: React.FC<EvaluacionesListContainerProps>
 
                     <td className="px-6 py-4">
                       <Link
+                        prefetch={false}
                         href={detailUrl}
                         className="text-sm font-semibold text-blue-600 hover:text-blue-800 hover:underline transition-colors block"
                       >
@@ -462,6 +463,7 @@ export const EvaluacionesListContainer: React.FC<EvaluacionesListContainerProps>
                       <td className="px-6 py-4 whitespace-nowrap text-center">
                         <div className="flex items-center justify-center gap-2">
                           <Link
+                            prefetch={false}
                             href={detailUrl}
                             className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
                             title="Configurar / Monitorear"

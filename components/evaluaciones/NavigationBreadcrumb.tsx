@@ -23,7 +23,7 @@ const NavigationBreadcrumb: React.FC<NavigationBreadcrumbProps> = ({
         {items.map((item, index) => (
           <li key={index} className={styles.breadcrumbItem}>
             {item.href && !item.isActive ? (
-              <Link href={item.href} className={styles.breadcrumbLink}>
+              <Link prefetch={false} href={item.href} className={styles.breadcrumbLink}>
                 {item.label}
               </Link>
             ) : (

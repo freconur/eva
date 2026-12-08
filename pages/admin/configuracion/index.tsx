@@ -132,7 +132,7 @@ const ConfiguracionPage = () => {
               Gestiona los colores principales de la marca, los estilos de los botones y logotipos del portal.
             </p>
           </div>
-          <Link href="/admin/configuracion/personalizacion" className="text-sm font-semibold text-violet-600 hover:text-violet-700 transition-colors">
+          <Link prefetch={false} href="/admin/configuracion/personalizacion" className="text-sm font-semibold text-violet-600 hover:text-violet-700 transition-colors">
             Personalizar Marca →
           </Link>
         </div>
@@ -188,7 +188,7 @@ const ConfiguracionPage = () => {
               Configura globalmente los permisos de exportación (Excel, PDF) y descargas visibles para Directores y Especialistas.
             </p>
           </div>
-          <Link href="/admin/configuracion/personalizacion?section=acciones" className="text-sm font-semibold text-amber-600 hover:text-amber-700 transition-colors">
+          <Link prefetch={false} href="/admin/configuracion/personalizacion?section=acciones" className="text-sm font-semibold text-amber-600 hover:text-amber-700 transition-colors">
             Configurar Permisos →
           </Link>
         </div>
@@ -204,7 +204,7 @@ const ConfiguracionPage = () => {
               Gestiona y notifica en tiempo real los nuevos despliegues a los usuarios conectados para que actualicen su navegador sin perder datos.
             </p>
           </div>
-          <Link href="/admin/configuracion/actualizaciones" className="text-sm font-semibold text-emerald-600 hover:text-emerald-700 transition-colors">
+          <Link prefetch={false} href="/admin/configuracion/actualizaciones" className="text-sm font-semibold text-emerald-600 hover:text-emerald-700 transition-colors">
             Gestionar Versiones →
           </Link>
         </div>

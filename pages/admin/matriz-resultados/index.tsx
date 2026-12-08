@@ -328,6 +328,7 @@ const MatrizResultadosPage = () => {
             No cuentas con permisos habilitados para visualizar la Matriz de Resultados. Solicita acceso al administrador del sistema.
           </p>
           <Link
+            prefetch={false}
             href="/mi-cuenta"
             className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
           >
@@ -349,6 +350,7 @@ const MatrizResultadosPage = () => {
         <header className={styles.header}>
           <nav className={styles.breadcrumb}>
             <Link
+              prefetch={false}
               href={Number(rawRol) === 1 ? '/especialistas/evaluaciones' : '/admin/evaluaciones'}
               className={styles.breadcrumbItem}
             >

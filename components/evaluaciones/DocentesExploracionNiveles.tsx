@@ -20,9 +20,9 @@ import {
 import { FaGraduationCap, FaChalkboardTeacher, FaChild, FaStar } from 'react-icons/fa';
 import { MdSchool } from 'react-icons/md';
 import { PiFilesFill } from 'react-icons/pi';
-import primariaImg from '@/assets/primaria.png';
-import secundariaImg from '@/assets/secundaria.png';
-import inicialImg from '@/assets/inicial.png';
+import primariaImg from '@/assets/primaria.webp';
+import secundariaImg from '@/assets/secundaria.webp';
+import inicialImg from '@/assets/inicial.webp';
 import { getCategoriasParaGrado, getNivelFromGrado, especialidad } from '@/fuctions/categorias';
 import { getMonthName, currentYear } from '@/fuctions/dates';
 import EvaluacionScopeBadge from '@/components/evaluaciones/EvaluacionScopeBadge';
@@ -819,6 +819,7 @@ export const DocentesExploracionNiveles: React.FC<DocentesExploracionNivelesProp
 
                       <div className={styles.evalCardFooter}>
                         <Link
+                          prefetch={false}
                           href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                           className={styles.btnReporte}
                           title="Ver reporte y resultados"
@@ -829,6 +830,7 @@ export const DocentesExploracionNiveles: React.FC<DocentesExploracionNivelesProp
 
                         {!isCerrada ? (
                           <Link
+                            prefetch={false}
                             href={`${basePath}?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                             className={styles.btnEvaluar}
                             title="Comenzar a calificar estudiantes"
@@ -901,6 +903,7 @@ export const DocentesExploracionNiveles: React.FC<DocentesExploracionNivelesProp
                           <td>
                             <div className={styles.tableActionsCell}>
                               <Link
+                                prefetch={false}
                                 href={`${basePath}/reporte?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                 className={styles.btnReporte}
                               >
@@ -909,6 +912,7 @@ export const DocentesExploracionNiveles: React.FC<DocentesExploracionNivelesProp
                               </Link>
                               {!isCerrada ? (
                                 <Link
+                                  prefetch={false}
                                   href={`${basePath}?idExamen=${eva.id}&grado=${eva.grado}&categoria=${eva.categoria}`}
                                   className={styles.btnEvaluar}
                                 >

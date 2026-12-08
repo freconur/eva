@@ -622,6 +622,7 @@ const EvaluacionDetalleEspecialista = () => {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Link
+              prefetch={false}
               href={`/admin/especialistas/evaluaciones-especialistas/evaluacion/reporte?idEvaluacion=${idEvaluacion}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 shadow-xs transition-all backdrop-blur-sm cursor-pointer"
               title="Ver reporte por UGEL y analíticas consolidadas"
@@ -1048,6 +1049,7 @@ const EvaluacionDetalleEspecialista = () => {
                                     <td className="px-4 py-3 whitespace-nowrap text-center">
                                       <div className="flex items-center justify-center gap-2">
                                         <Link
+                                          prefetch={false}
                                           href={evalUrl}
                                           className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
                                             especialista.isEvaluated
@@ -1060,6 +1062,7 @@ const EvaluacionDetalleEspecialista = () => {
 
                                         {especialista.isEvaluated && (
                                           <Link
+                                            prefetch={false}
                                             href={reporteUrl}
                                             className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
                                           >
@@ -1161,6 +1164,7 @@ const EvaluacionDetalleEspecialista = () => {
                           <td className="px-6 py-4 whitespace-nowrap text-center">
                             <div className="flex items-center justify-center gap-2">
                               <Link
+                                prefetch={false}
                                 href={evalUrl}
                                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors ${
                                   especialista.isEvaluated
@@ -1173,6 +1177,7 @@ const EvaluacionDetalleEspecialista = () => {
 
                               {especialista.isEvaluated && (
                                 <Link
+                                  prefetch={false}
                                   href={reporteUrl}
                                   className="px-3 py-1.5 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
                                 >

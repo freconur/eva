@@ -60,6 +60,7 @@ const AutoreporteEspecialista = () => {
                                         </td>
                                         <td className={styles.tableCell}>
                                             <Link
+                                                prefetch={false}
                                                 href={`/admin/especialistas/evaluaciones-especialistas/evaluacion/evaluar-especialista?id=${evaluacion.id}`}
                                                 className={styles.viewButton}
                                             >

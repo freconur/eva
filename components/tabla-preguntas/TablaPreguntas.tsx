@@ -382,6 +382,7 @@ const TablaPreguntas: React.FC<TablaPreguntasProps> = ({
           <td>
             {showEditButton && linkToEdit && estudiante.dni ? (
               <Link
+                prefetch={false}
                 href={`${linkToEdit}&idEstudiante=${estudiante.dni}`}
                 className={styles.studentLink}
                 onClick={(e) => {

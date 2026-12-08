@@ -839,7 +839,7 @@ const PersonalizacionMarcaPage = () => {
       activeSection === 'sidebar' ? 'max-w-[1720px] w-full' : 'max-w-7xl'
     }`}>
       <div className="mb-6">
-        <Link 
+        <Link prefetch={false} 
           href="/admin/configuracion" 
           className="text-sm font-semibold text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1"
         >

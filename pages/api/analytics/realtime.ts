@@ -17,7 +17,7 @@ let memoryCache: {
   lastUpdated: number;
 } | null = null;
 
-const CACHE_DURATION_MS = 60 * 1000; // 60 segundos = 1 minuto
+const CACHE_DURATION_MS = 120 * 1000; // 2 minutos
 
 export default async function handler(
   req: NextApiRequest,
@@ -30,8 +30,9 @@ export default async function handler(
 
   const now = Date.now();
 
-  // 1. Si tenemos datos en caché de menos de 1 minuto, responder inmediatamente sin llamar a Google
+  // 1. Si tenemos datos en caché vigentes, responder inmediatamente sin llamar a Google
   if (memoryCache && (now - memoryCache.lastUpdated < CACHE_DURATION_MS)) {
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
     return res.status(200).json({
       activeUsers: memoryCache.activeUsers,
       cached: true,
@@ -75,12 +76,13 @@ export default async function handler(
 
     const activeUsers = parseInt(response.rows?.[0]?.metricValues?.[0]?.value || '0', 10);
 
-    // Guardar en la caché de 1 minuto
+    // Guardar en caché
     memoryCache = {
       activeUsers,
       lastUpdated: now,
     };
 
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
     return res.status(200).json({
       activeUsers,
       cached: false,

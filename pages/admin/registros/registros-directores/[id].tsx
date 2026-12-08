@@ -36,7 +36,7 @@ const { getDocentesDeDirectores } = useRegistros()
                 return (
                   <tr key={index} className='h-[60px] hover:bg-blue-100 duration-100 cursor-pointer'>
                     <td className='uppercase text-slate-500 pl-1 md:pl-2 px-1 text-center'>
-                      <Link href={``}>
+                      <Link prefetch={false} href={``}>
                       {index + 1}
                       </Link>
                       </td>

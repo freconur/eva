@@ -158,6 +158,7 @@ const Evaluacion = () => {
                       </button>
                     )}
                     <Link
+                      prefetch={false}
                       href={`reporte?id=${currentUserData.dni}&idEvaluacion=${route.query.id}`}
                       className={styles.reportButton}
                     >
