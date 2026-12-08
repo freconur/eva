@@ -204,4 +204,59 @@ describe('seccionAnalyticsUtils', () => {
       },
     });
   });
+
+  it('calcula cuántos estudiantes únicos lograron Autonomía y cuántos no en el bloque', () => {
+    const categorias = [
+      { id: 'c1', nombre: 'Instructivo', desde: 1, hasta: 2, color: '#3b82f6' },
+    ];
+    const etapas3 = [
+      { key: 'edi', label: 'EDI' },
+      { key: 'ep1', label: 'EP1' },
+      { key: 'ep2', label: 'EP2' },
+    ];
+    const alumnos = [
+      // Logra Autonomía (3 aciertos en ambas preguntas -> 2/2 = 100%)
+      {
+        dni: '1',
+        etapas: {
+          edi: { actuacionesResultados: { 1: 2, 2: 2 } },
+          ep1: { actuacionesResultados: { 1: 2, 2: 2 } },
+          ep2: { actuacionesResultados: { 1: 2, 2: 2 } },
+        },
+      },
+      // Solo logra Autonomía en preg 1 (1/2 = 50% < 85% -> no logra en bloque)
+      {
+        dni: '2',
+        etapas: {
+          edi: { actuacionesResultados: { 1: 2, 2: 1 } },
+          ep1: { actuacionesResultados: { 1: 2, 2: 1 } },
+          ep2: { actuacionesResultados: { 1: 2, 2: 1 } },
+        },
+      },
+      // Sin etapas en etapas3 -> no debe contarse
+      {
+        dni: '3',
+        etapas: {},
+      },
+    ] as any;
+
+    const statsMap = buildAulaCategoriasStatsMap(
+      categorias,
+      catalogo,
+      {
+        1: { autonomia: 2, total: 2 },
+        2: { autonomia: 1, total: 2 },
+      },
+      alumnos,
+      etapas3
+    );
+
+    expect(statsMap.c1.estudiantesAutonomia).toEqual({
+      totalEstudiantes: 2,
+      lograronAutonomia: 1,
+      noLograronAutonomia: 1,
+      porcentajeLograron: 50,
+      porcentajeNoLograron: 50,
+    });
+  });
 });

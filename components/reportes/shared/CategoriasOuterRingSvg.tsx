@@ -69,12 +69,21 @@ export interface CategoriaNivelesCounts {
   autonomia: number;
 }
 
+export interface OuterCategoriaEstudiantesAutonomiaStats {
+  totalEstudiantes: number;
+  lograronAutonomia: number;
+  noLograronAutonomia: number;
+  porcentajeLograron: number;
+  porcentajeNoLograron: number;
+}
+
 export interface OuterCategoriaAutonomiaStats {
   totalPreguntas: number;
   enAutonomia: number;
   porcentajeAutonomia: number;
   porcentajeRestante: number;
   nivelesCounts?: CategoriaNivelesCounts;
+  estudiantesAutonomia?: OuterCategoriaEstudiantesAutonomiaStats;
 }
 
 export interface OuterCategoriaSector {
@@ -451,7 +460,10 @@ export const CategoriasOuterRingSvg = React.memo<CategoriasOuterRingSvgProps>(
     const etapasKey = etapasEvaluadas.map((e) => e.key).join('|');
     const statsKey = statsByCategoryId
       ? Object.entries(statsByCategoryId)
-          .map(([id, s]) => `${id}:${s.enAutonomia}/${s.totalPreguntas}`)
+          .map(
+            ([id, s]) =>
+              `${id}:${s.enAutonomia}/${s.totalPreguntas}:${s.estudiantesAutonomia?.lograronAutonomia ?? ''}/${s.estudiantesAutonomia?.totalEstudiantes ?? ''}`
+          )
           .join('|')
       : '';
 
@@ -1747,6 +1759,36 @@ export const CategoriaPopupOverlay = React.memo<CategoriaPopupOverlayProps>(
               </div>
             </div>
 
+            {isAula &&
+              activeData.stats.estudiantesAutonomia &&
+              activeData.stats.estudiantesAutonomia.totalEstudiantes > 0 && (
+                <div
+                  data-testid="diana-categoria-tooltip-estudiantes-autonomia"
+                  className="flex flex-col gap-1 text-[10.5px] bg-slate-800/80 rounded-lg px-2 py-1.5 border border-slate-700/70"
+                  title="Estudiantes que lograron Autonomía en al menos el 85% de las preguntas del bloque"
+                >
+                  <div className="text-slate-300 font-semibold">
+                    Estudiantes ({activeData.stats.estudiantesAutonomia.totalEstudiantes}):
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-emerald-300 font-bold">
+                      {activeData.stats.estudiantesAutonomia.lograronAutonomia}{' '}
+                      {activeData.stats.estudiantesAutonomia.lograronAutonomia === 1
+                        ? 'logró'
+                        : 'lograron'}{' '}
+                      ({activeData.stats.estudiantesAutonomia.porcentajeLograron}%)
+                    </span>
+                    <span className="text-rose-400 font-bold">
+                      {activeData.stats.estudiantesAutonomia.noLograronAutonomia}{' '}
+                      {activeData.stats.estudiantesAutonomia.noLograronAutonomia === 1
+                        ? 'no logró'
+                        : 'no lograron'}{' '}
+                      ({activeData.stats.estudiantesAutonomia.porcentajeNoLograron}%)
+                    </span>
+                  </div>
+                </div>
+              )}
+
             {ringMode === 'acumulado' && activeData.stats.nivelesCounts && (
               <div
                 data-testid="diana-categoria-acumulado-breakdown"
@@ -1979,6 +2021,40 @@ export const CategoriasResumenPanel = React.memo<CategoriasResumenPanelProps>(
             </span>
           )}
         </div>
+
+        {scopeMode === 'aula' &&
+          stats.estudiantesAutonomia &&
+          stats.estudiantesAutonomia.totalEstudiantes > 0 && (
+            <div
+              data-testid="diana-categoria-estudiantes-autonomia"
+              className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/80"
+              title="Estudiantes que lograron Autonomía en al menos el 85% de las preguntas del bloque"
+            >
+              <span className="font-semibold text-slate-600">
+                Estudiantes ({stats.estudiantesAutonomia.totalEstudiantes}):
+              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-md px-1.5 py-0.5">
+                  <span>
+                    {stats.estudiantesAutonomia.lograronAutonomia}{' '}
+                    {stats.estudiantesAutonomia.lograronAutonomia === 1 ? 'logró' : 'lograron'} Autonomía
+                  </span>
+                  <span className="text-emerald-600/80 font-semibold">
+                    ({stats.estudiantesAutonomia.porcentajeLograron}%)
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 border border-rose-200/80 rounded-md px-1.5 py-0.5">
+                  <span>
+                    {stats.estudiantesAutonomia.noLograronAutonomia}{' '}
+                    {stats.estudiantesAutonomia.noLograronAutonomia === 1 ? 'no logró' : 'no lograron'}
+                  </span>
+                  <span className="text-rose-600/80 font-semibold">
+                    ({stats.estudiantesAutonomia.porcentajeNoLograron}%)
+                  </span>
+                </span>
+              </div>
+            </div>
+          )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {orderedLevels.map((lvl) => {

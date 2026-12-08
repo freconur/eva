@@ -325,11 +325,30 @@ describe('DirectorSeccionRadarChart', () => {
     expect(screen.getByTestId('diana-categoria-sector-cat-num')).toBeInTheDocument();
 
     // Regla Opción A en cat-num: act 1 (4/5 Aut) + act 2 (0/5 Aut) = 4/10 = 40% Autonomía y 60% Restante
+    // Y desglose de estudiantes únicos: 0/5 lograron en ambas preguntas del bloque
+    fireEvent.mouseEnter(screen.getByTestId('diana-categoria-sector-cat-num'));
+    const estudiantesHover = screen.getByTestId('diana-categoria-estudiantes-autonomia');
+    expect(estudiantesHover).toHaveTextContent('Estudiantes (5):');
+    expect(estudiantesHover).toHaveTextContent(/0 lograron Autonomía\s*\(0%\)/);
+    expect(estudiantesHover).toHaveTextContent(/5 no lograron\s*\(100%\)/);
+    fireEvent.mouseLeave(screen.getByTestId('diana-categoria-sector-cat-num'));
+
     fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-num'));
     const panelClaro = screen.getByTestId('detalle-categorias-resumen-panel');
     expect(panelClaro).toHaveTextContent('Conteo y Suma');
     expect(panelClaro).toHaveTextContent('40%');
     expect(panelClaro).toHaveTextContent('60%');
+    const estudiantesPanelNum = screen.getByTestId('diana-categoria-estudiantes-autonomia');
+    expect(estudiantesPanelNum).toHaveTextContent('Estudiantes (5):');
+    expect(estudiantesPanelNum).toHaveTextContent('0 lograron Autonomía');
+    expect(estudiantesPanelNum).toHaveTextContent('5 no lograron');
+
+    // En cat-mult (preg 3): 4 estudiantes lograron Autonomía (80%) y 1 no logró (20%)
+    fireEvent.click(screen.getByTestId('diana-categoria-sector-cat-mult'));
+    const estudiantesPanelMult = screen.getByTestId('diana-categoria-estudiantes-autonomia');
+    expect(estudiantesPanelMult).toHaveTextContent('Estudiantes (5):');
+    expect(estudiantesPanelMult).toHaveTextContent('4 lograron Autonomía');
+    expect(estudiantesPanelMult).toHaveTextContent('1 no logró');
 
     // Botón de fórmula con texto de nivel aula
     fireEvent.click(screen.getByTestId('diana-categoria-formula-info-btn'));

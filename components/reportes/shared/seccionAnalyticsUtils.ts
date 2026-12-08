@@ -3,7 +3,14 @@ import type {
   EstudianteEvolutivo,
 } from '@/components/reportes/estudiante/useDocenteEvolucionEstudiantes';
 import type { CategoriaHabilidadRango } from '@/features/types/types';
-import type { OuterCategoriaAutonomiaStats } from './CategoriasOuterRingSvg';
+import type {
+  OuterCategoriaAutonomiaStats,
+  OuterCategoriaEstudiantesAutonomiaStats,
+} from './CategoriasOuterRingSvg';
+import {
+  determinarNivelActuacion,
+  type NivelActuacionItem,
+} from '@/features/utils/nivelesActuacion';
 import { converSeccion } from '@/fuctions/regiones';
 
 export interface SeccionEtapaDetalle {
@@ -205,10 +212,84 @@ export function buildSeccionesDetalleListForDocente({
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
+const CATEGORIA_ESTUDIANTE_AUTONOMIA_UMBRAL_PCT = 85;
+
+/**
+ * Calcula cuántos estudiantes únicos de un conjunto alcanzaron Autonomía en el bloque
+ * (>= 85% de las preguntas del bloque en nivel Autonomía) y cuántos aún no lo logran.
+ */
+function computeCategoriaEstudiantesAutonomiaStats(
+  matching: ActuacionCatalogoItem[],
+  estudiantes?: EstudianteEvolutivo[],
+  etapasEvaluadas?: { key: string }[],
+  nivelesActuacionGlobal?: NivelActuacionItem[]
+): OuterCategoriaEstudiantesAutonomiaStats | undefined {
+  if (
+    matching.length === 0 ||
+    !Array.isArray(estudiantes) ||
+    estudiantes.length === 0 ||
+    !Array.isArray(etapasEvaluadas) ||
+    etapasEvaluadas.length === 0
+  ) {
+    return undefined;
+  }
+
+  let totalEstudiantes = 0;
+  let lograronAutonomia = 0;
+
+  for (const student of estudiantes) {
+    const tieneEvaluacion = etapasEvaluadas.some((et) => Boolean(student.etapas?.[et.key]));
+    if (!tieneEvaluacion) continue;
+
+    totalEstudiantes++;
+    let preguntasEnAutonomia = 0;
+
+    for (const act of matching) {
+      let superadas = 0;
+      for (const et of etapasEvaluadas) {
+        if (student.etapas?.[et.key]?.actuacionesResultados?.[act.order] === 2) {
+          superadas++;
+        }
+      }
+      const nivel = determinarNivelActuacion(
+        superadas,
+        etapasEvaluadas.length,
+        nivelesActuacionGlobal
+      );
+      if (
+        nivel?.key === 'autonomia' ||
+        nivel?.nombre?.toLowerCase().includes('autonom')
+      ) {
+        preguntasEnAutonomia++;
+      }
+    }
+
+    const porcentajeEstudiante = (preguntasEnAutonomia / matching.length) * 100;
+    if (porcentajeEstudiante >= CATEGORIA_ESTUDIANTE_AUTONOMIA_UMBRAL_PCT) {
+      lograronAutonomia++;
+    }
+  }
+
+  if (totalEstudiantes === 0) return undefined;
+
+  const noLograronAutonomia = totalEstudiantes - lograronAutonomia;
+  const porcentajeLograron = Math.round((lograronAutonomia / totalEstudiantes) * 100);
+  const porcentajeNoLograron = 100 - porcentajeLograron;
+
+  return {
+    totalEstudiantes,
+    lograronAutonomia,
+    noLograronAutonomia,
+    porcentajeLograron,
+    porcentajeNoLograron,
+  };
+}
+
 /**
  * Calcula las estadísticas del anillo exterior de categorías para un aula/sección
  * usando el acumulado de registros alumno-pregunta en nivel Autonomía sobre el total
- * de evaluados en las preguntas del bloque (Opción A: promedio real del aula).
+ * de evaluados en las preguntas del bloque (Opción A: promedio real del aula),
+ * y opcionalmente el desglose de estudiantes únicos que lograron Autonomía en el bloque.
  */
 export function buildAulaCategoriasStatsMap(
   categorias: CategoriaHabilidadRango[] | undefined,
@@ -222,7 +303,10 @@ export function buildAulaCategoriasStatsMap(
       por_desarrollo?: number;
       total: number;
     }
-  >
+  >,
+  estudiantes?: EstudianteEvolutivo[],
+  etapasEvaluadas?: { key: string }[],
+  nivelesActuacionGlobal?: NivelActuacionItem[]
 ): Record<string, OuterCategoriaAutonomiaStats> {
   if (!Array.isArray(categorias) || categorias.length === 0) return {};
 
@@ -252,6 +336,12 @@ export function buildAulaCategoriasStatsMap(
       totalRegistros > 0 ? Math.round((enAutonomia / totalRegistros) * 100) : 0;
     const porcentajeRestante =
       totalRegistros > 0 ? 100 - porcentajeAutonomia : 0;
+    const estudiantesAutonomia = computeCategoriaEstudiantesAutonomiaStats(
+      matching,
+      estudiantes,
+      etapasEvaluadas,
+      nivelesActuacionGlobal
+    );
 
     result[cat.id] = {
       totalPreguntas: totalRegistros,
@@ -264,6 +354,7 @@ export function buildAulaCategoriasStatsMap(
         consolidacion: enConsolidacion,
         autonomia: enAutonomia,
       },
+      ...(estudiantesAutonomia ? { estudiantesAutonomia } : {}),
     };
   }
   return result;

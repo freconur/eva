@@ -1157,9 +1157,19 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       buildAulaCategoriasStatsMap(
         categoriasHabilidadesActivas,
         catalogoActuaciones,
-        distribucionPorActuacionMap
+        distribucionPorActuacionMap,
+        targetEstudiantesComparativa,
+        comparativaEtapasEvaluadas,
+        nivelesActuacionGlobal
       ),
-    [categoriasHabilidadesActivas, catalogoActuaciones, distribucionPorActuacionMap]
+    [
+      categoriasHabilidadesActivas,
+      catalogoActuaciones,
+      distribucionPorActuacionMap,
+      targetEstudiantesComparativa,
+      comparativaEtapasEvaluadas,
+      nivelesActuacionGlobal,
+    ]
   );
 
   const hasComparativaCategoriaRing = useMemo(() => {

@@ -703,9 +703,19 @@ export const SeccionRadarChart: React.FC<SeccionRadarChartProps> = ({
       buildAulaCategoriasStatsMap(
         categoriasHabilidades,
         catalogoActuaciones,
-        distribucionPorActuacionMap
+        distribucionPorActuacionMap,
+        targetEstudiantes,
+        etapasParaGlobal,
+        nivelesActuacionGlobal
       ),
-    [categoriasHabilidades, catalogoActuaciones, distribucionPorActuacionMap]
+    [
+      categoriasHabilidades,
+      catalogoActuaciones,
+      distribucionPorActuacionMap,
+      targetEstudiantes,
+      etapasParaGlobal,
+      nivelesActuacionGlobal,
+    ]
   );
 
   const M = catalogoActuaciones.length;
