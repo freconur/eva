@@ -123,9 +123,13 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
 
   // Aplicar filtros de búsqueda, UGEL y Nivel
   const filteredDirectores = useMemo(() => {
+    if (!canChangeRegion && !userRegion) {
+      return [];
+    }
+
     let list = participatingDirectores;
 
-    const effectiveRegion = !canChangeRegion && userRegion ? String(userRegion) : regionFilter;
+    const effectiveRegion = !canChangeRegion ? String(userRegion) : regionFilter;
     if (effectiveRegion !== 'all') {
       list = list.filter((d) => String(d.region ?? '') === effectiveRegion);
     }

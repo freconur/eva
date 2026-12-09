@@ -1147,7 +1147,7 @@ const Reporte = () => {
       monthSelected={monthSelected}
       preguntasRespuestas={preguntasRespuestas}
       docentesMap={docentesMap}
-      canChangeRegion={isAdmin}
+      canChangeRegion={isPureAdmin}
       userRegion={userRegion}
       allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}

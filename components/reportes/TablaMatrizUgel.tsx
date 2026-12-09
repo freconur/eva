@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MdTableChart, MdKeyboardArrowDown, MdSearch, MdDownload, MdClose, MdRefresh } from 'react-icons/md';
 import { RiFileExcel2Line, RiLoader4Line } from 'react-icons/ri';
-import * as XLSX from 'xlsx';
 import styles from './TablaMatrizUgel.module.css';
 import { Evaluaciones, PreguntasRespuestas } from '@/features/types/types';
 
@@ -205,7 +204,7 @@ const TablaMatrizUgel: React.FC<TablaMatrizUgelProps> = ({
   };
 
   // Exportar matriz a Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!processedData || processedData.length === 0) return;
 
     const nivelesConfig = evaluacion?.nivelYPuntaje || [];
@@ -242,6 +241,7 @@ const TablaMatrizUgel: React.FC<TablaMatrizUgelProps> = ({
       return rowObj;
     });
 
+    const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Matriz UGEL');

@@ -87,7 +87,7 @@ const TablasEvaluaciones = ({ evaluacionCurricular }: TablasEvaluacionesProps) =
                     </Link>
                   </td>
                   {/* <td>
-                    <Link href={`/${convertRolToPath(rol)}/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
+                    <Link prefetch={false} href={`/${convertRolToPath(rol)}/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
                   </td> */}
                   <td>
                     <Link prefetch={false} href={`/admin/especialistas/cobertura-curricular/reporte?idCurricular=${evaluacion.id}`} className={styles.tableLink}>reporte</Link>
