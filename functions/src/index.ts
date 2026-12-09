@@ -53,6 +53,7 @@ export { startFullConsolidation } from './orchestrator';
 export { obtenerMetricasConsumo } from './obtenerMetricasConsumo';
 export { aggregateStudentEvaluationRealtime } from './aggregateStudentEvaluationRealtime';
 export { deleteStudentEvaluationRealtime } from './deleteStudentEvaluationRealtime';
+export { getUgelEvolucionConsolidado } from './getUgelEvolucionConsolidado';
 
 
 

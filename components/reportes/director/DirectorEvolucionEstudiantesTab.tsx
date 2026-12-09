@@ -337,6 +337,8 @@ export interface DirectorEvolucionEstudiantesTabProps {
   matrizConfigGrados?: Record<string, any>;
   evaluacionesDb?: any[];
   dniDirector: string | number;
+  regionUgel?: string | number;
+  canRefreshUgel?: boolean;
   nombreDirector?: string;
   nombreColegio?: string;
   currentEstudiantes: Estudiante[];
@@ -358,6 +360,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   matrizConfigGrados = {},
   evaluacionesDb = [],
   dniDirector,
+  regionUgel,
+  canRefreshUgel = false,
   nombreDirector = 'Director(a)',
   nombreColegio = 'Institución Educativa',
   currentEstudiantes = [],
@@ -373,6 +377,10 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   includePhotosInPdf = true,
   showCategoriasOuterRing = true,
 }) => {
+  const isUgelConsolidado = Boolean(
+    regionUgel !== undefined && regionUgel !== null && String(regionUgel).trim() !== ''
+  );
+
   // Hook evolutivo extendido con soporte para consultas globales del Director por dniDirector
   const {
     estudiantesEvolutivos,
@@ -381,12 +389,15 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     kpis,
     loading,
     error,
+    ugelConsolidadoUpdatedAt,
+    isRefreshingUgelConsolidado,
     refetch,
   } = useDocenteEvolucionEstudiantes({
     evaluacion,
     matrizConfigGrados,
     evaluacionesDb,
     dniDirector,
+    regionUgel,
     currentEstudiantes,
     docentesDeDirectores,
     yearSelected,
@@ -938,6 +949,26 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   ]);
 
   const comparativaSeries = useMemo<ComparativaRadarSeriesItem[]>(() => {
+    if (isUgelConsolidado) {
+      if (isComparativaGlobal) return [];
+      const globalAnalytics = seccionEtapasMetricasMap['__global__'];
+      const targetEtapas =
+        selectedEtapasComparativa.length > 0
+          ? selectedEtapasComparativa
+          : etapasConfiguradas;
+
+      return targetEtapas.map((etapa, idx) => {
+        const metrica = globalAnalytics?.etapas?.[etapa.key];
+        const color = SECTION_COLORS[idx % SECTION_COLORS.length];
+        return {
+          id: `__ugel__${etapa.key}`,
+          label: `${etapa.label} (${metrica?.promedioPuntaje ?? 0} pts)`,
+          color,
+          tasaLogroPorActuacion: metrica?.tasaLogroPorActuacion ?? {},
+        };
+      });
+    }
+
     const activeSecs = seccionesResumen.filter((sec) => activeCompareSections[sec.id] ?? false);
 
     if (isMultiEtapaComparativa) {
@@ -979,18 +1010,22 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     isMultiEtapaComparativa,
     seccionEtapasMetricasMap,
     selectedEtapasComparativa,
+    isUgelConsolidado,
+    isComparativaGlobal,
+    etapasConfiguradas,
   ]);
 
   const comparativaIeSeries = useMemo(() => {
-    if (!showIeBenchmark) return undefined;
+    if (!showIeBenchmark && !isUgelConsolidado) return undefined;
     const ieMetrica = comparativaResumenPorGrupo['__global__'];
     if (!ieMetrica || ieMetrica.totalParticipantes <= 0) return undefined;
+    const prefix = isUgelConsolidado ? `Promedio ${nombreColegio}` : 'Promedio I.E.';
     return {
       label: isComparativaGlobal
-        ? `Promedio I.E. Global (${ieMetrica.promedioPuntaje} pts)`
+        ? `${prefix} Global (${ieMetrica.promedioPuntaje} pts)`
         : isMultiEtapaComparativa
-          ? `Promedio I.E. ${selectedEtapasComparativa.map((e) => e.key.toUpperCase()).join('+')} (${ieMetrica.promedioPuntaje} pts)`
-          : `Promedio General I.E. (${ieMetrica.promedioPuntaje} pts)`,
+          ? `${prefix} ${selectedEtapasComparativa.map((e) => e.key.toUpperCase()).join('+')} (${ieMetrica.promedioPuntaje} pts)`
+          : `${isUgelConsolidado ? prefix : 'Promedio General I.E.'} (${ieMetrica.promedioPuntaje} pts)`,
       tasaLogroPorActuacion: ieMetrica.tasaLogroPorActuacion,
     };
   }, [
@@ -1012,6 +1047,13 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     for (const [k, v] of Object.entries(comparativaResumenPorGrupo)) {
       out[k] = v.tasaLogroPorActuacion;
     }
+    if (isUgelConsolidado) {
+      const globalAnalytics = seccionEtapasMetricasMap['__global__'];
+      comparativaEtapasEvaluadas.forEach((etapa) => {
+        out[`__ugel__${etapa.key}`] =
+          globalAnalytics?.etapas?.[etapa.key]?.tasaLogroPorActuacion ?? {};
+      });
+    }
     if (isMultiEtapaComparativa) {
       seccionesResumen.forEach((sec) => {
         const grupoAnalytics = seccionEtapasMetricasMap[sec.id];
@@ -1028,6 +1070,8 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     seccionesResumen,
     seccionEtapasMetricasMap,
     selectedEtapasComparativa,
+    isUgelConsolidado,
+    comparativaEtapasEvaluadas,
   ]);
 
   const comparativaActiveSecs = useMemo(
@@ -1036,6 +1080,13 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
   );
 
   const comparativaTableColumns = useMemo(() => {
+    if (isUgelConsolidado) {
+      if (isComparativaGlobal) return [];
+      return comparativaEtapasEvaluadas.map((etapa) => ({
+        id: `__ugel__${etapa.key}`,
+        label: etapa.key.toUpperCase(),
+      }));
+    }
     if (!isMultiEtapaComparativa) {
       return comparativaActiveSecs.map((sec) => ({
         id: sec.id,
@@ -1053,21 +1104,21 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
       });
     });
     return cols;
-  }, [isMultiEtapaComparativa, comparativaActiveSecs, selectedEtapasComparativa]);
+  }, [isUgelConsolidado, isComparativaGlobal, comparativaEtapasEvaluadas, isMultiEtapaComparativa, comparativaActiveSecs, selectedEtapasComparativa]);
 
   const comparativaSectionIndices = useMemo(() => {
     const map: Record<string, number> = {};
-    if (!isMultiEtapaComparativa) {
-      seccionesResumen.forEach((sec, idx) => {
-        map[sec.id] = idx;
-      });
-    } else {
+    if (isUgelConsolidado || isMultiEtapaComparativa) {
       comparativaTableColumns.forEach((col, idx) => {
         map[col.id] = idx;
       });
+    } else {
+      seccionesResumen.forEach((sec, idx) => {
+        map[sec.id] = idx;
+      });
     }
     return map;
-  }, [seccionesResumen, isMultiEtapaComparativa, comparativaTableColumns]);
+  }, [isUgelConsolidado, seccionesResumen, isMultiEtapaComparativa, comparativaTableColumns]);
 
   // Estudiantes tomados en cuenta para la distribución por nivel en la comparativa de habilidades:
   const targetEstudiantesComparativa = useMemo(() => {
@@ -1714,9 +1765,15 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
     return (
       <div className="flex flex-col items-center justify-center py-20 min-h-[400px] bg-white rounded-2xl border border-dashed border-slate-200">
         <RiLoader4Line className="w-10 h-10 text-emerald-600 animate-spin mb-3" />
-        <h4 className="text-base font-bold text-slate-800">Sincronizando información evolutiva institucional</h4>
+        <h4 className="text-base font-bold text-slate-800">
+          {isUgelConsolidado
+            ? `Generando consolidado de ${nombreColegio}`
+            : 'Sincronizando información evolutiva institucional'}
+        </h4>
         <p className="text-xs text-slate-500 mt-1 max-w-md text-center">
-          Procesando historial y trayectorias de todos los salones a través de las etapas del año lectivo...
+          {isUgelConsolidado
+            ? 'Este proceso corre en segundo plano. Puedes navegar a otra evaluación o pestaña y te notificaremos cuando esté listo.'
+            : 'Procesando historial y trayectorias de todos los salones a través de las etapas del año lectivo...'}
         </p>
       </div>
     );
@@ -1753,54 +1810,94 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Monitoreo Global de Salones • {evaluacion.nombre}
+                {isUgelConsolidado
+                  ? `Consolidado Global ${nombreColegio} • ${evaluacion.nombre}`
+                  : `Monitoreo Global de Salones • ${evaluacion.nombre}`}
               </h3>
               <p className="text-xs text-slate-500">
-                Matriz comparativa de rendimiento longitudinal por aula, promedios y niveles
+                {isUgelConsolidado
+                  ? 'Rendimiento longitudinal global, promedios y niveles consolidados de toda la UGEL'
+                  : 'Matriz comparativa de rendimiento longitudinal por aula, promedios y niveles'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-center">
-            <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
-              {seccionesResumen.length} {seccionesResumen.length === 1 ? 'Salón registrado' : 'Salones registrados'}
-            </span>
-            {/* Conmutador de Formato: Matriz Compacta vs Tarjetas */}
-            <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setNivel1ViewFormat('matriz')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  nivel1ViewFormat === 'matriz'
-                    ? 'bg-white text-emerald-700 shadow-2xs font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Vista Matriz Compacta (Recomendada)"
-              >
-                <MdTableChart className="w-3.5 h-3.5" />
-                <span>Matriz Compacta</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setNivel1ViewFormat('tarjetas')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  nivel1ViewFormat === 'tarjetas'
-                    ? 'bg-white text-emerald-700 shadow-2xs font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Vista en Tarjetas"
-              >
-                <MdViewModule className="w-3.5 h-3.5" />
-                <span>Tarjetas</span>
-              </button>
-            </div>
+            {isUgelConsolidado && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {isRefreshingUgelConsolidado ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
+                    <RiLoader4Line className="w-3.5 h-3.5 animate-spin" />
+                    <span>Actualizando consolidado...</span>
+                  </span>
+                ) : ugelConsolidadoUpdatedAt ? (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Actualizado:{' '}
+                    {new Date(ugelConsolidadoUpdatedAt).toLocaleString('es-PE', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                ) : null}
+                {canRefreshUgel && (
+                  <button
+                    type="button"
+                    onClick={() => refetch(true)}
+                    disabled={isRefreshingUgelConsolidado}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 cursor-pointer shadow-2xs transition-colors"
+                    title="Recalcular consolidado de la UGEL"
+                  >
+                    <MdRestartAlt className="w-3.5 h-3.5" />
+                    <span>Actualizar</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {!isUgelConsolidado && (
+              <>
+                <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
+                  {seccionesResumen.length} {seccionesResumen.length === 1 ? 'Salón registrado' : 'Salones registrados'}
+                </span>
+                {/* Conmutador de Formato: Matriz Compacta vs Tarjetas */}
+                <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-100 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setNivel1ViewFormat('matriz')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      nivel1ViewFormat === 'matriz'
+                        ? 'bg-white text-emerald-700 shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Vista Matriz Compacta (Recomendada)"
+                  >
+                    <MdTableChart className="w-3.5 h-3.5" />
+                    <span>Matriz Compacta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNivel1ViewFormat('tarjetas')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      nivel1ViewFormat === 'tarjetas'
+                        ? 'bg-white text-emerald-700 shadow-2xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Vista en Tarjetas"
+                  >
+                    <MdViewModule className="w-3.5 h-3.5" />
+                    <span>Tarjetas</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
         {/* ------------------------------------------------------------- */}
         {/* VISTA A: MATRIZ COMPACTA DE SALONES (PUNTAJES Y NIVELES)      */}
         {/* ------------------------------------------------------------- */}
-        {nivel1ViewFormat === 'matriz' ? (
+        {(isUgelConsolidado || nivel1ViewFormat === 'matriz') ? (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1830,6 +1927,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     <th className="py-3 px-3.5 text-center min-w-[100px]">Acción</th>
                   </tr>
                 </thead>
+                {!isUgelConsolidado && (
                 <tbody className="divide-y divide-slate-100">
                   {seccionesResumen.map((sec, idx) => {
                     const isSelected = selectedSeccion === sec.id;
@@ -1954,6 +2052,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     );
                   })}
                 </tbody>
+                )}
 
                 {/* Fila Resumen: Promedio Institucional General (Toda la I.E.) */}
                 <tfoot className="bg-slate-100/90 font-bold border-t-2 border-slate-300/80">
@@ -1961,11 +2060,23 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                     <td colSpan={3} className="py-3 px-3.5 text-slate-900 font-extrabold">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0" />
-                        <span>PROMEDIO INSTITUCIONAL GENERAL (Toda la I.E.)</span>
+                        <span>
+                          {isUgelConsolidado
+                            ? `PROMEDIO GENERAL (${nombreColegio})`
+                            : 'PROMEDIO INSTITUCIONAL GENERAL (Toda la I.E.)'}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3 px-3.5 text-center font-extrabold text-slate-900">
-                      {estudiantesDelGrado.length} <span className="text-[10px] text-slate-500 font-normal">alumnos</span>
+                      {estudiantesDelGrado.length.toLocaleString('es-PE')}{' '}
+                      <span className="text-[10px] text-slate-500 font-normal">
+                        {isUgelConsolidado ? 'únicos' : 'alumnos'}
+                      </span>
+                      {isUgelConsolidado && (
+                        <span className="block text-[10px] text-slate-400 font-normal">
+                          en {etapasConfiguradas.length} etapas
+                        </span>
+                      )}
                     </td>
                     {etapasConfiguradas.map((etapa) => {
                       const ieMetrica = seccionEtapasMetricasMap['__global__']?.etapas[etapa.key];
@@ -1988,6 +2099,11 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                             >
                               {nivelInfo.nombre}
                             </span>
+                            {isUgelConsolidado && (
+                              <span className="text-[10px] text-slate-500 font-normal">
+                                {(ieMetrica?.totalParticipantes || 0).toLocaleString('es-PE')} est.
+                              </span>
+                            )}
                           </div>
                         </td>
                       );
@@ -2011,7 +2127,9 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                       })()}
                     </td>
                     <td colSpan={2} className="py-3 px-3.5 text-right text-slate-500 text-[11px] font-medium pr-6">
-                      Consolidado institucional de {seccionesResumen.length} salones
+                      {isUgelConsolidado
+                        ? `Consolidado UGEL (${etapasConfiguradas.length} etapas)`
+                        : `Consolidado institucional de ${seccionesResumen.length} salones`}
                     </td>
                   </tr>
                 </tfoot>
@@ -2141,14 +2259,20 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    Comparativa de Salones en Radar
+                    {isUgelConsolidado
+                      ? `Consolidado Global en Radar — ${nombreColegio}`
+                      : 'Comparativa de Salones en Radar'}
                   </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                    {seccionesResumen.length} salones registrados
-                  </span>
+                  {!isUgelConsolidado && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                      {seccionesResumen.length} salones registrados
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500">
-                  Comparativa transversal de los desempeños por actuación pedagógica entre todas las secciones.
+                  {isUgelConsolidado
+                    ? `Desempeño global consolidado de ${nombreColegio} por actuación pedagógica y categoría.`
+                    : 'Comparativa transversal de los desempeños por actuación pedagógica entre todas las secciones.'}
                 </p>
               </div>
             </div>
@@ -2215,6 +2339,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
           </div>
 
           {/* Barra de Selección y Leyenda Interactiva (Cards compactos con borde del color correspondiente) */}
+          {!isUgelConsolidado && (
           <div className="p-3.5 bg-slate-50/50 border-b border-slate-100 space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -2374,6 +2499,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               })()}
             </div>
           </div>
+          )}
 
           {/* Header a todo el ancho + Disposición en 2 Columnas (Gráfico SVG a la Izquierda + Tabla Comparativa a la Derecha) */}
           <div className="p-4 sm:p-5 w-full bg-white border-t border-slate-100">
@@ -2382,6 +2508,13 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
               series={comparativaSeries}
               ieSeries={comparativaIeSeries}
               etapaLabel={comparativaEtapaLabel}
+              seriesCountLabel={
+                isUgelConsolidado
+                  ? isComparativaGlobal
+                    ? 'Promedio Global de la UGEL'
+                    : `${comparativaSeries.length} ${comparativaSeries.length === 1 ? 'etapa evaluada' : 'etapas evaluadas'}`
+                  : undefined
+              }
               etapasEvaluadas={comparativaEtapasEvaluadas}
               totalEtapasCount={etapasConfiguradas.length}
               categoriasHabilidades={categoriasHabilidadesActivas}
@@ -2397,11 +2530,19 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                        Detalle completo de habilidades por sección
+                        {isUgelConsolidado
+                          ? `Detalle completo de habilidades de ${nombreColegio} por evaluación`
+                          : 'Detalle completo de habilidades por sección'}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        {catalogoActuaciones.length} habilidades · Tasa de logro por aula y distribución de estudiantes en{' '}
-                        {isComparativaGlobal ? 'Global (Todas las etapas)' : comparativaEtapaLabel}
+                        {catalogoActuaciones.length} habilidades ·{' '}
+                        {isUgelConsolidado
+                          ? `Tasa de logro por etapa y distribución de estudiantes en ${
+                              isComparativaGlobal ? 'Global (Todas las etapas)' : comparativaEtapaLabel
+                            }`
+                          : `Tasa de logro por aula y distribución de estudiantes en ${
+                              isComparativaGlobal ? 'Global (Todas las etapas)' : comparativaEtapaLabel
+                            }`}
                       </p>
                     </div>
 
@@ -2467,13 +2608,19 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                               </th>
                             );
                           })}
-                          {/* Columna I.E. si está activa */}
-                          {showIeBenchmark && (
+                          {/* Columna I.E. / UGEL si está activa */}
+                          {(showIeBenchmark || isUgelConsolidado) && (
                             <th
                               className="py-2.5 px-2 text-center w-16 shrink-0 text-slate-700 font-extrabold"
-                              title="Promedio Institucional I.E."
+                              title={isUgelConsolidado ? `Promedio Global ${nombreColegio}` : 'Promedio Institucional I.E.'}
                             >
-                              {isComparativaGlobal ? 'I.E. GLOB.' : 'I.E.'}
+                              {isUgelConsolidado
+                                ? isComparativaGlobal
+                                  ? 'UGEL GLOB.'
+                                  : 'UGEL'
+                                : isComparativaGlobal
+                                  ? 'I.E. GLOB.'
+                                  : 'I.E.'}
                             </th>
                           )}
                           <th
@@ -2518,7 +2665,7 @@ export const DirectorEvolucionEstudiantesTab: React.FC<DirectorEvolucionEstudian
                                 activeSecs={comparativaTableColumns}
                                 sectionIndices={comparativaSectionIndices}
                                 comparativaTasaPorGrupo={comparativaTasaPorGrupo}
-                                showIeBenchmark={showIeBenchmark}
+                                showIeBenchmark={showIeBenchmark || isUgelConsolidado}
                                 ieTasa={comparativaTasaPorGrupo['__global__']?.[act.order]}
                                 dist={dist}
                               />

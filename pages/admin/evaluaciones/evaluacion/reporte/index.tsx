@@ -1149,6 +1149,7 @@ const Reporte = () => {
       docentesMap={docentesMap}
       canChangeRegion={isPureAdmin}
       userRegion={userRegion}
+      totalEstudiantesRegion={totalEstudiantesEvaluados}
       allowExportAndPrint={allowEvolucionExportAndPrint}
       includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
       includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}

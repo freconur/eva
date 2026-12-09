@@ -39,6 +39,7 @@ export interface DirectorComparativaRadarChartProps {
     tasaLogroPorActuacion: Record<number, number>;
   };
   etapaLabel: string;
+  seriesCountLabel?: string;
   etapasEvaluadas: { key: string; label?: string }[];
   totalEtapasCount: number;
   categoriasHabilidades?: CategoriaHabilidadRango[];
@@ -269,6 +270,7 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
   series,
   ieSeries,
   etapaLabel,
+  seriesCountLabel,
   etapasEvaluadas,
   totalEtapasCount,
   categoriasHabilidades,
@@ -480,7 +482,9 @@ export const DirectorComparativaRadarChart: React.FC<DirectorComparativaRadarCha
           </h3>
         </div>
         <p className="text-[11px] sm:text-xs text-blue-100 font-normal truncate">
-          {etapaLabel} · {series.length} {series.length === 1 ? 'sección activa' : 'secciones activas'}
+          {etapaLabel} ·{' '}
+          {seriesCountLabel ||
+            `${series.length} ${series.length === 1 ? 'sección activa' : 'secciones activas'}`}
         </p>
       </div>
 

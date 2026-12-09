@@ -269,9 +269,11 @@ const Evaluacion = () => {
     
     if (window.confirm(confirmMsg)) {
       try {
+        const nextActive = !evaluacion.active;
         await updateEvaluacion({
           ...evaluacion,
-          active: !evaluacion.active
+          active: nextActive,
+          ...(!nextActive ? { closedAt: Date.now() } : {}),
         }, `${route.query.id}`)
       } catch (error: any) {
         alert(`❌ Error al cambiar el estado de la evaluación: ${error.message || 'Error desconocido'}`)

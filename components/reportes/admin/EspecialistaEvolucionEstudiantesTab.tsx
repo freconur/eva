@@ -46,6 +46,7 @@ export interface EspecialistaEvolucionEstudiantesTabProps {
   includeQrInPdf?: boolean;
   includePhotosInPdf?: boolean;
   showCategoriasOuterRing?: boolean;
+  totalEstudiantesRegion?: number;
 }
 
 const getNivelTexto = (nivel: any): string => {
@@ -84,8 +85,11 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
   includeQrInPdf = true,
   includePhotosInPdf = true,
   showCategoriasOuterRing = true,
+  totalEstudiantesRegion,
 }) => {
   const [selectedDirectorDni, setSelectedDirectorDni] = useState<string | null>(null);
+  const [selectedUgelConsolidado, setSelectedUgelConsolidado] = useState<string | null>(null);
+  const [listScope, setListScope] = useState<'ugel' | 'ie'>('ugel');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [regionFilter, setRegionFilter] = useState<string>(() =>
     !canChangeRegion && userRegion ? String(userRegion) : 'all'
@@ -104,6 +108,7 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
   // Resetear selección al cambiar de evaluación
   useEffect(() => {
     setSelectedDirectorDni(null);
+    setSelectedUgelConsolidado(null);
     setCurrentPage(0);
   }, [evaluacion?.id]);
 
@@ -205,6 +210,160 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
       </>
     );
   };
+
+  const activeUgelRegion = useMemo(() => {
+    if (!canChangeRegion) {
+      return userRegion ? String(userRegion) : null;
+    }
+    return regionFilter !== 'all' ? regionFilter : null;
+  }, [canChangeRegion, userRegion, regionFilter]);
+
+  const activeUgelLabel = activeUgelRegion
+    ? `UGEL ${regionTexto(activeUgelRegion) || activeUgelRegion}`
+    : null;
+
+  const ugelRows = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        region: string;
+        ugelName: string;
+        totalIes: number;
+        totalEstudiantes: number;
+        weightedSum: number;
+        weightedCount: number;
+        simpleSum: number;
+        simpleCount: number;
+      }
+    >();
+
+    for (const d of participatingDirectores) {
+      const reg = String(d.region ?? '').trim();
+      if (!reg) continue;
+      if (!canChangeRegion && userRegion && reg !== String(userRegion)) continue;
+
+      let g = groups.get(reg);
+      if (!g) {
+        g = {
+          region: reg,
+          ugelName: `UGEL ${regionTexto(reg) || reg}`,
+          totalIes: 0,
+          totalEstudiantes: 0,
+          weightedSum: 0,
+          weightedCount: 0,
+          simpleSum: 0,
+          simpleCount: 0,
+        };
+        groups.set(reg, g);
+      }
+
+      const est = Number(d.totalEstudiantes) || 0;
+      const prom = Number(d.promedioGlobal ?? (d as any).promedio ?? (d as any).promedioScore);
+      g.totalIes += 1;
+      g.totalEstudiantes += est;
+      if (!Number.isNaN(prom) && prom > 0) {
+        if (est > 0) {
+          g.weightedSum += prom * est;
+          g.weightedCount += est;
+        }
+        g.simpleSum += prom;
+        g.simpleCount += 1;
+      }
+    }
+
+    const q = searchTerm.trim().toLowerCase();
+    return Array.from(groups.values())
+      .map((g) => ({
+        region: g.region,
+        ugelName: g.ugelName,
+        totalIes: g.totalIes,
+        totalEstudiantes: g.totalEstudiantes,
+        promedio:
+          g.weightedCount > 0
+            ? g.weightedSum / g.weightedCount
+            : g.simpleCount > 0
+              ? g.simpleSum / g.simpleCount
+              : null,
+      }))
+      .filter((r) => !q || r.ugelName.toLowerCase().includes(q))
+      .sort((a, b) => a.ugelName.localeCompare(b.ugelName, 'es', { sensitivity: 'base' }));
+  }, [participatingDirectores, canChangeRegion, userRegion, searchTerm]);
+
+  // Vista consolidada a nivel UGEL o Regional completo (Admin)
+  if (selectedUgelConsolidado) {
+    const isAllRegional = selectedUgelConsolidado === '__ALL__';
+    const ugelTitle = isAllRegional
+      ? 'Toda la Región (Todas las UGELs)'
+      : `UGEL ${regionTexto(selectedUgelConsolidado) || selectedUgelConsolidado}`;
+    const ugelSummary = isAllRegional
+      ? {
+          totalIes: participatingDirectores.length,
+          totalEstudiantes:
+            typeof totalEstudiantesRegion === 'number' && totalEstudiantesRegion > 0
+              ? totalEstudiantesRegion
+              : totalEstudiantesParticipantes,
+        }
+      : ugelRows.find((r) => r.region === selectedUgelConsolidado);
+    return (
+      <div className="space-y-5">
+        <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedUgelConsolidado(null)}
+              className="
+                inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[40px]
+                rounded-xl text-sm font-semibold text-slate-700 bg-white border border-slate-300
+                hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200
+                focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2
+                transition-colors duration-150 shrink-0 cursor-pointer shadow-2xs
+              "
+            >
+              <MdArrowBack className="w-4 h-4" />
+              <span>Volver al listado</span>
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  Consolidado General — {ugelTitle}
+                </h3>
+                {ugelSummary && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200/80">
+                    {ugelSummary.totalIes} I.E. · {ugelSummary.totalEstudiantes.toLocaleString('es-PE')} est.
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 truncate">
+                Promedio y evolución consolidada de estudiantes de toda la UGEL
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <DirectorEvolucionEstudiantesTab
+          key={`ugel-${selectedUgelConsolidado}`}
+          evaluacion={evaluacion}
+          matrizConfigGrados={matrizConfigGrados}
+          evaluacionesDb={evaluacionesDb}
+          dniDirector=""
+          regionUgel={selectedUgelConsolidado}
+          nombreDirector="Consolidado UGEL"
+          nombreColegio={ugelTitle}
+          currentEstudiantes={[]}
+          yearSelected={yearSelected}
+          monthSelected={monthSelected}
+          docentesMap={docentesMap}
+          preguntasRespuestas={preguntasRespuestas}
+          allowExportAndPrint={allowExportAndPrint}
+          includeQrInPdf={includeQrInPdf}
+          includePhotosInPdf={includePhotosInPdf}
+          showCategoriasOuterRing={showCategoriasOuterRing}
+          canRefreshUgel={canChangeRegion}
+        />
+      </div>
+    );
+  }
 
   // Vista de detalle evolutivo para el colegio/director seleccionado
   if (selectedDirector) {
@@ -326,11 +485,14 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
           </div>
           <div>
             <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              Evolución de Estudiantes por Institución Educativa
+              {!canChangeRegion && listScope === 'ugel'
+                ? `Evolución de Estudiantes — ${activeUgelLabel || 'Mi UGEL'}`
+                : 'Evolución de Estudiantes por Institución Educativa'}
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Selecciona una institución educativa o director(a) participante para consultar la
-              trayectoria longitudinal de sus estudiantes.
+              {!canChangeRegion && listScope === 'ugel'
+                ? 'Consolidado general longitudinal de los estudiantes pertenecientes a tu UGEL.'
+                : 'Selecciona una institución educativa o director(a) participante para consultar la trayectoria longitudinal de sus estudiantes.'}
             </p>
           </div>
         </div>
@@ -342,8 +504,55 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
             <MdSchool className="w-3.5 h-3.5" />
-            {totalEstudiantesParticipantes.toLocaleString('es-PE')} estudiantes
+            {(!canChangeRegion &&
+            listScope === 'ugel' &&
+            typeof totalEstudiantesRegion === 'number' &&
+            totalEstudiantesRegion > 0
+              ? totalEstudiantesRegion
+              : totalEstudiantesParticipantes
+            ).toLocaleString('es-PE')}{' '}
+            estudiantes
           </span>
+          <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setListScope('ugel')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                listScope === 'ugel'
+                  ? 'bg-white text-violet-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {canChangeRegion ? 'Por UGEL' : 'Mi UGEL'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setListScope('ie')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                listScope === 'ie'
+                  ? 'bg-white text-violet-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Por Institución
+            </button>
+          </div>
+          {canChangeRegion && (
+            <button
+              type="button"
+              onClick={() => setSelectedUgelConsolidado('__ALL__')}
+              className="
+                inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold
+                text-white bg-violet-600 hover:bg-violet-700 active:bg-violet-800
+                focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2
+                transition-colors cursor-pointer shadow-2xs
+              "
+              title="Ver consolidado global de toda la región (todas las UGELs)"
+            >
+              <MdTimeline className="w-4 h-4" />
+              <span>Consolidado Regional</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -398,6 +607,35 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
             este periodo.
           </p>
         </div>
+      ) : !canChangeRegion && listScope === 'ugel' ? (
+        activeUgelRegion ? (
+          <DirectorEvolucionEstudiantesTab
+            key={`especialista-ugel-${activeUgelRegion}`}
+            evaluacion={evaluacion}
+            matrizConfigGrados={matrizConfigGrados}
+            evaluacionesDb={evaluacionesDb}
+            dniDirector=""
+            regionUgel={activeUgelRegion}
+            nombreDirector="Consolidado UGEL"
+            nombreColegio={activeUgelLabel || 'UGEL'}
+            currentEstudiantes={[]}
+            yearSelected={yearSelected}
+            monthSelected={monthSelected}
+            docentesMap={docentesMap}
+            preguntasRespuestas={preguntasRespuestas}
+            allowExportAndPrint={allowExportAndPrint}
+            includeQrInPdf={includeQrInPdf}
+            includePhotosInPdf={includePhotosInPdf}
+            showCategoriasOuterRing={showCategoriasOuterRing}
+            canRefreshUgel={canChangeRegion}
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center py-14 px-6 bg-slate-50/70 rounded-2xl border border-slate-200 text-center">
+            <p className="text-sm font-medium text-slate-600">
+              No se encontró una UGEL asignada para tu perfil.
+            </p>
+          </div>
+        )
       ) : (
         <>
           {/* Barra de búsqueda y filtros */}
@@ -520,7 +758,123 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
           </div>
 
           {/* Tabla responsiva de colegios/directores participantes */}
-          {filteredDirectores.length === 0 ? (
+          {listScope === 'ugel' ? (
+            ugelRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 px-6 bg-slate-50/70 rounded-2xl border border-slate-200 text-center">
+                <p className="text-sm font-medium text-slate-600">
+                  No hay UGELs participantes para los filtros actuales.
+                </p>
+              </div>
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Consolidado de participación y promedio por UGEL"
+                className={`${styles.tableWrapper} focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
+              >
+                <table className={styles.responsiveTable}>
+                  <thead>
+                    <tr>
+                      <th
+                        scope="col"
+                        className={`${styles.stickyCorner} px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600 text-left`}
+                      >
+                        UGEL
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600 text-right"
+                      >
+                        I.E. Participantes
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600 text-right"
+                      >
+                        Estudiantes
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600 text-right"
+                      >
+                        Promedio UGEL
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600 text-right"
+                      >
+                        Acción
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ugelRows.map((row) => (
+                      <tr
+                        key={row.region}
+                        onClick={() => setSelectedUgelConsolidado(row.region)}
+                        className="cursor-pointer hover:bg-violet-50/60 transition-colors group"
+                        title={`Clic para ver consolidado global de ${row.ugelName}`}
+                      >
+                        <th
+                          scope="row"
+                          data-label="UGEL"
+                          className={`${styles.rowHeader} px-4 py-3.5 text-sm font-semibold text-slate-900 border-b border-slate-100 group-hover:text-violet-700 transition-colors`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0" />
+                            <span>{highlightText(row.ugelName, searchTerm)}</span>
+                          </div>
+                        </th>
+                        <td
+                          data-label="I.E. Participantes"
+                          className="px-4 py-3.5 text-sm font-medium text-slate-700 border-b border-slate-100 text-right whitespace-nowrap"
+                        >
+                          {row.totalIes.toLocaleString('es-PE')}
+                        </td>
+                        <td
+                          data-label="Estudiantes"
+                          className="px-4 py-3.5 text-sm text-slate-800 font-semibold border-b border-slate-100 text-right whitespace-nowrap"
+                        >
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+                            {row.totalEstudiantes.toLocaleString('es-PE')}
+                          </span>
+                        </td>
+                        <td
+                          data-label="Promedio UGEL"
+                          className="px-4 py-3.5 text-sm font-bold text-slate-800 border-b border-slate-100 text-right whitespace-nowrap"
+                        >
+                          {row.promedio !== null ? row.promedio.toFixed(1) : '-'}
+                        </td>
+                        <td
+                          data-label="Acción"
+                          className="px-4 py-3.5 text-sm border-b border-slate-100 text-right whitespace-nowrap"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRegionFilter(row.region);
+                              setListScope('ie');
+                            }}
+                            className="
+                              inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px]
+                              rounded-lg text-xs sm:text-sm font-semibold text-slate-700 bg-white
+                              border border-slate-300 hover:bg-slate-100 hover:text-slate-900
+                              focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-1
+                              transition-colors cursor-pointer shadow-2xs
+                            "
+                          >
+                            <RiBuilding4Line className="w-4 h-4 text-slate-500" />
+                            <span>Ver Instituciones</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : filteredDirectores.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 px-6 bg-slate-50/70 rounded-2xl border border-slate-200 text-center">
               <div className="p-3 bg-slate-100 text-slate-500 rounded-full mb-3">
                 <MdSearch className="w-6 h-6" />

@@ -71,6 +71,7 @@ interface UseDocenteEvolucionEstudiantesProps {
   evaluacionesDb?: any[];
   dniDocente?: string | number;
   dniDirector?: string | number;
+  regionUgel?: string | number;
   currentEstudiantes: Estudiante[];
   docentesDeDirectores?: any[];
   yearSelected: number | string;
@@ -187,6 +188,7 @@ export const useDocenteEvolucionEstudiantes = ({
   evaluacionesDb = [],
   dniDocente,
   dniDirector,
+  regionUgel,
   currentEstudiantes = [],
   docentesDeDirectores = [],
   yearSelected,
@@ -293,8 +295,8 @@ export const useDocenteEvolucionEstudiantes = ({
   );
 
   const cacheKey = useMemo(() => {
-    return `${evaluacion?.id || ''}_${evaluacion?.grado ?? ''}_${dniDocente || ''}_${dniDirector || ''}_${yearSelected || ''}_${monthSelected || ''}_${etapasIdsKey}_${docentesDirSig}_v3`;
-  }, [evaluacion?.id, evaluacion?.grado, dniDocente, dniDirector, yearSelected, monthSelected, etapasIdsKey, docentesDirSig]);
+    return `${evaluacion?.id || ''}_${evaluacion?.grado ?? ''}_${dniDocente || ''}_${dniDirector || ''}_${regionUgel ?? ''}_${yearSelected || ''}_${monthSelected || ''}_${etapasIdsKey}_${docentesDirSig}_v3`;
+  }, [evaluacion?.id, evaluacion?.grado, dniDocente, dniDirector, regionUgel, yearSelected, monthSelected, etapasIdsKey, docentesDirSig]);
 
   const initialCached = useMemo(() => {
     return cacheKey ? evolucionModuleCache.get(cacheKey) : undefined;
@@ -302,6 +304,8 @@ export const useDocenteEvolucionEstudiantes = ({
 
   const [loading, setLoading] = useState<boolean>(!initialCached);
   const [error, setError] = useState<string | null>(null);
+  const [ugelConsolidadoUpdatedAt, setUgelConsolidadoUpdatedAt] = useState<number | null>(null);
+  const [isRefreshingUgelConsolidado, setIsRefreshingUgelConsolidado] = useState<boolean>(false);
   const [etapasMapData, setEtapasMapData] = useState<Record<string, { evalObj: any; estudiantes: Estudiante[] }>>(
     initialCached?.etapasMapData || {}
   );
@@ -355,7 +359,7 @@ export const useDocenteEvolucionEstudiantes = ({
 
   // 2. Cargar datos de etapas y el padrón oficial del docente o director desde Firestore
   const fetchEtapasData = useCallback(async (forceRefresh = false) => {
-    if (!evaluacion?.id || (!dniDocente && !dniDirector)) return;
+    if (!evaluacion?.id || (!dniDocente && !dniDirector && !regionUgel)) return;
 
     if (!forceRefresh && cacheKey && evolucionModuleCache.has(cacheKey)) {
       const cached = evolucionModuleCache.get(cacheKey)!;
@@ -371,6 +375,201 @@ export const useDocenteEvolucionEstudiantes = ({
     const db = getFirestore();
     const resultEtapas: Record<string, { evalObj: any; estudiantes: Estudiante[] }> = {};
     const localMasterRoster: Record<string, any> = {};
+
+    // 2.0 Camino optimizado con Cloud Function + Caché materializada en Firestore para consolidado UGEL
+    const cleanRegionUgel =
+      regionUgel !== undefined && regionUgel !== null ? String(regionUgel).trim() : '';
+    if (cleanRegionUgel && etapasConfiguradas.length > 0 && !isDemoMode) {
+      const targetYear = String(
+        yearSelected || evaluacion?.añoDelExamen || new Date().getFullYear()
+      );
+      const targetMonth = String(
+        evaluacion?.mesDelExamen !== undefined && evaluacion?.mesDelExamen !== ''
+          ? evaluacion.mesDelExamen
+          : monthSelected ?? 0
+      );
+      const sig = etapasConfiguradas.map((e) => `${e.key}:${e.id}`).join('|');
+      let h = 5381;
+      for (let i = 0; i < sig.length; i++) {
+        h = ((h << 5) + h + sig.charCodeAt(i)) >>> 0;
+      }
+      const etapasHash = h.toString(36);
+      const evalIdStr = String(etapasConfiguradas[0]?.id || evaluacion.id);
+      const docId = `ugel_evolucion_${targetYear}_${cleanRegionUgel}_${etapasHash}`;
+      const consolidadoRef = doc(db, 'evaluaciones', evalIdStr, 'consolidados', docId);
+      const ONE_HOUR_MS = 60 * 60 * 1000;
+
+      const toMsLocal = (val: any): number => {
+        if (!val) return 0;
+        if (typeof val === 'number') return val;
+        if (typeof val?.toMillis === 'function') return val.toMillis();
+        if (typeof val?._seconds === 'number') return val._seconds * 1000;
+        const parsed = Date.parse(String(val));
+        return Number.isNaN(parsed) ? 0 : parsed;
+      };
+
+      const hydrateFromConsolidadoChunks = async (metaData: any) => {
+        const chunkCount = Number(metaData?.chunkCount) || 0;
+        const chunkSnaps = await Promise.all(
+          Array.from({ length: chunkCount }, (_, idx) =>
+            getDoc(
+              doc(db, 'evaluaciones', evalIdStr, 'consolidados', `${docId}_chunk_${idx}`)
+            )
+          )
+        );
+
+        const estudiantesPorEtapa: Record<string, Estudiante[]> = {};
+        etapasConfiguradas.forEach((et) => {
+          estudiantesPorEtapa[et.key] = [];
+        });
+
+        chunkSnaps.forEach((cSnap) => {
+          if (!cSnap.exists()) return;
+          const items = (cSnap.data()?.items || []) as any[];
+          items.forEach((rec) => {
+            const etapasRec = rec?.e || {};
+            Object.entries(etapasRec).forEach(([etKey, st]: [string, any]) => {
+              if (!estudiantesPorEtapa[etKey]) estudiantesPorEtapa[etKey] = [];
+              estudiantesPorEtapa[etKey].push({
+                id: rec.d,
+                dni: rec.d,
+                grado: rec.g,
+                seccion: 'UGEL',
+                puntaje: Number(st?.p) || 0,
+                ...(st?.n ? { nivel: st.n } : {}),
+                ...(st?.rc !== undefined ? { respuestasCorrectas: st.rc } : {}),
+                ...(st?.tp !== undefined ? { totalPreguntas: st.tp } : {}),
+                ...(st?.ok ? { __okBits: st.ok, __qc: st.qc } : {}),
+              } as any);
+            });
+          });
+        });
+
+        const etapasMeta = metaData?.etapasMeta || {};
+        const hydrated: Record<string, { evalObj: any; estudiantes: Estudiante[] }> = {};
+        etapasConfiguradas.forEach((et) => {
+          const baseEval = evaluacionesDbRef.current.find((ev: any) => ev.id === et.id);
+          const meta = etapasMeta[et.key] || {};
+          const preguntasMeta = Array.isArray(meta.preguntasMeta) ? meta.preguntasMeta : [];
+          hydrated[et.key] = {
+            evalObj: {
+              ...(baseEval || { id: et.id }),
+              ...(meta.nivelYPuntaje ? { nivelYPuntaje: meta.nivelYPuntaje } : {}),
+              ...(meta.puntajeMaximo !== undefined ? { puntajeMaximo: meta.puntajeMaximo } : {}),
+              ...(meta.grado !== undefined ? { grado: meta.grado } : {}),
+              ...(preguntasMeta.length > 0 ? { preguntasRespuestas: preguntasMeta } : {}),
+            },
+            estudiantes: estudiantesPorEtapa[et.key] || [],
+          };
+        });
+
+        setEtapasMapData(hydrated);
+        setUgelConsolidadoUpdatedAt(toMsLocal(metaData?.updatedAt) || Date.now());
+        if (cacheKey) {
+          evolucionModuleCache.set(cacheKey, {
+            etapasMapData: hydrated,
+            masterRosterMap: {},
+            timestamp: Date.now(),
+          });
+        }
+      };
+
+      try {
+        let allClosedLocal = evaluacion?.active === false;
+        let maxClosedAtLocal = toMsLocal((evaluacion as any)?.closedAt);
+        etapasConfiguradas.forEach((et) => {
+          const ev = evaluacionesDbRef.current.find((item: any) => item.id === et.id);
+          if (ev) {
+            if (ev.active !== false) allClosedLocal = false;
+            const c = toMsLocal(ev.closedAt);
+            if (c > maxClosedAtLocal) maxClosedAtLocal = c;
+          }
+        });
+
+        const metaSnap = await getDoc(consolidadoRef);
+        const nowLocal = Date.now();
+        let metaData = metaSnap.exists() ? metaSnap.data() : null;
+        const hasChunks = metaData && typeof metaData.chunkCount === 'number';
+        const updatedAt = toMsLocal(metaData?.updatedAt);
+        const isFresh = Boolean(
+          hasChunks &&
+            updatedAt > 0 &&
+            (allClosedLocal
+              ? updatedAt >= maxClosedAtLocal
+              : !forceRefresh && nowLocal - updatedAt < ONE_HOUR_MS)
+        );
+
+        if (isFresh && metaData) {
+          await hydrateFromConsolidadoChunks(metaData);
+          setLoading(false);
+          setIsRefreshingUgelConsolidado(false);
+          return;
+        }
+
+        // Stale-While-Revalidate: si ya hay un resumen previo, mostrarlo al instante mientras se actualiza
+        const canShowStaleImmediately = Boolean(hasChunks && !forceRefresh);
+        if (canShowStaleImmediately && metaData) {
+          await hydrateFromConsolidadoChunks(metaData);
+          setLoading(false);
+          setIsRefreshingUgelConsolidado(true);
+        }
+
+        const { trackPendingConsolidado, clearPendingConsolidado } = await import(
+          '@/features/utils/consolidadoNotifications'
+        );
+        const evalLabelNotif =
+          cleanRegionUgel === '__ALL__'
+            ? `Regional · ${evaluacion?.nombre || 'Evaluación'}`
+            : `UGEL · ${evaluacion?.nombre || 'Evaluación'}`;
+        trackPendingConsolidado({
+          evalId: evalIdStr,
+          docId,
+          label: evalLabelNotif,
+        });
+
+        const { httpsCallable } = await import('firebase/functions');
+        const { functions: firebaseFunctions } = await import('@/firebase/firebase.config');
+        const callConsolidado = httpsCallable(firebaseFunctions, 'getUgelEvolucionConsolidado');
+
+        const callRes: any = await callConsolidado({
+          idEvaluacion: evaluacion.id,
+          yearSelected: targetYear,
+          monthSelected: targetMonth,
+          regionUgel: cleanRegionUgel,
+          etapas: etapasConfiguradas.map((et) => ({ key: et.key, id: et.id, label: et.label })),
+          forceRefresh,
+        });
+
+        let finalMetaSnap = await getDoc(consolidadoRef);
+        let finalMeta = finalMetaSnap.exists() ? finalMetaSnap.data() : null;
+
+        // Si otra petición simultánea ya tenía el lock, esperar brevemente a que libere
+        if (callRes?.data?.status === 'updating' || finalMeta?.isUpdating) {
+          for (let attempt = 0; attempt < 6; attempt++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            finalMetaSnap = await getDoc(consolidadoRef);
+            finalMeta = finalMetaSnap.exists() ? finalMetaSnap.data() : null;
+            if (finalMeta && !finalMeta.isUpdating && typeof finalMeta.chunkCount === 'number') {
+              break;
+            }
+          }
+        }
+
+        if (finalMeta && typeof finalMeta.chunkCount === 'number') {
+          clearPendingConsolidado(evalIdStr, docId);
+          await hydrateFromConsolidadoChunks(finalMeta);
+          setLoading(false);
+          setIsRefreshingUgelConsolidado(false);
+          return;
+        }
+      } catch (errCloud) {
+        console.warn(
+          'Fallback a consulta directa Firestore para consolidado UGEL (Cloud Function no disponible):',
+          errCloud
+        );
+        setIsRefreshingUgelConsolidado(false);
+      }
+    }
 
     const fetchRosterForDocente = async (docDni: string) => {
       const cleanDni = String(docDni || '').trim();
@@ -554,13 +753,24 @@ export const useDocenteEvolucionEstudiantes = ({
               `/evaluaciones/${etapa.id}/estudiantes-evaluados/${targetYear}/${targetMonth}`
             );
 
-            const q = dniDirector
-              ? query(coll, where('dniDirector', '==', String(dniDirector)))
-              : query(coll, where('dniDocente', '==', String(dniDocente)));
+            const isAllRegionalFallback =
+              regionUgel !== undefined && regionUgel !== null && String(regionUgel).trim() === '__ALL__';
+            const q = isAllRegionalFallback
+              ? coll
+              : regionUgel !== undefined && regionUgel !== null && String(regionUgel).trim() !== ''
+                ? query(coll, where('region', '==', String(regionUgel)))
+                : dniDirector
+                  ? query(coll, where('dniDirector', '==', String(dniDirector)))
+                  : query(coll, where('dniDocente', '==', String(dniDocente)));
             let snap = await getDocs(q);
 
-            if (snap.empty) {
-              if (dniDirector && !isNaN(Number(dniDirector))) {
+            if (snap.empty && !isAllRegionalFallback) {
+              if (regionUgel !== undefined && regionUgel !== null && String(regionUgel).trim() !== '' && !isNaN(Number(regionUgel))) {
+                const snapNum = await getDocs(
+                  query(coll, where('region', '==', Number(regionUgel)))
+                );
+                if (!snapNum.empty) snap = snapNum;
+              } else if (dniDirector && !isNaN(Number(dniDirector))) {
                 const snapNum = await getDocs(
                   query(coll, where('dniDirector', '==', Number(dniDirector)))
                 );
@@ -642,7 +852,7 @@ export const useDocenteEvolucionEstudiantes = ({
     } finally {
       setLoading(false);
     }
-  }, [evaluacion?.id, dniDocente, dniDirector, etapasIdsKey, yearSelected, monthSelected, cacheKey]);
+  }, [evaluacion?.id, dniDocente, dniDirector, regionUgel, etapasIdsKey, yearSelected, monthSelected, cacheKey]);
 
   useEffect(() => {
     fetchEtapasData(false);
@@ -934,7 +1144,14 @@ export const useDocenteEvolucionEstudiantes = ({
         let preguntasCotejadas = 0;
         const aciertosPorPreguntaEtapa: boolean[] = [];
 
-        if (evalPreguntasSorted.length > 0 && alumno.respuestas) {
+        if (alumno.__okBits && typeof alumno.__okBits === 'string') {
+          preguntasCotejadas = Number(alumno.__qc) || 0;
+          for (let i = 0; i < alumno.__okBits.length; i++) {
+            const esCorrecta = alumno.__okBits[i] === '1';
+            aciertosPorPreguntaEtapa.push(esCorrecta);
+            if (esCorrecta) aciertosEvaluados++;
+          }
+        } else if (evalPreguntasSorted.length > 0 && alumno.respuestas) {
           evalPreguntasSorted.forEach((p: any, idx: number) => {
             const marcada = obtenerRespuestaMarcada(p, idx);
             const respCorrecta = p.respuesta || p.respuestaCorrecta;
@@ -1203,6 +1420,8 @@ export const useDocenteEvolucionEstudiantes = ({
     kpis,
     loading,
     error,
+    ugelConsolidadoUpdatedAt,
+    isRefreshingUgelConsolidado,
     refetch: (force?: boolean | React.MouseEvent | unknown) => {
       const shouldForce = force === undefined || force === true || (typeof force === 'object' && force !== null);
       return fetchEtapasData(shouldForce);
