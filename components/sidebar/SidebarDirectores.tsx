@@ -5,6 +5,7 @@ import SidebarRegional from './SidebarRegional';
 import styles from './sidebar.module.css'
 import { FaUserGraduate, FaUserTie } from 'react-icons/fa';
 import { MdAccountCircle } from 'react-icons/md';
+import { RiCompass3Line } from 'react-icons/ri';
 import { IoIosArrowDown, IoIosArrowForward, IoIosArrowBack } from "react-icons/io";
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
@@ -13,6 +14,11 @@ import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosit
 import PermissionGate from '@/components/permissions/PermissionGate';
 import { PERMISSIONS } from '@/features/utils/permissions';
 import { useRouter } from 'next/router';
+import { getUserInstitutionLevels } from '@/features/hooks/useMatrizAccesoConfig';
+import {
+  useGestionEstrategicaConfig,
+  canUserAccessGestionEstrategica,
+} from '@/features/hooks/useGestionEstrategicaConfig';
 
 interface Props {
   showSidebar: boolean
@@ -23,6 +29,10 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
   const { getLabel, customItems } = useSidebarLabels()
+  const { accesoConfig: accesoGe } = useGestionEstrategicaConfig()
+  const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 2;
+  const userNiveles = getUserInstitutionLevels(currentUserData);
+  const canSeeGestionEstrategica = canUserAccessGestionEstrategica(userRol, accesoGe, userNiveles);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   useSidebarFlyoutPosition(sidebarRef, isSidebarCollapsed);
@@ -117,6 +127,21 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
               </span>
               <span className={styles.tooltip}>{getLabel('director_miCuenta', 'Mi cuenta')}</span>
             </Link>
+
+            {canSeeGestionEstrategica && (
+              <Link
+                prefetch={false}
+                href="/directores/gestion-estrategica"
+                className={`${styles.dashboardMenuItem} ${router.pathname.includes('/directores/gestion-estrategica') ? styles.activeLink : ''}`}
+                title={getLabel('director_gestionEstrategica', 'Gestión Estratégica')}
+              >
+                <RiCompass3Line className={styles.dashboardIcon} />
+                <span className={styles.dashboardLink}>
+                  {getLabel('director_gestionEstrategica', 'Gestión Estratégica')}
+                </span>
+                <span className={styles.tooltip}>{getLabel('director_gestionEstrategica', 'Gestión Estratégica')}</span>
+              </Link>
+            )}
 
             <div className={styles.sectionHeader}>{getLabel('sidebar_seccionGestion', 'Gestión')}</div>
 

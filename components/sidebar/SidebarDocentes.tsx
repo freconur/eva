@@ -7,8 +7,14 @@ import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
 import CustomSidebarRenderer from './CustomSidebarRenderer';
 import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosition';
+import { getUserInstitutionLevels } from '@/features/hooks/useMatrizAccesoConfig';
+import {
+  useGestionEstrategicaConfig,
+  canUserAccessGestionEstrategica,
+} from '@/features/hooks/useGestionEstrategicaConfig';
 import styles from './sidebar.module.css';
 import { MdAccountCircle } from 'react-icons/md';
+import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUsers } from 'react-icons/fa';
 import { IoIosArrowForward, IoIosArrowBack, IoIosArrowDown } from 'react-icons/io';
 
@@ -21,6 +27,10 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { isSidebarCollapsed, currentUserData } = useGlobalContext()
   const { getLabel, customItems } = useSidebarLabels()
+  const { accesoConfig: accesoGe } = useGestionEstrategicaConfig()
+  const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 3;
+  const userNiveles = getUserInstitutionLevels(currentUserData);
+  const canSeeGestionEstrategica = canUserAccessGestionEstrategica(userRol, accesoGe, userNiveles);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   useSidebarFlyoutPosition(sidebarRef, isSidebarCollapsed);
@@ -88,6 +98,21 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
                 </span>
                 <span className={styles.tooltip}>{getLabel('docente_miCuenta', 'Mi cuenta')}</span>
               </Link>
+
+              {canSeeGestionEstrategica && (
+                <Link
+                  prefetch={false}
+                  href="/docentes/gestion-estrategica"
+                  className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/gestion-estrategica') ? styles.activeLink : ''}`}
+                  title={getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}
+                >
+                  <RiCompass3Line className={styles.dashboardIcon} />
+                  <span className={styles.dashboardLink}>
+                    {getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}
+                  </span>
+                  <span className={styles.tooltip}>{getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}</span>
+                </Link>
+              )}
 
               {/* Seguimiento de aprendizajes */}
               {hasSubmenusSeguimiento ? (

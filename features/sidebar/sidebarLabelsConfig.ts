@@ -14,6 +14,7 @@ export interface SidebarLabels {
   admin_miCuenta?: string;
   admin_gestionUsuarios?: string;
   admin_configuracion?: string;
+  admin_gestionEstrategica?: string;
   admin_pizarra?: string;
   admin_costos?: string;
   admin_matrizCostos?: string;
@@ -56,12 +57,14 @@ export interface SidebarLabels {
   director_docentes_cobertura?: string;
   director_docentes_reporte?: string;
   director_autorreporte?: string;
+  director_gestionEstrategica?: string;
 
   // === DOCENTES ===
   docente_miCuenta?: string;
   docente_seguimiento?: string;
   docente_estudiantes?: string;
   docente_autorreporte?: string;
+  docente_gestionEstrategica?: string;
 
   // === ESPECIALISTAS ===
   especialista_miCuenta?: string;
@@ -75,6 +78,7 @@ export interface SidebarLabels {
   especialista_estudiantes_seguimiento?: string;
   especialista_estudiantes_matriz?: string;
   especialista_autorreporte?: string;
+  especialista_gestionEstrategica?: string;
 }
 
 export type SidebarLabelKey = keyof SidebarLabels;
@@ -90,6 +94,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   admin_miCuenta: 'Mi cuenta',
   admin_gestionUsuarios: 'Gestión de Usuarios',
   admin_configuracion: 'Configuración',
+  admin_gestionEstrategica: 'Gestión Estratégica',
   admin_pizarra: 'Pizarra',
   admin_costos: 'Costos',
   admin_matrizCostos: 'Matriz de Costos',
@@ -127,12 +132,14 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   director_docentes_cobertura: 'Cobertura curricular',
   director_docentes_reporte: 'Reporte',
   director_autorreporte: 'Autorreporte',
+  director_gestionEstrategica: 'Gestión Estratégica',
 
   // Docentes
   docente_miCuenta: 'Mi cuenta',
   docente_seguimiento: 'Seguimiento de aprendizajes',
   docente_estudiantes: 'Mis Estudiantes',
   docente_autorreporte: 'Autorreporte',
+  docente_gestionEstrategica: 'Gestión Estratégica',
 
   // Especialistas
   especialista_miCuenta: 'Mi cuenta',
@@ -146,6 +153,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   especialista_estudiantes_seguimiento: 'Seguimiento de aprendizaje',
   especialista_estudiantes_matriz: 'Matriz de Resultados',
   especialista_autorreporte: 'Autorreporte',
+  especialista_gestionEstrategica: 'Gestión Estratégica',
 };
 
 export interface SidebarItemMeta {
@@ -185,6 +193,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'admin_miCuenta', labelOriginal: 'Mi cuenta', description: 'Acceso al perfil y datos personales', route: '/mi-cuenta' },
           { key: 'admin_gestionUsuarios', labelOriginal: 'Gestión de Usuarios', description: 'Administración de usuarios y solicitudes', route: '/admin/gestion-usuarios' },
           { key: 'admin_configuracion', labelOriginal: 'Configuración', description: 'Branding, temas y personalización', route: '/admin/configuracion' },
+          { key: 'admin_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico global del portal', route: '/admin/gestion-estrategica' },
           { key: 'admin_pizarra', labelOriginal: 'Pizarra', description: 'Espacio de pruebas y pizarra general', route: '/admin/pruebas' },
           { key: 'admin_costos', labelOriginal: 'Costos', description: 'Grupo financiero y costos (dev)' },
           { key: 'admin_matrizCostos', labelOriginal: 'Matriz de Costos', description: 'Módulo financiero/costos (dev)', route: '/admin/matriz-costos' },
@@ -264,6 +273,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'director_docentes_cobertura', labelOriginal: 'Cobertura curricular', description: 'Cobertura curricular de la escuela', route: '/directores/cobertura-curricular' },
           { key: 'director_docentes_reporte', labelOriginal: 'Reporte', description: 'Reportes de gestión educativa', route: '/directores/reporte' },
           { key: 'director_autorreporte', labelOriginal: 'Autorreporte', description: 'Autorreporte de conocimientos pedagógicos', route: '/admin/conocimientos-pedagogicos?rol=2' },
+          { key: 'director_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico institucional del director', route: '/directores/gestion-estrategica' },
         ],
       },
     ],
@@ -282,6 +292,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'docente_seguimiento', labelOriginal: 'Seguimiento de aprendizajes', description: 'Pruebas y notas de sus aulas', route: '/docentes/evaluaciones' },
           { key: 'docente_estudiantes', labelOriginal: 'Mis Estudiantes', description: 'Padrón de estudiantes asignados', route: '/docentes/estudiantes' },
           { key: 'docente_autorreporte', labelOriginal: 'Autorreporte', description: 'Autorreporte de conocimientos pedagógicos', route: '/admin/conocimientos-pedagogicos?rol=3' },
+          { key: 'docente_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico de aula y desempeño docente', route: '/docentes/gestion-estrategica' },
         ],
       },
     ],
@@ -307,6 +318,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
           { key: 'especialista_estudiantes', labelOriginal: 'Estudiantes', description: 'Título del grupo de estudiantes' },
           { key: 'especialista_estudiantes_seguimiento', labelOriginal: 'Seguimiento de aprendizaje', description: 'Evaluaciones generales de estudiantes', route: '/especialistas/evaluaciones' },
           { key: 'especialista_estudiantes_matriz', labelOriginal: 'Matriz de Resultados', description: 'Matriz consolidada de resultados de su UGEL', route: '/admin/matriz-resultados' },
+          { key: 'especialista_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico de su ámbito UGEL', route: '/especialistas/gestion-estrategica' },
         ],
       },
     ],

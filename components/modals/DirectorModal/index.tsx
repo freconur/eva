@@ -8,7 +8,6 @@ import useUsuario from '@/features/hooks/useUsuario'
 import { rolDirectivo, genero, caracteristicasDirectivo, nivelInstitucion, area } from '@/fuctions/regiones'
 import { distritosPuno } from '@/fuctions/provinciasPuno'
 import styles from './DirectorModal.module.css'
-import { read, utils } from 'xlsx'
 
 interface Props {
     onClose: () => void;
@@ -100,6 +99,7 @@ const DirectorModal = ({ onClose }: Props) => {
 
         setFileName(file.name)
         const data = await file.arrayBuffer()
+        const { read, utils } = await import('xlsx')
         const workbook = read(data)
         const worksheet = workbook.Sheets[workbook.SheetNames[0]]
         const jsonData = utils.sheet_to_json(worksheet)

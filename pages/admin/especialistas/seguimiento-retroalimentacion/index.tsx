@@ -1,7 +1,7 @@
 import PrivateRouteDirectores from '@/components/layouts/PrivateRoutesDirectores'
 import Image from 'next/image'
 import React, { useEffect, useState } from 'react'
-import header from '@/assets/evaluacion-docente.jpg'
+import header from '@/assets/evaluacion-docente.webp'
 import CrearEvaluacionDocente from '@/modals/crearEvaluacionDocente'
 import UseEvaluacionDocentes from '@/features/hooks/UseEvaluacionDocentes'
 import { useGlobalContext } from '@/features/context/GlolbalContext'

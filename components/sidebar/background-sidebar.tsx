@@ -1,6 +1,6 @@
 import Image from 'next/image'
 import React from 'react'
-import sidebarImage from '../../assets/sidebar-app-ugel.png'
+import sidebarImage from '../../assets/sidebar-app-ugel.webp'
 const BackgroundSidebar = () => {
   return (
     <Image

@@ -29,7 +29,7 @@ const nextConfig = {
       },
       {
         // Recursos estáticos raíz en /public: evita revalidaciones 304 en cada navegación
-        source: '/:file(logo\\.png|favicon\\.ico|escudo-puno\\.png|next\\.svg|vercel\\.svg)',
+        source: '/:file(logo\\.png|favicon\\.ico|escudo-puno\\.png|escudo-puno\\.webp|next\\.svg|vercel\\.svg)',
         headers: [
           {
             key: 'Cache-Control',

@@ -2,7 +2,7 @@ import { useGlobalContext } from '@/features/context/GlolbalContext'
 import { DataEstadisticas } from '@/features/types/types'
 import { useRouter } from 'next/router'
 import React, { useEffect, useState } from 'react'
-import header from '../../../../../assets/evaluacion-docente.jpg'
+import header from '../../../../../assets/evaluacion-docente.webp'
 import {
   Chart as ChartJS,
   CategoryScale,

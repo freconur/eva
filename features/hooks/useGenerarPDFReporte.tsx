@@ -1,5 +1,4 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
-import { generarPDFReporte } from '@/features/utils/pdfExportEstadisticasDocentes';
 
 interface UseGenerarPDFReporteProps {
   reporteCompleto: any[];
@@ -90,6 +89,7 @@ export const useGenerarPDFReporte = ({
   const handleGenerarPDF = useCallback(async () => {
     setLoadingPDF(true);
     try {
+      const { generarPDFReporte } = await import('@/features/utils/pdfExportEstadisticasDocentes');
       await generarPDFReporte(reporteCompletoConImagenes, {
         titulo,
         nombreDocente:

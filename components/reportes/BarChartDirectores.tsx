@@ -16,6 +16,7 @@ import { regiones } from '@/fuctions/regiones';
 import { NivelYPuntaje } from '@/features/types/types';
 import { RiFullscreenLine, RiCloseLine, RiSearchLine, RiBuilding4Line, RiInformationLine, RiArrowRightLine } from 'react-icons/ri';
 import { createPortal } from 'react-dom';
+import { toast } from 'react-toastify';
 
 ChartJS.register(
     CategoryScale,
@@ -204,6 +205,35 @@ const BarChartDirectores = ({
     const rankingOffset = currentPage * itemsPerPage;
     const rankingLabels = paginatedData.map((_, index) => `${rankingOffset + index + 1}`);
 
+    const copyDniToClipboard = React.useCallback(async (director?: DirectorData) => {
+        const dni = director?.dniDirector ? String(director.dniDirector).trim() : '';
+        if (!dni) {
+            toast.warning('Este director no tiene un número de DNI registrado.');
+            return;
+        }
+
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(dni);
+            } else if (typeof document !== 'undefined') {
+                const textarea = document.createElement('textarea');
+                textarea.value = dni;
+                textarea.setAttribute('readonly', '');
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+            }
+            const fullName = [director?.nombres, director?.apellidos].filter(Boolean).join(' ');
+            toast.success(fullName ? `DNI copiado: ${dni} (${fullName})` : `DNI copiado: ${dni}`);
+        } catch (error) {
+            console.error('Error al copiar DNI al portapapeles:', error);
+            toast.error('No se pudo copiar el DNI al portapapeles.');
+        }
+    }, []);
+
     const options = useHighQualityChartOptions({
         chartType: 'bar',
         title: 'Desempeño por Institución (Distribución de Niveles)',
@@ -270,6 +300,20 @@ const BarChartDirectores = ({
                 intersect: false,
                 axis: 'y' as const,
             },
+            onClick: (_event: any, elements: any[]) => {
+                if (elements && elements.length > 0) {
+                    const index = elements[0].index;
+                    const item = paginatedData[index];
+                    if (item) {
+                        void copyDniToClipboard(item);
+                    }
+                }
+            },
+            onHover: (event: any, elements: any[]) => {
+                if (event?.native?.target) {
+                    event.native.target.style.cursor = elements && elements.length > 0 ? 'pointer' : 'default';
+                }
+            },
             datasets: {
                 bar: {
                     barThickness: undefined,
@@ -335,6 +379,7 @@ const BarChartDirectores = ({
                             const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0';
                             return `  • ${datasetLabel}: ${value} (${percentage}%)`;
                         },
+                        afterBody: () => '\n📋 Haz clic en la barra para copiar el DNI',
                     },
                 },
             },
@@ -369,7 +414,7 @@ const BarChartDirectores = ({
                 },
             },
         };
-    }, [options, paginatedData, isPromedioMode, isImpactMode, rankingOffset, sortBy]);
+    }, [options, paginatedData, isPromedioMode, isImpactMode, rankingOffset, sortBy, copyDniToClipboard]);
 
     const drawLabelsInsideBarsPlugin = useMemo(() => ({
         id: 'drawLabelsInsideBars',

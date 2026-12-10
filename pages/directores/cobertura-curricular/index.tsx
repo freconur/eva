@@ -1,7 +1,7 @@
 import PrivateRouteDirectores from '@/components/layouts/PrivateRoutesDirectores'
 import Image from 'next/image'
 import React, { useEffect, useState } from 'react'
-import header from '../../../assets/evaluacion-docente.jpg'
+import header from '../../../assets/evaluacion-docente.webp'
 import { useGlobalContext } from '@/features/context/GlolbalContext'
 import DeleteEvaluacionDocente from '@/modals/DeleteEvaluacionDocente'
 import { RiLoader4Line } from 'react-icons/ri'

@@ -17,9 +17,11 @@ service cloud.firestore {
     //   @competencelab.com, @formativa.com, @eva.com, @evaluaciones.com
     //
     // Colecciones principales:
-    //   - configuracion/branding, configuracion/version (+ /historial/{id}):
-    //       Branding global (lectura pública en /login, escritura especialistas/admin)
-    //       y control de versión (lectura pública, escritura admin).
+    //   - configuracion/branding, configuracion/version (+ /historial/{id}),
+    //     configuracion/gestionEstrategica:
+    //       Branding global (lectura pública en /login, escritura especialistas/admin),
+    //       control de versión (lectura pública, escritura admin) y visibilidad de
+    //       campañas para Directores (lectura dominio, escritura admin).
     //   - configuraciones/{configId}:
     //       Configuraciones UI/reportes (`reportes_banner`, `paletaColoresEspecialistas`,
     //       `matriz_resultados`, `niveles_actuaciones`, `evaluaciones_banner`, etc.).
@@ -39,7 +41,8 @@ service cloud.firestore {
     //       Autorreporte Likert + `/preguntas/{qId}` (admin) + `/{period}/{respId}`.
     //   - evaluacion-curricular/{evalId}, evaluacion-curricular-preguntas-alternativas,
     //     evaluacion-curricular-alternativas, caracteristica-curricular, grados,
-    //     region, categorias, psicolinguistica, reporte-directores, options.
+    //     region, categorias, psicolinguistica, reporte-directores, options,
+    //     gestion-estrategica-foda/{docId}.
     //   - Colecciones internas/dev/admin:
     //       titulos-cabecera, pizarras_pruebas, dev_features_costos*,
     //       dev_periodos_costos, dev_costos_periodos, test_collection.
@@ -79,6 +82,13 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
         ? get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('rol', null)
         : null;
+    }
+
+    // Fallback seguro de DNI en Firestore cuando el documento de usuario está indexado por UID.
+    function getUserDocDni() {
+      return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('dni', '')
+        : '';
     }
 
     // Rol 4 / 'admin' / admin:true
@@ -300,6 +310,42 @@ service cloud.firestore {
         && (!('rol' in data) || data.rol in [1, 2, 3, 4, 5]);
     }
 
+    function isValidConfigGestionEstrategica(data) {
+      return isValidDocMap(data, 20)
+        && isValidNullableList(data, 'campanasVisiblesDirector', 100)
+        && (!('ultimaActualizacion' in data) || data.ultimaActualizacion == null || data.ultimaActualizacion is timestamp);
+    }
+
+    function isValidGestionEstrategicaFoda(data) {
+      return isValidDocMap(data, 20)
+        && data.get('dniDirector', null) is string
+        && data.dniDirector.size() > 0
+        && data.dniDirector.size() <= 32
+        && isValidNullableString(data, 'institucion', 300)
+        && isValidNullableString(data, 'campanaId', 100)
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && (!('year' in data) || data.year == null || data.year is number)
+        && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function isFodaDniMatch(dniValue) {
+      let userDni = getUserDocDni();
+      return dniValue is string && dniValue.size() > 0 && (
+        dniValue == request.auth.uid ||
+        (userDni is string && userDni.size() > 0 && dniValue == userDni) ||
+        isSelfUserByPath(dniValue)
+      );
+    }
+
+    function isFodaOwnerOnRead(docId) {
+      let docPrefixDni = docId.split('_')[0];
+      return isFodaDniMatch(docPrefixDni) || (
+        resource != null &&
+        isFodaDniMatch(resource.data.get('dniDirector', ''))
+      );
+    }
+
     // ===============================================================
     // Reglas por Colección
     // ===============================================================
@@ -321,6 +367,12 @@ service cloud.firestore {
         allow create, update: if isAdmin() && isValidDocMap(request.resource.data, 40);
         allow delete: if isAdmin();
       }
+    }
+
+    match /configuracion/gestionEstrategica {
+      allow read: if isAllowedDomainUser();
+      allow create, update: if isAdmin() && isValidConfigGestionEstrategica(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // --- Configuraciones de módulos, banners y paletas ---
@@ -608,6 +660,19 @@ service cloud.firestore {
       allow read: if isAllowedDomainUser();
       allow create, update: if isEvaluador() && isValidDocMap(request.resource.data, 40);
       allow delete: if isEvaluador();
+    }
+
+    // --- Gestión Estratégica: Matriz FODA del Director ---
+    match /gestion-estrategica-foda/{docId} {
+      allow read: if isEspecialistaOrAbove() || (isEvaluador() && isFodaOwnerOnRead(docId));
+      allow create, update: if isEvaluador()
+        && isValidGestionEstrategicaFoda(request.resource.data)
+        && (isAdmin() || (
+          isFodaDniMatch(request.resource.data.dniDirector)
+          && docId.matches('^' + request.resource.data.dniDirector + '_.*')
+          && (resource == null || areImmutableFieldsUnchanged(['dniDirector']))
+        ));
+      allow delete: if isAdmin();
     }
 
     // --- Colecciones exclusivas de Admin / internas / desarrollo ---

@@ -11,8 +11,13 @@ import {
   canUserAccessMatriz,
   getUserInstitutionLevels,
 } from '@/features/hooks/useMatrizAccesoConfig';
+import {
+  useGestionEstrategicaConfig,
+  canUserAccessGestionEstrategica,
+} from '@/features/hooks/useGestionEstrategicaConfig';
 import styles from './sidebar.module.css'
 import { MdAccountBalance, MdAccountCircle } from 'react-icons/md';
+import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUserTie } from 'react-icons/fa';
 import { IoIosArrowDown, IoIosArrowForward, IoIosArrowBack } from "react-icons/io";
 import { useRouter } from 'next/router';
@@ -27,9 +32,11 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
   const { getLabel, customItems } = useSidebarLabels()
   const { accesoRoles } = useMatrizAccesoConfig()
+  const { accesoConfig: accesoGe } = useGestionEstrategicaConfig()
   const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 1;
   const userNiveles = getUserInstitutionLevels(currentUserData);
   const canSeeMatriz = canUserAccessMatriz(userRol, accesoRoles, userNiveles);
+  const canSeeGestionEstrategica = canUserAccessGestionEstrategica(userRol, accesoGe, userNiveles);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   useSidebarFlyoutPosition(sidebarRef, isSidebarCollapsed);
@@ -131,6 +138,21 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
               </span>
               <span className={styles.tooltip}>{getLabel('especialista_miCuenta', 'Mi cuenta')}</span>
             </Link>
+
+            {canSeeGestionEstrategica && (
+              <Link
+                prefetch={false}
+                href="/especialistas/gestion-estrategica"
+                className={`${styles.dashboardMenuItem} ${router.pathname.includes('/especialistas/gestion-estrategica') ? styles.activeLink : ''}`}
+                title={getLabel('especialista_gestionEstrategica', 'Gestión Estratégica')}
+              >
+                <RiCompass3Line className={styles.dashboardIcon} />
+                <span className={styles.dashboardLink}>
+                  {getLabel('especialista_gestionEstrategica', 'Gestión Estratégica')}
+                </span>
+                <span className={styles.tooltip}>{getLabel('especialista_gestionEstrategica', 'Gestión Estratégica')}</span>
+              </Link>
+            )}
 
             <div className={styles.sectionHeader}>{getLabel('sidebar_seccionGestion', 'Gestión')}</div>
 

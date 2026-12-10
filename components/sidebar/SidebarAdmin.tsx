@@ -16,6 +16,7 @@ import {
 
 import styles from './sidebar.module.css'
 import { MdAccountBalance, MdAccountCircle, MdDashboard, MdPeople, MdSettings, MdAssignment, MdAttachMoney } from 'react-icons/md';
+import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUserNinja, FaUserTie, FaGlobeAmericas, FaChalkboardTeacher } from 'react-icons/fa';
 import { IoIosArrowDown } from "react-icons/io";
 import { useRouter } from 'next/router';
@@ -171,6 +172,19 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
                 {getLabel('admin_miCuenta', 'Mi cuenta')}
               </span>
               <span className={styles.tooltip}>{getLabel('admin_miCuenta', 'Mi cuenta')}</span>
+            </Link>
+
+            <Link
+              prefetch={false}
+              href="/admin/gestion-estrategica"
+              className={`${styles.dashboardMenuItem} ${router.pathname.includes('/admin/gestion-estrategica') ? styles.activeLink : ''}`}
+              title={getLabel('admin_gestionEstrategica', 'Gestión Estratégica')}
+            >
+              <RiCompass3Line className={styles.dashboardIcon} />
+              <span className={styles.dashboardLink}>
+                {getLabel('admin_gestionEstrategica', 'Gestión Estratégica')}
+              </span>
+              <span className={styles.tooltip}>{getLabel('admin_gestionEstrategica', 'Gestión Estratégica')}</span>
             </Link>
 
             <Link

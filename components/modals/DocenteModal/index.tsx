@@ -9,7 +9,6 @@ import useEvaluacionCurricular from '@/features/hooks/useEvaluacionCurricular'
 import { useOptions } from '@/features/hooks/useOptions'
 import { sectionByGrade, genero as generoOptions, nivelInstitucion, genero, gradosDeColegio } from '@/fuctions/regiones'
 import styles from './DocenteModal.module.css'
-import { read, utils } from 'xlsx'
 
 interface Props {
     dataDocente?: User;
@@ -264,6 +263,7 @@ const DocenteModal = ({ dataDocente, onClose }: Props) => {
 
         setFileName(file.name)
         const data = await file.arrayBuffer()
+        const { read, utils } = await import('xlsx')
         const workbook = read(data)
         const worksheet = workbook.Sheets[workbook.SheetNames[0]]
         const jsonData = utils.sheet_to_json(worksheet)

@@ -24,7 +24,6 @@ import { useEffect, useState, useRef } from 'react';
 import { DataUsuarioEvaluacionLikert, EscalaLikert, EvaluacionesEscalaLikertUsario, EvaluacionLikert, PieChartData, PreguntasEvaluacionLikert, PreguntasEvaluacionLikertConResultado } from '../types/types';
 import { AppAction } from '../actions/appAction';
 import { currentYear } from '@/fuctions/dates';
-import * as XLSX from 'xlsx';
 import { storage } from '@/firebase/firebase.config';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { regionTexto, convertGrade } from '@/fuctions/regiones';
@@ -486,7 +485,8 @@ export const useTituloDeCabecera = () => {
         return baseData;
       });
 
-      // Crear un nuevo libro de Excel
+      // Crear un nuevo libro de Excel (carga dinámica para reducir el bundle inicial)
+      const XLSX = await import('xlsx');
       const workbook = XLSX.utils.book_new();
 
       // Crear una hoja de cálculo con los datos

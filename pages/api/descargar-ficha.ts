@@ -656,6 +656,7 @@ export default async function handler(
       textScale: scale && !isNaN(Number(scale)) ? Number(scale) : 1,
     };
 
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     return res.status(200).json({ ok: true, props });
   } catch (error: any) {
     console.error('Error al procesar consulta de ficha de estudiante:', error);

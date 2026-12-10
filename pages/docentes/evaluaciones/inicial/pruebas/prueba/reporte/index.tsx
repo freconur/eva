@@ -27,13 +27,11 @@ import { useAgregarEvaluaciones } from '@/features/hooks/useAgregarEvaluaciones'
 import { RiLoader4Line, RiFileExcel2Line, RiFilePdfLine, RiErrorWarningLine } from 'react-icons/ri';
 import { IoIosArrowDown } from 'react-icons/io';
 import { HiOutlineDownload } from 'react-icons/hi';
-import * as XLSX from 'xlsx';
 import { MdDeleteForever } from 'react-icons/md';
 import DeleteEstudiante from '@/modals/deleteEstudiante';
 import styles from './reporte.module.css';
 import { currentMonth, getAllMonths, getMonthName } from '@/fuctions/dates';
 import { ordernarAscDsc, converSeccion } from '@/fuctions/regiones';
-import { read, utils, writeFile } from 'xlsx';
 import { exportEstudiantesToExcel } from '@/features/utils/excelExport';
 import { useGenerarPDFReporte } from '@/features/hooks/useGenerarPDFReporte';
 import Link from 'next/link';

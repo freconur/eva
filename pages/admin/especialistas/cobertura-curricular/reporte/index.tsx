@@ -20,7 +20,7 @@ import { Bar } from "react-chartjs-2"
 import { ReporteCurricularDirector, ReporteDataEstadisticasCD } from '@/features/types/types'
 import styles from '@/styles/coberturaCurricular.module.css'
 import { nivelCurricularPreguntas } from '@/fuctions/regiones'
-import header from '@/assets/evaluacion-docente.jpg'
+import header from '@/assets/evaluacion-docente.webp'
 import {gradosDeColegio,ordernarAscDsc, sectionByGrade,regiones  } from '@/fuctions/regiones'
 import PrivateRouteEspecialista from '@/components/layouts/PrivateRoutesEspecialista'
 ChartJS.register(

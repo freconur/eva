@@ -3,7 +3,7 @@ import { DataEstadisticas, PRDocentes } from '@/features/types/types';
 import { useRouter } from 'next/router';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import header from '@/assets/evaluacion-docente.jpg';
+import header from '@/assets/evaluacion-docente.webp';
 import {
   Chart as ChartJS,
   CategoryScale,

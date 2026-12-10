@@ -7,6 +7,8 @@ import {
   RiShieldUserLine,
   RiRocketLine,
   RiLineChartLine,
+  RiSideBarLine,
+  RiCompass3Line,
 } from 'react-icons/ri';
 import { MdDonutLarge, MdTableChart, MdTrackChanges } from 'react-icons/md';
 import ConfigurarNivelesActuacionModal from '@/modals/ConfigurarNivelesActuacion';
@@ -17,12 +19,17 @@ import ConfigurarMatrizAccesoModal, {
 } from '@/modals/ConfigurarMatrizAcceso';
 import { useDirectorTabsConfig } from '@/components/reportes/director/useDirectorTabsConfig';
 import { useMatrizAccesoConfig } from '@/features/hooks/useMatrizAccesoConfig';
+import ConfigurarAccesoGestionEstrategicaModal, {
+  GESTION_ESTRATEGICA_ROLE_OPTIONS,
+} from '@/modals/ConfigurarAccesoGestionEstrategica';
+import { useGestionEstrategicaConfig } from '@/features/hooks/useGestionEstrategicaConfig';
 
 const ConfiguracionPage = () => {
   const [showNivelesModal, setShowNivelesModal] = useState(false);
   const [showCategoriasHabilidadesModal, setShowCategoriasHabilidadesModal] = useState(false);
   const [showEvolucionModal, setShowEvolucionModal] = useState(false);
   const [showMatrizAccesoModal, setShowMatrizAccesoModal] = useState(false);
+  const [showAccesoGeModal, setShowAccesoGeModal] = useState(false);
   const {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
@@ -53,6 +60,17 @@ const ConfiguracionPage = () => {
   const activeMatrizRolesCount = MATRIZ_ACCESO_ROLE_OPTIONS.filter(
     (opt) => matrizAccesoRoles[opt.key]
   ).length;
+  const {
+    accesoConfig: accesoGe,
+    loading: loadingAccesoGe,
+    isSaving: isSavingAccesoGe,
+    toggleGlobalEnabled: toggleGeGlobal,
+    toggleRolAcceso: toggleGeRol,
+    toggleRolNivelAcceso: toggleGeNivel,
+  } = useGestionEstrategicaConfig();
+  const activeGeRolesCount = accesoGe.enabled
+    ? GESTION_ESTRATEGICA_ROLE_OPTIONS.filter((opt) => accesoGe.roles[opt.key]).length
+    : 0;
   const activeEvolucionVisibilityRolesCount = (['docente', 'director', 'especialista'] as const).filter(
     (role) => evolucionVisibilityByRole?.[role] !== false
   ).length;
@@ -108,6 +126,18 @@ const ConfiguracionPage = () => {
           onToggleAccesoNivelRol={saveMatrizAccesoNivelRol}
         />
       )}
+      {showAccesoGeModal && (
+        <ConfigurarAccesoGestionEstrategicaModal
+          showModal={showAccesoGeModal}
+          handleClose={() => setShowAccesoGeModal(false)}
+          accesoConfig={accesoGe}
+          loading={loadingAccesoGe}
+          isSaving={isSavingAccesoGe}
+          onToggleGlobal={toggleGeGlobal}
+          onToggleRol={toggleGeRol}
+          onToggleNivel={toggleGeNivel}
+        />
+      )}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8 pb-4 border-b border-slate-200">
         <div>
           <h1 className="text-3xl font-extrabold text-slate-800 flex items-center gap-2">
@@ -129,11 +159,27 @@ const ConfiguracionPage = () => {
             </div>
             <h2 className="text-lg font-bold text-slate-800 mb-1">Personalización de Marca</h2>
             <p className="text-slate-500 text-sm mb-4">
-              Gestiona los colores principales de la marca, los estilos de los botones y logotipos del portal.
+              Gestiona los colores del tema general, página de login, barra lateral y tarjetas de cursos.
             </p>
           </div>
           <Link prefetch={false} href="/admin/configuracion/personalizacion" className="text-sm font-semibold text-violet-600 hover:text-violet-700 transition-colors">
-            Personalizar Marca →
+            Personalizar Estilos →
+          </Link>
+        </div>
+
+        {/* Card: Menú y Navegación (Sidebar) */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group w-full flex flex-col justify-between">
+          <div>
+            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4 group-hover:bg-indigo-600 group-hover:text-white transition-all duration-300">
+              <RiSideBarLine className="text-2xl" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">Menú y Navegación (Sidebar)</h2>
+            <p className="text-slate-500 text-sm mb-4">
+              Personaliza los nombres de las opciones del menú por rol y gestiona menús o enlaces personalizados del sidebar.
+            </p>
+          </div>
+          <Link prefetch={false} href="/admin/configuracion/menu-lateral" className="text-sm font-semibold text-indigo-600 hover:text-indigo-700 transition-colors">
+            Gestionar Menú Lateral →
           </Link>
         </div>
 
@@ -188,7 +234,7 @@ const ConfiguracionPage = () => {
               Configura globalmente los permisos de exportación (Excel, PDF) y descargas visibles para Directores y Especialistas.
             </p>
           </div>
-          <Link prefetch={false} href="/admin/configuracion/personalizacion?section=acciones" className="text-sm font-semibold text-amber-600 hover:text-amber-700 transition-colors">
+          <Link prefetch={false} href="/admin/configuracion/permisos-reportes" className="text-sm font-semibold text-amber-600 hover:text-amber-700 transition-colors">
             Configurar Permisos →
           </Link>
         </div>
@@ -296,6 +342,54 @@ const ConfiguracionPage = () => {
             </button>
             <span className="text-xs font-medium text-slate-500 shrink-0">
               Solo lectura
+            </span>
+          </div>
+        </div>
+
+        {/* Card: Acceso a Gestión Estratégica */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group w-full flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center group-hover:bg-teal-600 group-hover:text-white transition-all duration-300">
+                <RiCompass3Line className="text-2xl" />
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all ${
+                  accesoGe.enabled && activeGeRolesCount > 0
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    accesoGe.enabled && activeGeRolesCount > 0
+                      ? 'bg-emerald-500 animate-pulse'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                {accesoGe.enabled
+                  ? `${activeGeRolesCount} de ${GESTION_ESTRATEGICA_ROLE_OPTIONS.length} roles`
+                  : 'Inhabilitado'}
+              </span>
+            </div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">
+              Acceso a Gestión Estratégica
+            </h2>
+            <p className="text-slate-500 text-sm mb-4">
+              Habilita o inhabilita el módulo de Gestión Estratégica (Matriz FODA y tableros) por rol y nivel educativo.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAccesoGeModal(true)}
+              className="text-left text-sm font-semibold text-teal-600 hover:text-teal-700 transition-colors cursor-pointer"
+            >
+              Configurar acceso por rol y nivel →
+            </button>
+            <span className="text-xs font-medium text-slate-500 shrink-0">
+              Admin siempre activo
             </span>
           </div>
         </div>

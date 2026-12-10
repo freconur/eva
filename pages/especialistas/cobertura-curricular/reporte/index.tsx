@@ -20,7 +20,7 @@ import { Bar } from "react-chartjs-2"
 import { ReporteCurricularDirector, ReporteDataEstadisticasCD } from '@/features/types/types'
 import styles from '@/styles/coberturaCurricular.module.css'
 import { area, caracteristicasDirectivo, genero, nivelCurricularPreguntas } from '@/fuctions/regiones'
-import header from '../../../../assets/evaluacion-docente.jpg'
+import header from '../../../../assets/evaluacion-docente.webp'
 import {gradosDeColegio,ordernarAscDsc, sectionByGrade  } from '@/fuctions/regiones'
 import PrivateRouteEspecialista from '@/components/layouts/PrivateRoutesEspecialista'
 import { distritosPuno } from '@/fuctions/provinciasPuno'

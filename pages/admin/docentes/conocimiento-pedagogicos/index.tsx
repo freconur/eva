@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import Image from 'next/image'
-import header from '@/assets/evaluacion-docente.jpg'
+import header from '@/assets/evaluacion-docente.webp'
 import styles from './conocimientoPedagogicos.module.css'
 import { useEvaluacionesEscalaLikert } from '@/features/hooks/useEvaluacionesEscalaLikert'
 import { EvaluacionLikert } from '@/features/types/types'

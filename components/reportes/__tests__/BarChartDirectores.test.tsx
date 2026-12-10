@@ -1,10 +1,24 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import BarChartDirectores from '../BarChartDirectores';
+import { toast } from 'react-toastify';
+
+let capturedBarOptions: any = null;
 
 // Mock de chart.js y react-chartjs-2
 jest.mock('react-chartjs-2', () => ({
-  Bar: () => <div data-testid="mock-bar-chart">Bar Chart Mock</div>,
+  Bar: (props: any) => {
+    capturedBarOptions = props.options;
+    return <div data-testid="mock-bar-chart">Bar Chart Mock</div>;
+  },
+}));
+
+jest.mock('react-toastify', () => ({
+  toast: {
+    success: jest.fn(),
+    warning: jest.fn(),
+    error: jest.fn(),
+  },
 }));
 
 // Mock de hooks
@@ -101,5 +115,59 @@ describe('BarChartDirectores Component - UI/UX y control de dropdowns', () => {
     expect(ugelSelect).toBeDisabled();
     expect(screen.queryByText('Todas las Ugel')).not.toBeInTheDocument();
     expect(screen.getByText('Puno')).toBeInTheDocument();
+  });
+
+  describe('copia de DNI al hacer clic en una barra', () => {
+    const writeTextMock = jest.fn();
+
+    beforeEach(() => {
+      capturedBarOptions = null;
+      jest.clearAllMocks();
+      writeTextMock.mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+    });
+
+    it('copia el DNI del director correspondiente al hacer clic sobre la barra', async () => {
+      render(<BarChartDirectores data={mockDirectoresData} />);
+
+      expect(capturedBarOptions?.onClick).toBeInstanceOf(Function);
+      capturedBarOptions.onClick({}, [{ index: 1 }]);
+
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledWith('87654321');
+        expect(toast.success).toHaveBeenCalledWith('DNI copiado: 87654321 (MARIA GOMEZ)');
+      });
+    });
+
+    it('muestra advertencia si el director no tiene DNI registrado', async () => {
+      const dataSinDni = [
+        {
+          ...mockDirectoresData[0],
+          dniDirector: '',
+        },
+      ];
+      render(<BarChartDirectores data={dataSinDni} />);
+
+      capturedBarOptions.onClick({}, [{ index: 0 }]);
+
+      await waitFor(() => {
+        expect(writeTextMock).not.toHaveBeenCalled();
+        expect(toast.warning).toHaveBeenCalledWith('Este director no tiene un número de DNI registrado.');
+      });
+    });
+
+    it('cambia el cursor a pointer al hacer hover sobre una barra', () => {
+      render(<BarChartDirectores data={mockDirectoresData} />);
+      const target = { style: { cursor: 'default' } };
+
+      capturedBarOptions.onHover({ native: { target } }, [{ index: 0 }]);
+      expect(target.style.cursor).toBe('pointer');
+
+      capturedBarOptions.onHover({ native: { target } }, []);
+      expect(target.style.cursor).toBe('default');
+    });
   });
 });

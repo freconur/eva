@@ -15,7 +15,6 @@ import {
   MdCheck,
 } from 'react-icons/md';
 import { RiFileExcel2Line, RiLoader4Line } from 'react-icons/ri';
-import * as XLSX from 'xlsx';
 import styles from './TablaMatrizComparativa.module.css';
 import { Evaluaciones, PreguntasRespuestas } from '@/features/types/types';
 import {
@@ -24,7 +23,6 @@ import {
 } from '@/features/hooks/useMatrizResultados';
 import { EtapaMatrizConfig } from '@/components/modals/ConfigurarMatrizModal';
 import QuestionDetailPopover from './QuestionDetailPopover';
-import { exportarMatrizComparativaExcel } from '@/features/utils/exportarMatrizExcel';
 
 export interface ColumnVisibilityConfig {
   showRc: boolean;
@@ -702,6 +700,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
 
     try {
       setIsExportingExcel(true);
+      const { exportarMatrizComparativaExcel } = await import('@/features/utils/exportarMatrizExcel');
       await exportarMatrizComparativaExcel({
         data,
         totalGeneral: isSingleUgelView ? null : regionalSummary,

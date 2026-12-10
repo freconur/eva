@@ -28,6 +28,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   defaultRole?: CustomItemRole;
+  defaultParentId?: string;
   existingCustomItems?: CustomSidebarItem[];
   itemToEdit?: CustomSidebarItem | null;
   onSave: (itemData: Omit<CustomSidebarItem, 'id' | 'createdAt'>, editId?: string) => Promise<void>;
@@ -37,6 +38,7 @@ export const ModalCrearMenuPersonalizado: React.FC<Props> = ({
   isOpen,
   onClose,
   defaultRole = 'especialista',
+  defaultParentId = '',
   existingCustomItems = [],
   itemToEdit = null,
   onSave,
@@ -83,8 +85,8 @@ export const ModalCrearMenuPersonalizado: React.FC<Props> = ({
         setRouteSearch('');
       } else {
         setRole(defaultRole);
-        setItemType('menu');
-        setParentId('');
+        setItemType(defaultParentId ? 'submenu' : 'menu');
+        setParentId(defaultParentId || '');
         setLabel('');
         setTargetType('internal');
         setSelectedRoute('/admin/pruebas');
@@ -101,7 +103,7 @@ export const ModalCrearMenuPersonalizado: React.FC<Props> = ({
         inputLabelRef.current?.focus();
       }, 80);
     }
-  }, [isOpen, defaultRole, itemToEdit, hasExistingSubmenus]);
+  }, [isOpen, defaultRole, defaultParentId, itemToEdit, hasExistingSubmenus]);
 
   // Manejar tecla Escape para cerrar modal de forma segura
   useEffect(() => {

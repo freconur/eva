@@ -3,7 +3,7 @@ import { usePsicolinguistica } from '@/features/hooks/usePsicolinguistica'
 import AgregarPreguntasPsicolinguistica from '@/modals/agregarPreguntasPsicolinguisticas'
 import { useRouter } from 'next/router'
 import React, { useEffect, useState } from 'react'
-import header from '../../../../assets/header-psico.jpg'
+import header from '../../../../assets/header-psico.webp'
 import Image from 'next/image'
 import EvaluarEstudiantePsicolinguistica from '@/modals/evaluarEstudiantePsicolinguistica'
 const ExamenPsicolinguistica = () => {
