@@ -808,6 +808,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     : GESTION_ESTRATEGICA_TAB_ORDER;
   const { currentUserData, categorias: contextCategorias } = useGlobalContext();
   const {
+    campanas,
     campanasHabilitadasParaDirector,
     campanasHabilitadasParaEspecialista,
     campanasHabilitadasParaDocente,
@@ -816,6 +817,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   } = useGestionEstrategicaConfig();
 
   const campanasHabilitadasParaRol = useMemo(() => {
+    if (isAdminRole) {
+      return campanas ?? campanasHabilitadasParaDirector;
+    }
     if (isDocente) {
       return campanasHabilitadasParaDocente ?? campanasHabilitadasParaDirector;
     }
@@ -824,8 +828,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     }
     return campanasHabilitadasParaDirector;
   }, [
+    isAdminRole,
     isDocente,
     isEspecialista,
+    campanas,
     campanasHabilitadasParaDirector,
     campanasHabilitadasParaDocente,
     campanasHabilitadasParaEspecialista,
@@ -3676,7 +3682,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         value: selectedCampanaId,
         onChange: (val) => setSelectedCampanaId(String(val)),
         disabled: loadingConfig || campanasHabilitadasParaRol.length === 0,
-        placeholder: 'Sin campañas habilitadas',
+        placeholder: isAdminRole ? 'Sin campañas configuradas' : 'Sin campañas habilitadas',
         showSearch: campanasHabilitadasParaRol.length > 4,
         options: campanasHabilitadasParaRol.map((camp) => ({
           value: camp.id,
@@ -4324,7 +4330,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
               onChangeTab={handleTabChange}
               visibleTabs={visibleTabs}
               tabLabels={tabLabels}
-              onSaveTabLabel={saveTabLabel}
+              onSaveTabLabel={isAdminRole ? saveTabLabel : undefined}
               isSavingTabLabel={isSavingTabLabel}
               totalRows={rowsWithSpans.length}
               effectiveYear={effectiveYear}
@@ -4344,10 +4350,12 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   <RiInformationLine className="text-2xl" />
                 </div>
                 <h2 className="text-lg font-bold text-slate-800">
-                  No hay campañas habilitadas
+                  {isAdminRole ? 'No hay campañas configuradas' : 'No hay campañas habilitadas'}
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  El Administrador aún no ha habilitado campañas visibles para Gestión Estratégica. Solicita que las active en Configuración del Sistema.
+                  {isAdminRole
+                    ? 'Aún no existen campañas registradas en Matriz de Resultados.'
+                    : 'El Administrador aún no ha habilitado campañas visibles para Gestión Estratégica. Solicita que las active en Configuración del Sistema.'}
                 </p>
               </div>
             ) : isAdminRole && (!filterArea || !filterUgel) ? (

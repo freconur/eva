@@ -65,6 +65,11 @@ const mockCampanas = [
   },
 ];
 
+let mockAllCampanas = mockCampanas;
+let mockCampanasDirector = mockCampanas;
+let mockCampanasEspecialista = mockCampanas;
+let mockCampanasDocente = mockCampanas;
+
 jest.mock('@/features/context/GlolbalContext', () => ({
   useGlobalContext: () => ({
     currentUserData: mockCurrentUserData,
@@ -94,7 +99,10 @@ const mockIndicadoresPorCampana = {
 jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
   useGestionEstrategicaConfig: () => ({
     loading: false,
-    campanasHabilitadasParaDirector: mockCampanas,
+    campanas: mockAllCampanas,
+    campanasHabilitadasParaDirector: mockCampanasDirector,
+    campanasHabilitadasParaEspecialista: mockCampanasEspecialista,
+    campanasHabilitadasParaDocente: mockCampanasDocente,
     indicadoresPorCampana: mockIndicadoresPorCampana,
   }),
 }));
@@ -300,33 +308,16 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     expect(screen.getByRole('tabpanel').className).not.toContain('fixed inset-0');
   });
 
-  it('permite editar el nombre de una pestaña con lápiz, guarda en Firestore y actualiza en tiempo real', async () => {
+  it('oculta el lápiz de edición de pestañas para docente y refleja cambios en tiempo real', async () => {
     render(<DirectorMatrizFoda role="docente" />);
 
     await screen.findByText('4° A');
 
-    const editIcon = screen.getByRole('button', {
-      name: /editar nombre de pestaña "matriz foda"/i,
-    });
-    fireEvent.click(editIcon);
+    expect(
+      screen.queryByRole('button', { name: /editar nombre de pestaña/i })
+    ).not.toBeInTheDocument();
 
-    const input = screen.getByLabelText(/editar nombre de matriz foda/i);
-    fireEvent.change(input, { target: { value: 'Diagnóstico FODA' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-
-    await waitFor(() => {
-      expect(mockSetDoc).toHaveBeenCalledWith(
-        expect.objectContaining({
-          path: 'configuraciones/gestion_estrategica_tabs',
-        }),
-        expect.objectContaining({
-          tabs: { foda: 'Diagnóstico FODA' },
-        }),
-        { merge: true }
-      );
-    });
-
-    // Simular actualización en tiempo real desde otro usuario/rol vía onSnapshot
+    // Simular actualización en tiempo real desde Admin/DREP vía onSnapshot
     act(() => {
       onSnapshotCallback?.({
         exists: () => true,
@@ -1802,5 +1793,91 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     expect(
       await screen.findByRole('button', { name: /Editar título/i })
     ).toBeInTheDocument();
+  });
+
+  it('muestra el lápiz de edición de pestañas únicamente al rol admin/DREP y lo oculta para docente, director y especialista', async () => {
+    for (const nonAdminRole of ['docente', 'director', 'especialista'] as const) {
+      const { unmount } = render(<DirectorMatrizFoda role={nonAdminRole} />);
+      await screen.findByRole('tablist', { name: /pestañas de gestión estratégica/i });
+      expect(
+        screen.queryAllByRole('button', { name: /editar nombre de pestaña/i })
+      ).toHaveLength(0);
+      unmount();
+    }
+
+    render(<DirectorMatrizFoda role="admin" />);
+    const editIcon = await screen.findByRole('button', {
+      name: /editar nombre de pestaña "matriz foda"/i,
+    });
+    fireEvent.click(editIcon);
+
+    const input = screen.getByLabelText(/editar nombre de matriz foda/i);
+    fireEvent.change(input, { target: { value: 'Diagnóstico FODA DREP' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'configuraciones/gestion_estrategica_tabs',
+        }),
+        expect.objectContaining({
+          tabs: { foda: 'Diagnóstico FODA DREP' },
+        }),
+        { merge: true }
+      );
+    });
+  });
+
+  it('muestra todas las campañas al rol admin/DREP aunque Director, Especialista y Docente tengan acceso restringido', async () => {
+    const todasLasCampanas = [
+      ...mockCampanas,
+      {
+        id: 'camp_eib',
+        nombre: 'LEE-EIB PRIMARIA',
+        grados: { '4_1': { etapas: [{ nombre: 'Inicio', evaluacionId: 'eval_1' }] } },
+      },
+      {
+        id: 'camp_ejemplo',
+        nombre: 'campana de ejemplo',
+        grados: { '4_1': { etapas: [{ nombre: 'Inicio', evaluacionId: 'eval_1' }] } },
+      },
+    ];
+    mockAllCampanas = todasLasCampanas;
+    mockCampanasDirector = [mockCampanas[0]];
+    mockCampanasEspecialista = [mockCampanas[0]];
+    mockCampanasDocente = [mockCampanas[0]];
+
+    try {
+      // Admin / DREP debe ver las 3 campañas aunque Director/Especialista/Docente solo vean 1
+      const { unmount: unmountAdmin } = render(<DirectorMatrizFoda role="admin" />);
+      const adminCampanaBtn = await screen.findByRole('button', {
+        name: /campaña:\s*campaña diagnóstica/i,
+      });
+      fireEvent.click(adminCampanaBtn);
+      expect(screen.getByRole('option', { name: 'Campaña Diagnóstica' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'LEE-EIB PRIMARIA' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'campana de ejemplo' })).toBeInTheDocument();
+      unmountAdmin();
+
+      // Director, Especialista y Docente siguen viendo solo su campaña habilitada
+      for (const restrictedRole of ['director', 'especialista', 'docente'] as const) {
+        const { unmount } = render(<DirectorMatrizFoda role={restrictedRole} />);
+        const campanaBtn = await screen.findByRole('button', {
+          name: /campaña:\s*campaña diagnóstica/i,
+        });
+        fireEvent.click(campanaBtn);
+        expect(screen.getByRole('option', { name: 'Campaña Diagnóstica' })).toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: 'LEE-EIB PRIMARIA' })).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('option', { name: 'campana de ejemplo' })
+        ).not.toBeInTheDocument();
+        unmount();
+      }
+    } finally {
+      mockAllCampanas = mockCampanas;
+      mockCampanasDirector = mockCampanas;
+      mockCampanasEspecialista = mockCampanas;
+      mockCampanasDocente = mockCampanas;
+    }
   });
 });
