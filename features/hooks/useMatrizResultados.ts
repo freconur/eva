@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/router';
 import {
   collection,
@@ -193,11 +193,18 @@ export const BLOQUEAR_EDI_3RO_A_6TO = false;
 export interface UseMatrizResultadosOptions {
   restrictedUgelId?: number | null;
   allowedGradoIds?: number[] | null;
+  /**
+   * Indica si se debe calcular/cargar la matriz comparativa (EDI/EP1/EP2...) desde Firestore.
+   * Por defecto `true` para compatibilidad; en vistas que inician en Configuración puede enviarse `false`
+   * hasta que el usuario ingrese a Tabla Comparativa o Gráficos.
+   */
+  shouldLoadMatrix?: boolean;
 }
 
 export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
   const restrictedUgelId = options?.restrictedUgelId ?? null;
   const allowedGradoIds = options?.allowedGradoIds ?? null;
+  const shouldLoadMatrix = options?.shouldLoadMatrix ?? true;
   const router = useRouter();
   const { categorias: contextCategorias } = useGlobalContext();
 
@@ -247,6 +254,8 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
 
   // Baremo de alertas y priorización para el módulo de decisiones pedagógicas
   const [baremoDecisiones, setBaremoDecisiones] = useState<BaremoDecisiones>(DEFAULT_BAREMO_DECISIONES);
+  // Título personalizable del componente (gestionado por DREP / Admin rol 4)
+  const [tituloComponente, setTituloComponente] = useState<string>('');
 
   // Configuración efectiva: enmascara EDI para 3° a 6° de primaria si BLOQUEAR_EDI_3RO_A_6TO está activo
   const effectiveConfigGrados = useMemo(() => {
@@ -283,6 +292,19 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
 
   // Estado de cálculo y filas comparativas
   const [loadingMatriz, setLoadingMatriz] = useState<boolean>(false);
+  const [loadedMatrixKey, setLoadedMatrixKey] = useState<string | null>(null);
+  const activeRequestIdRef = useRef<number>(0);
+  const sessionMatrixCacheRef = useRef<
+    Map<
+      string,
+      {
+        etapas: EtapaMatrizConfig[];
+        evaluacionesPorEtapa: Array<{ etapa: EtapaMatrizConfig; evaluacion: Evaluaciones | null }>;
+        preguntasUnificadas: PreguntasRespuestas[];
+        matrizRows: UgelMatrizComparativaRow[];
+      }
+    >
+  >(new Map());
   const [matrizRows, setMatrizRows] = useState<UgelMatrizComparativaRow[]>([]);
   const [etapasConfiguradas, setEtapasConfiguradas] = useState<EtapaMatrizConfig[]>([]);
   const [evaluacionesPorEtapa, setEvaluacionesPorEtapa] = useState<
@@ -342,6 +364,9 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         const snap = await getDoc(cfgRef);
         if (snap.exists()) {
           const data = snap.data();
+          if (typeof data?.tituloComponente === 'string') {
+            setTituloComponente(data.tituloComponente.trim());
+          }
           if (data && data.baremoDecisiones) {
             setBaremoDecisiones({
               critico: Number(data.baremoDecisiones.critico) || DEFAULT_BAREMO_DECISIONES.critico,
@@ -523,6 +548,47 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     [router, selectedGrado]
   );
 
+  // Aplicar campaña, grado, categoría y año en una sola operación atómica
+  const applyFilters = useCallback(
+    (filters: { campanaId: string; grado: number; categoria: number; year: number }) => {
+      const targetCampanaId = campanasMap[filters.campanaId]
+        ? filters.campanaId
+        : DEFAULT_CAMPANA_ID;
+      const targetGrado =
+        allowedGradoIds !== null && !allowedGradoIds.includes(filters.grado)
+          ? allowedGradoIds[0] ?? filters.grado
+          : filters.grado;
+      const availableCats = getCategoriasParaGrado(
+        targetGrado,
+        contextCategorias,
+        evaluacionesDisponibles
+      );
+      const targetCategoria = availableCats.some((c) => Number(c.id) === Number(filters.categoria))
+        ? filters.categoria
+        : availableCats.length > 0
+          ? Number(availableCats[0].id)
+          : filters.categoria;
+
+      setSelectedCampanaId(targetCampanaId);
+      setSelectedGrado(targetGrado);
+      setSelectedCategoria(targetCategoria);
+      setYearSelected(filters.year);
+
+      const nextQuery: Record<string, any> = {
+        ...router.query,
+        grado: targetGrado,
+        categoria: targetCategoria,
+      };
+      if (targetCampanaId === DEFAULT_CAMPANA_ID) {
+        delete nextQuery.campana;
+      } else {
+        nextQuery.campana = targetCampanaId;
+      }
+      router.push({ pathname: router.pathname, query: nextQuery }, undefined, { shallow: true });
+    },
+    [router, campanasMap, allowedGradoIds, contextCategorias, evaluacionesDisponibles]
+  );
+
   // Guardar configuración para un grado y categoría en Firestore
   const saveGradoConfig = async (
     gradoId: number,
@@ -569,9 +635,22 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         }
       });
 
-      const updatedGrados = {
+      const legacyKey = String(gradoId);
+      const hasLegacyKey =
+        legacyKey !== key &&
+        Object.prototype.hasOwnProperty.call(configGrados, legacyKey);
+
+      const updatedGrados: Record<string, GradoConfigAssignment> = {
         ...configGrados,
         [key]: cleanAssignment,
+      };
+      if (hasLegacyKey) {
+        delete updatedGrados[legacyKey];
+      }
+
+      const firestoreGradosPayload: Record<string, any> = {
+        ...updatedGrados,
+        ...(hasLegacyKey ? { [legacyKey]: deleteField() } : {}),
       };
 
       const targetCampanaId = campanasMap[selectedCampanaId]
@@ -579,7 +658,7 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
         : DEFAULT_CAMPANA_ID;
 
       if (targetCampanaId === DEFAULT_CAMPANA_ID) {
-        await setDoc(cfgRef, { grados: updatedGrados }, { merge: true });
+        await setDoc(cfgRef, { grados: firestoreGradosPayload }, { merge: true });
       } else {
         const existingCamp = campanasMap[targetCampanaId];
         await setDoc(
@@ -591,7 +670,7 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
                 nombre: existingCamp.nombre,
                 createdAt: existingCamp.createdAt || new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
-                grados: updatedGrados,
+                grados: firestoreGradosPayload,
               },
             },
           },
@@ -767,6 +846,22 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
       throw err;
     }
   };
+
+  // Guardar título personalizado del componente en Firestore (solo DREP / Admin rol 4)
+  const saveTituloComponente = useCallback(async (nuevoTitulo: string): Promise<string> => {
+    const cleanTitle = nuevoTitulo.trim();
+    const cfgRef = doc(db, CONFIG_DOC_PATH, CONFIG_DOC_ID);
+    await setDoc(
+      cfgRef,
+      {
+        tituloComponente: cleanTitle,
+        tituloUpdatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    setTituloComponente(cleanTitle);
+    return cleanTitle;
+  }, []);
 
   // 3. Helper para obtener los datos de una evaluación individual
   const fetchSingleEvalData = async (
@@ -1055,181 +1150,322 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     }
   };
 
-  // 4. Calcular la matriz comparativa multi-evaluación dinámica (EDI, EP1, EP2, EP3, EP4...)
-  const computeComparativeMatrix = useCallback(async () => {
-    if (allowedGradoIds !== null && !allowedGradoIds.includes(selectedGrado)) {
-      setMatrizRows([]);
-      setPreguntasUnificadas([]);
-      setLoadingMatriz(false);
-      return;
-    }
-    setLoadingMatriz(true);
-    try {
-      const cfgKey = `${selectedGrado}_${selectedCategoria}`;
-      const cfg = effectiveConfigGrados[cfgKey] || effectiveConfigGrados[String(selectedGrado)] || {};
-      const etapas = getEtapasFromConfig(cfg);
-      setEtapasConfiguradas(etapas);
+  const activeCfgKey = `${selectedGrado}_${selectedCategoria}`;
+  const activeCfg =
+    effectiveConfigGrados[activeCfgKey] || effectiveConfigGrados[String(selectedGrado)] || {};
+  const matrixRequestKey = useMemo(
+    () =>
+      JSON.stringify({
+        campanaId: selectedCampanaId,
+        grado: selectedGrado,
+        categoria: selectedCategoria,
+        year: yearSelected,
+        restrictedUgelId,
+        allowedGradoIds,
+        cfg: activeCfg,
+      }),
+    [
+      selectedCampanaId,
+      selectedGrado,
+      selectedCategoria,
+      yearSelected,
+      restrictedUgelId,
+      allowedGradoIds,
+      activeCfg,
+    ]
+  );
 
-      // Cargar en paralelo todas las evaluaciones asignadas dinámicamente
-      const evalResults = await Promise.all(
-        etapas.map(async (etapa) => {
+  const applyMatrixPayload = useCallback(
+    (payload: {
+      etapas: EtapaMatrizConfig[];
+      evaluacionesPorEtapa: Array<{ etapa: EtapaMatrizConfig; evaluacion: Evaluaciones | null }>;
+      preguntasUnificadas: PreguntasRespuestas[];
+      matrizRows: UgelMatrizComparativaRow[];
+    }) => {
+      setEtapasConfiguradas(payload.etapas);
+      setEvaluacionesPorEtapa(payload.evaluacionesPorEtapa);
+      const foundEdi =
+        payload.evaluacionesPorEtapa.find((r) => r.etapa.id === 'edi')?.evaluacion || null;
+      const foundEp1 =
+        payload.evaluacionesPorEtapa.find((r) => r.etapa.id === 'ep1')?.evaluacion || null;
+      const foundEp2 =
+        payload.evaluacionesPorEtapa.find((r) => r.etapa.id === 'ep2')?.evaluacion || null;
+      setEvaluacionEdi(foundEdi);
+      setEvaluacionEp1(foundEp1);
+      setEvaluacionEp2(foundEp2);
+      setPreguntasUnificadas(payload.preguntasUnificadas);
+      setMatrizRows(payload.matrizRows);
+    },
+    []
+  );
+
+  // 4. Calcular la matriz comparativa multi-evaluación dinámica (EDI, EP1, EP2, EP3, EP4...)
+  // Prioriza la Cloud Function cacheada `getMatrizResultadosComparativa` (patrón Gestión Estratégica)
+  // con caché de sesión en memoria y fallback cliente ante indisponibilidad de la función.
+  const computeComparativeMatrix = useCallback(
+    async (forceRefresh: boolean = false) => {
+      const requestId = ++activeRequestIdRef.current;
+      const requestKey = matrixRequestKey;
+
+      if (allowedGradoIds !== null && !allowedGradoIds.includes(selectedGrado)) {
+        setMatrizRows([]);
+        setPreguntasUnificadas([]);
+        setLoadedMatrixKey(requestKey);
+        setLoadingMatriz(false);
+        return;
+      }
+
+      if (!forceRefresh) {
+        const cachedPayload = sessionMatrixCacheRef.current.get(requestKey);
+        if (cachedPayload) {
+          applyMatrixPayload(cachedPayload);
+          setLoadedMatrixKey(requestKey);
+          setLoadingMatriz(false);
+          return;
+        }
+      } else {
+        sessionMatrixCacheRef.current.delete(requestKey);
+      }
+
+      setLoadingMatriz(true);
+      try {
+        const cfgKey = `${selectedGrado}_${selectedCategoria}`;
+        const cfg =
+          effectiveConfigGrados[cfgKey] || effectiveConfigGrados[String(selectedGrado)] || {};
+        const etapas = getEtapasFromConfig(cfg);
+        const maskedEtapas = etapas.map((etapa) => {
           const isBlockedEdi =
             etapa.id === 'edi' &&
             BLOQUEAR_EDI_3RO_A_6TO &&
             selectedGrado >= 3 &&
             selectedGrado <= 6;
-          const evalId = isBlockedEdi ? undefined : etapa.evaluacionId;
-          const res = await fetchSingleEvalData(evalId, yearSelected, currentMonth, restrictedUgelId);
-          return { etapa, ...res };
-        })
-      );
+          return isBlockedEdi ? { ...etapa, evaluacionId: undefined } : etapa;
+        });
 
-      setEvaluacionesPorEtapa(
-        evalResults.map((r) => ({ etapa: r.etapa, evaluacion: r.evaluacion }))
-      );
+        // 4A. Intentar vía Cloud Function optimizada (caché compartida + lock distribuido + scope UGEL en servidor)
+        try {
+          const { httpsCallable } = await import('firebase/functions');
+          const { functions } = await import('@/firebase/firebase.config');
+          const callMatriz = httpsCallable(functions, 'getMatrizResultadosComparativa', {
+            timeout: 300000,
+          });
+          const resp: any = await callMatriz({
+            etapas: maskedEtapas,
+            year: yearSelected,
+            month: currentMonth,
+            forceRefresh: Boolean(forceRefresh),
+          });
 
-      // Compatibilidad hacia atrás para evaluacionEdi, evaluacionEp1, evaluacionEp2
-      const foundEdi = evalResults.find((r) => r.etapa.id === 'edi')?.evaluacion || null;
-      const foundEp1 = evalResults.find((r) => r.etapa.id === 'ep1')?.evaluacion || null;
-      const foundEp2 = evalResults.find((r) => r.etapa.id === 'ep2')?.evaluacion || null;
-      setEvaluacionEdi(foundEdi);
-      setEvaluacionEp1(foundEp1);
-      setEvaluacionEp2(foundEp2);
+          if (activeRequestIdRef.current !== requestId) return;
 
-      // Unificar preguntas de todas las evaluaciones activas (secuencialmente por posición)
-      const maxQuestions = Math.max(0, ...evalResults.map((r) => r.preguntas.length));
-      const positions = Array.from({ length: maxQuestions }, (_, i) => i + 1);
-
-      const unifiedPreguntas: PreguntasRespuestas[] = positions.map((pos) => {
-        const idx = pos - 1;
-        const preguntasMap: Record<string, PreguntasRespuestas | undefined> = {};
-        let firstAvailable: PreguntasRespuestas | null = null;
-
-        evalResults.forEach(({ etapa, preguntas }) => {
-          const p = preguntas[idx];
-          preguntasMap[etapa.id] = p;
-          if (!firstAvailable && p) {
-            firstAvailable = p;
+          if (resp?.data?.success) {
+            const payload = {
+              etapas,
+              evaluacionesPorEtapa: Array.isArray(resp.data.evaluacionesPorEtapa)
+                ? resp.data.evaluacionesPorEtapa
+                : [],
+              preguntasUnificadas: Array.isArray(resp.data.preguntasUnificadas)
+                ? resp.data.preguntasUnificadas
+                : [],
+              matrizRows: Array.isArray(resp.data.matrizRows) ? resp.data.matrizRows : [],
+            };
+            sessionMatrixCacheRef.current.set(requestKey, payload);
+            applyMatrixPayload(payload);
+            return;
           }
-        });
+        } catch (cfError: any) {
+          if (activeRequestIdRef.current !== requestId) return;
+          const code = String(cfError?.code || '');
+          if (code === 'functions/permission-denied' || code === 'functions/unauthenticated') {
+            console.error('Acceso denegado en getMatrizResultadosComparativa:', cfError);
+            setMatrizRows([]);
+            setPreguntasUnificadas([]);
+            return;
+          }
+          console.warn(
+            'Fallback a cálculo en cliente para Matriz de Resultados (Cloud Function no disponible):',
+            cfError?.message || cfError
+          );
+        }
 
-        const ediP = preguntasMap.edi;
-        const ep1P = preguntasMap.ep1;
-        const ep2P = preguntasMap.ep2;
-        const base: Partial<PreguntasRespuestas> & { order: number } = firstAvailable || { order: pos };
+        // 4B. Fallback en cliente (si la Cloud Function aún no está desplegada o emulador apagado)
+        const evalResults = await Promise.all(
+          maskedEtapas.map(async (etapa) => {
+            const res = await fetchSingleEvalData(
+              etapa.evaluacionId,
+              yearSelected,
+              currentMonth,
+              restrictedUgelId
+            );
+            return { etapa, ...res };
+          })
+        );
 
-        return {
-          ...base,
-          order: pos,
-          preguntaDocente:
-            base.preguntaDocente ||
-            evalResults.find((r) => r.preguntas[idx]?.preguntaDocente)?.preguntas[idx]
-              ?.preguntaDocente ||
-            '',
-          pregunta:
-            base.pregunta ||
-            evalResults.find((r) => r.preguntas[idx]?.pregunta)?.preguntas[idx]?.pregunta ||
-            '',
-          ediPregunta: ediP,
-          ep1Pregunta: ep1P,
-          ep2Pregunta: ep2P,
-          preguntasPorEtapa: preguntasMap,
-        } as any;
-      });
+        if (activeRequestIdRef.current !== requestId) return;
 
-      setPreguntasUnificadas(unifiedPreguntas);
+        const evaluacionesPorEtapaList = evalResults.map((r) => ({
+          etapa: r.etapa,
+          evaluacion: r.evaluacion,
+        }));
 
-      // Niveles de referencia: tomar de la primera evaluación que los tenga definidos o por defecto
-      const evalConNiveles = evalResults.find(
-        (r) => r.evaluacion?.nivelYPuntaje && r.evaluacion.nivelYPuntaje.length > 0
-      );
-      const nivelesConfig: NivelYPuntaje[] = evalConNiveles?.evaluacion?.nivelYPuntaje || [
-        { nivel: 'Satisfactorio', color: '#9bbb58' },
-        { nivel: 'En proceso', color: '#f89646' },
-        { nivel: 'En inicio', color: '#a64e4d' },
-        { nivel: 'Previo al inicio', color: '#a5a5a5' },
-      ];
+        const maxQuestions = Math.max(0, ...evalResults.map((r) => r.preguntas.length));
+        const positions = Array.from({ length: maxQuestions }, (_, i) => i + 1);
 
-      const cleanKey = (s: string) =>
-        (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        const unifiedPreguntas: PreguntasRespuestas[] = positions.map((pos) => {
+          const idx = pos - 1;
+          const preguntasMap: Record<string, PreguntasRespuestas | undefined> = {};
+          let firstAvailable: PreguntasRespuestas | null = null;
 
-      // Construir filas comparativas (14 UGELs o solo la UGEL del especialista)
-      const scopedRegiones =
-        restrictedUgelId !== null
-          ? regiones.filter((reg) => reg.id === restrictedUgelId)
-          : regiones;
+          evalResults.forEach(({ etapa, preguntas }) => {
+            const p = preguntas[idx];
+            preguntasMap[etapa.id] = p;
+            if (!firstAvailable && p) {
+              firstAvailable = p;
+            }
+          });
 
-      const rows: UgelMatrizComparativaRow[] = scopedRegiones.map((reg, index) => {
-        const ugelId = reg.id;
-
-        // R.C, Puntaje, TotalEstudiantes dinámicos para todas las etapas configuradas
-        const rc: Record<string, number | undefined> = {};
-        const puntaje: Record<string, number | undefined> = {};
-        const totalEstudiantes: Record<string, number | undefined> = {};
-
-        evalResults.forEach(({ etapa, ugelDataMap }) => {
-          const dataEtapa = ugelDataMap.get(ugelId);
-          rc[etapa.id] = dataEtapa?.rcPromedio;
-          puntaje[etapa.id] = dataEtapa?.puntajePromedio;
-          totalEstudiantes[etapa.id] = dataEtapa?.totalEstudiantes;
-        });
-
-        // Niveles comparativos dinámicos
-        const niveles: NivelComparativoStat[] = nivelesConfig.map((nc) => {
-          const k = cleanKey(nc.nivel || '');
-          const statObj: any = {
-            id: nc.id ? String(nc.id) : undefined,
-            nivel: nc.nivel || 'Sin Nombre',
-            color: nc.color || '#94a3b8',
+          const ediP = preguntasMap.edi;
+          const ep1P = preguntasMap.ep1;
+          const ep2P = preguntasMap.ep2;
+          const base: Partial<PreguntasRespuestas> & { order: number } = firstAvailable || {
+            order: pos,
           };
+
+          return {
+            ...base,
+            order: pos,
+            preguntaDocente:
+              base.preguntaDocente ||
+              evalResults.find((r) => r.preguntas[idx]?.preguntaDocente)?.preguntas[idx]
+                ?.preguntaDocente ||
+              '',
+            pregunta:
+              base.pregunta ||
+              evalResults.find((r) => r.preguntas[idx]?.pregunta)?.preguntas[idx]?.pregunta ||
+              '',
+            ediPregunta: ediP,
+            ep1Pregunta: ep1P,
+            ep2Pregunta: ep2P,
+            preguntasPorEtapa: preguntasMap,
+          } as any;
+        });
+
+        const evalConNiveles = evalResults.find(
+          (r) => r.evaluacion?.nivelYPuntaje && r.evaluacion.nivelYPuntaje.length > 0
+        );
+        const nivelesConfig: NivelYPuntaje[] = evalConNiveles?.evaluacion?.nivelYPuntaje || [
+          { nivel: 'Satisfactorio', color: '#9bbb58' },
+          { nivel: 'En proceso', color: '#f89646' },
+          { nivel: 'En inicio', color: '#a64e4d' },
+          { nivel: 'Previo al inicio', color: '#a5a5a5' },
+        ];
+
+        const cleanKey = (s: string) =>
+          (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+        const scopedRegiones =
+          restrictedUgelId !== null
+            ? regiones.filter((reg) => reg.id === restrictedUgelId)
+            : regiones;
+
+        const rows: UgelMatrizComparativaRow[] = scopedRegiones.map((reg, index) => {
+          const ugelId = reg.id;
+          const rc: Record<string, number | undefined> = {};
+          const puntaje: Record<string, number | undefined> = {};
+          const totalEstudiantes: Record<string, number | undefined> = {};
+
           evalResults.forEach(({ etapa, ugelDataMap }) => {
             const dataEtapa = ugelDataMap.get(ugelId);
-            statObj[etapa.id] = dataEtapa?.niveles?.[k];
+            rc[etapa.id] = dataEtapa?.rcPromedio;
+            puntaje[etapa.id] = dataEtapa?.puntajePromedio;
+            totalEstudiantes[etapa.id] = dataEtapa?.totalEstudiantes;
           });
-          return statObj as NivelComparativoStat;
-        });
 
-        // Preguntas comparativas dinámicas
-        const preguntasRow: Record<number, PreguntaComparativaStat> = {};
-        unifiedPreguntas.forEach((p, pIdx) => {
-          const order = p.order !== undefined ? Number(p.order) : pIdx + 1;
-          const pStatObj: any = {
-            order,
-            id: p.id,
-            enunciado: p.pregunta,
+          const niveles: NivelComparativoStat[] = nivelesConfig.map((nc) => {
+            const k = cleanKey(nc.nivel || '');
+            const statObj: any = {
+              id: nc.id ? String(nc.id) : undefined,
+              nivel: nc.nivel || 'Sin Nombre',
+              color: nc.color || '#94a3b8',
+            };
+            evalResults.forEach(({ etapa, ugelDataMap }) => {
+              const dataEtapa = ugelDataMap.get(ugelId);
+              statObj[etapa.id] = dataEtapa?.niveles?.[k];
+            });
+            return statObj as NivelComparativoStat;
+          });
+
+          const preguntasRow: Record<number, PreguntaComparativaStat> = {};
+          unifiedPreguntas.forEach((p, pIdx) => {
+            const order = p.order !== undefined ? Number(p.order) : pIdx + 1;
+            const pStatObj: any = {
+              order,
+              id: p.id,
+              enunciado: p.pregunta,
+            };
+            evalResults.forEach(({ etapa, ugelDataMap }) => {
+              const dataEtapa = ugelDataMap.get(ugelId);
+              pStatObj[etapa.id] = dataEtapa?.preguntas?.[order];
+            });
+            preguntasRow[order] = pStatObj as PreguntaComparativaStat;
+          });
+
+          return {
+            index: index + 1,
+            id: ugelId,
+            nombre: reg.region,
+            nombreCorto: (reg as any).nombreCorto || reg.region,
+            totalEstudiantes: totalEstudiantes as any,
+            rc: rc as any,
+            puntaje: puntaje as any,
+            niveles,
+            preguntas: preguntasRow,
           };
-          evalResults.forEach(({ etapa, ugelDataMap }) => {
-            const dataEtapa = ugelDataMap.get(ugelId);
-            pStatObj[etapa.id] = dataEtapa?.preguntas?.[order];
-          });
-          preguntasRow[order] = pStatObj as PreguntaComparativaStat;
         });
 
-        return {
-          index: index + 1,
-          id: ugelId,
-          nombre: reg.region,
-          nombreCorto: (reg as any).nombreCorto || reg.region,
-          totalEstudiantes: totalEstudiantes as any,
-          rc: rc as any,
-          puntaje: puntaje as any,
-          niveles,
-          preguntas: preguntasRow,
+        const fallbackPayload = {
+          etapas,
+          evaluacionesPorEtapa: evaluacionesPorEtapaList,
+          preguntasUnificadas: unifiedPreguntas,
+          matrizRows: rows,
         };
-      });
+        sessionMatrixCacheRef.current.set(requestKey, fallbackPayload);
+        applyMatrixPayload(fallbackPayload);
+      } catch (err) {
+        console.error('Error al calcular matriz comparativa:', err);
+      } finally {
+        if (activeRequestIdRef.current === requestId) {
+          setLoadedMatrixKey(requestKey);
+          setLoadingMatriz(false);
+        }
+      }
+    },
+    [
+      effectiveConfigGrados,
+      selectedGrado,
+      selectedCategoria,
+      yearSelected,
+      restrictedUgelId,
+      allowedGradoIds,
+      matrixRequestKey,
+      applyMatrixPayload,
+    ]
+  );
 
-      setMatrizRows(rows);
-    } catch (err) {
-      console.error('Error al calcular matriz comparativa:', err);
-    } finally {
-      setLoadingMatriz(false);
-    }
-  }, [effectiveConfigGrados, selectedGrado, selectedCategoria, yearSelected, restrictedUgelId, allowedGradoIds]);
-
-  // Recalcular al cambiar el grado seleccionado o la configuración
+  // Recalcular solo cuando la vista comparativa/gráficos está habilitada y los parámetros cambiaron
   useEffect(() => {
-    computeComparativeMatrix();
-  }, [computeComparativeMatrix]);
+    if (!shouldLoadMatrix || loadingConfig) return;
+    if (loadedMatrixKey === matrixRequestKey) return;
+    computeComparativeMatrix(false);
+  }, [shouldLoadMatrix, loadingConfig, loadedMatrixKey, matrixRequestKey, computeComparativeMatrix]);
+
+  const reloadMatriz = useCallback(
+    () => computeComparativeMatrix(true),
+    [computeComparativeMatrix]
+  );
+
+  const isMatrixLoading =
+    loadingMatriz || (shouldLoadMatrix && !loadingConfig && loadedMatrixKey !== matrixRequestKey);
 
   return {
     evaluacionesDisponibles,
@@ -1252,7 +1488,7 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     monthSelected,
     setMonthSelected,
     matrizRows,
-    loadingMatriz,
+    loadingMatriz: isMatrixLoading,
     etapasConfiguradas,
     evaluacionesPorEtapa,
     evaluacionEdi,
@@ -1262,7 +1498,10 @@ export const useMatrizResultados = (options?: UseMatrizResultadosOptions) => {
     saveGradoConfig,
     baremoDecisiones,
     saveBaremoDecisiones,
-    reloadMatriz: computeComparativeMatrix,
+    tituloComponente,
+    saveTituloComponente,
+    applyFilters,
+    reloadMatriz,
   };
 };
 

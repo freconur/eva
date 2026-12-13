@@ -9,7 +9,13 @@ import { RiCompass3Line } from 'react-icons/ri';
 import { IoIosArrowDown, IoIosArrowForward, IoIosArrowBack } from "react-icons/io";
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
+import { SidebarLabelKey } from '@/features/sidebar/sidebarLabelsConfig';
 import CustomSidebarRenderer from './CustomSidebarRenderer';
+import SidebarShapeBackdrop from './SidebarShapeBackdrop';
+import {
+  ResolvedScopeItem,
+  getResolvedItemsForScope,
+} from '@/features/sidebar/sidebarOrderConfig';
 import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosition';
 import PermissionGate from '@/components/permissions/PermissionGate';
 import { PERMISSIONS } from '@/features/utils/permissions';
@@ -19,6 +25,7 @@ import {
   useGestionEstrategicaConfig,
   canUserAccessGestionEstrategica,
 } from '@/features/hooks/useGestionEstrategicaConfig';
+import { MdAssignment } from 'react-icons/md';
 
 interface Props {
   showSidebar: boolean
@@ -28,7 +35,7 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
   const router = useRouter();
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
-  const { getLabel, customItems } = useSidebarLabels()
+  const { getLabel, customItems, sidebarOrder, sidebarPlacements } = useSidebarLabels()
   const { accesoConfig: accesoGe } = useGestionEstrategicaConfig()
   const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 2;
   const userNiveles = getUserInstitutionLevels(currentUserData);
@@ -95,6 +102,250 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
     setOpenDropdown(openDropdown === dropdownName ? null : dropdownName);
   };
 
+  interface DirectorItemDescriptor {
+    defaultLabel: string;
+    href?: string;
+    visible: boolean;
+    isActive: boolean;
+    dropdownId?: string;
+    permission?: (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+    renderIcon: (className: string) => React.ReactNode;
+  }
+
+  const systemItems: Record<string, DirectorItemDescriptor> = {
+    director_miCuenta: {
+      defaultLabel: 'Mi cuenta',
+      href: '/mi-cuenta',
+      visible: true,
+      isActive: router.pathname === '/mi-cuenta',
+      renderIcon: (cls) => <MdAccountCircle className={cls} />,
+    },
+    director_gestionEstrategica: {
+      defaultLabel: 'Gestión Estratégica',
+      href: '/directores/gestion-estrategica',
+      visible: canSeeGestionEstrategica,
+      isActive: router.pathname.includes('/directores/gestion-estrategica'),
+      renderIcon: (cls) => <RiCompass3Line className={cls} />,
+    },
+    director_estudiantes: {
+      defaultLabel: 'Estudiantes',
+      visible: true,
+      isActive: false,
+      dropdownId: 'estudiantes',
+      renderIcon: (cls) => <FaUserGraduate className={cls} />,
+    },
+    director_estudiantes_nomina: {
+      defaultLabel: 'Padrón de estudiantes',
+      href: '/directores/estudiantes',
+      visible: true,
+      isActive: router.pathname.includes('/directores/estudiantes'),
+      renderIcon: (cls) => <FaUserGraduate className={cls} />,
+    },
+    director_estudiantes_seguimiento: {
+      defaultLabel: 'Seguimiento de aprendizaje',
+      href: '/directores/evaluaciones',
+      visible: true,
+      isActive:
+        router.pathname.includes('/directores/evaluaciones') &&
+        !router.pathname.includes('docentes'),
+      renderIcon: (cls) => <MdAssignment className={cls} />,
+    },
+    director_docentes: {
+      defaultLabel: 'Docentes',
+      visible: true,
+      isActive: false,
+      dropdownId: 'docentes',
+      renderIcon: (cls) => <FaUserTie className={cls} />,
+    },
+    director_docentes_mediacion: {
+      defaultLabel: 'Mediación didáctica',
+      href: '/directores/evaluaciones-docentes',
+      visible: true,
+      isActive: router.pathname.includes('/directores/evaluaciones-docentes'),
+      permission: PERMISSIONS.VIEW_MEDIACION_DIDACTICA,
+      renderIcon: (cls) => <MdAssignment className={cls} />,
+    },
+    director_docentes_crearUsuario: {
+      defaultLabel: 'Crear usuario',
+      href: '/directores/agregar-profesores',
+      visible: true,
+      isActive: router.pathname.includes('/directores/agregar-profesores'),
+      renderIcon: (cls) => <FaUserTie className={cls} />,
+    },
+    director_docentes_cobertura: {
+      defaultLabel: 'Cobertura curricular',
+      href: '/directores/cobertura-curricular',
+      visible: true,
+      isActive: router.pathname.includes('/directores/cobertura-curricular'),
+      permission: PERMISSIONS.VIEW_COBERTURA_CURRICULAR,
+      renderIcon: (cls) => <MdAssignment className={cls} />,
+    },
+    director_docentes_reporte: {
+      defaultLabel: 'Reporte',
+      href: '/directores/reporte',
+      visible: true,
+      isActive: router.pathname.includes('/directores/reporte'),
+      renderIcon: (cls) => <MdAssignment className={cls} />,
+    },
+  };
+
+  const scopeOpts = { customItems, sidebarOrder, sidebarPlacements };
+
+  const wrapPermission = (
+    id: string,
+    permission: DirectorItemDescriptor['permission'],
+    node: React.ReactNode
+  ) =>
+    permission ? (
+      <PermissionGate key={id} permission={permission}>
+        {node}
+      </PermissionGate>
+    ) : (
+      node
+    );
+
+  const renderSubmenuEntry = (entry: ResolvedScopeItem): React.ReactNode => {
+    if (entry.kind === 'custom') {
+      return (
+        <CustomSidebarRenderer
+          key={entry.id}
+          role="director"
+          customItems={customItems}
+          isSubmenu={true}
+          onlyItemId={entry.id}
+          sidebarOrder={sidebarOrder}
+          sidebarPlacements={sidebarPlacements}
+        />
+      );
+    }
+
+    const desc = systemItems[entry.id];
+    if (!desc || !desc.visible || !desc.href) return null;
+    const label = getLabel(entry.id as SidebarLabelKey, desc.defaultLabel);
+
+    const linkLi = (
+      <li key={desc.permission ? undefined : entry.id}>
+        <Link
+          prefetch={false}
+          href={desc.href}
+          className={`${styles.submenuLink} ${desc.isActive ? styles.activeLink : ''}`}
+          title={label}
+        >
+          {label}
+        </Link>
+      </li>
+    );
+
+    return wrapPermission(entry.id, desc.permission, linkLi);
+  };
+
+  const renderRootEntry = (
+    entry: ResolvedScopeItem,
+    inMenuList: boolean
+  ): React.ReactNode => {
+    if (entry.kind === 'custom') {
+      return (
+        <CustomSidebarRenderer
+          key={entry.id}
+          role="director"
+          customItems={customItems}
+          isSubmenu={false}
+          asMenuItem={inMenuList}
+          onlyItemId={entry.id}
+          sidebarOrder={sidebarOrder}
+          sidebarPlacements={sidebarPlacements}
+          renderSubmenuItems={(parentId) =>
+            getResolvedItemsForScope('director', `sub:${parentId}`, scopeOpts).map(
+              renderSubmenuEntry
+            )
+          }
+        />
+      );
+    }
+
+    const desc = systemItems[entry.id];
+    if (!desc || !desc.visible) return null;
+    const label = getLabel(entry.id as SidebarLabelKey, desc.defaultLabel);
+    const subItems = getResolvedItemsForScope('director', `sub:${entry.id}`, scopeOpts);
+    const isGroup = Boolean(desc.dropdownId || subItems.length > 0);
+
+    if (isGroup) {
+      const dropdownKey = desc.dropdownId || entry.id;
+      const isOpen = openDropdown === dropdownKey;
+      const groupLi = (
+        <li
+          key={entry.id}
+          className={`${styles.menuItem} ${isOpen ? styles.itemOpen : ''}`}
+        >
+          <div
+            className={styles.menuHeader}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDropdown(dropdownKey);
+            }}
+            title={label}
+          >
+            {desc.renderIcon(styles.icon)}
+            <span className={styles.link}>{label}</span>
+            <IoIosArrowDown
+              className={`${styles.arrowIcon} ${isOpen ? styles.arrowRotate : ''}`}
+            />
+          </div>
+          <ul className={`${styles.submenu} ${isOpen ? styles.show : ''}`}>
+            <li className={styles.flyoutHeader}>{label}</li>
+            {subItems.map(renderSubmenuEntry)}
+          </ul>
+        </li>
+      );
+
+      if (inMenuList) return groupLi;
+      return (
+        <div key={entry.id} className={styles.menuContainer}>
+          <ul className={styles.menuList}>{groupLi}</ul>
+        </div>
+      );
+    }
+
+    if (!desc.href) return null;
+
+    if (inMenuList) {
+      return wrapPermission(
+        entry.id,
+        desc.permission,
+        <li key={desc.permission ? undefined : entry.id} className={styles.menuItem}>
+          <Link
+            prefetch={false}
+            href={desc.href}
+            className={`${styles.menuHeader} ${desc.isActive ? styles.activeLink : ''}`}
+            title={label}
+          >
+            {desc.renderIcon(styles.icon)}
+            <span className={styles.link}>{label}</span>
+          </Link>
+        </li>
+      );
+    }
+
+    return wrapPermission(
+      entry.id,
+      desc.permission,
+      <Link
+        key={desc.permission ? undefined : entry.id}
+        prefetch={false}
+        href={desc.href}
+        className={`${styles.dashboardMenuItem} ${desc.isActive ? styles.activeLink : ''}`}
+        title={label}
+      >
+        {desc.renderIcon(styles.dashboardIcon)}
+        <span className={styles.dashboardLink}>{label}</span>
+        <span className={styles.tooltip}>{label}</span>
+      </Link>
+    );
+  };
+
+  const principalItems = getResolvedItemsForScope('director', 'director_principal', scopeOpts);
+  const gestionItems = getResolvedItemsForScope('director', 'director_gestion', scopeOpts);
+
   return (
     <>
       <div
@@ -109,153 +360,21 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
 
         <div onClick={() => showSidebarValue(showSidebar)} className={styles.closeButton}>x</div>
 
+        <SidebarShapeBackdrop />
+
         <div className={styles.sidebarContent}>
           <SidebarRegional />
 
           <div>
-            <div className={styles.sectionHeader}>{getLabel('sidebar_seccionPrincipal', 'Principal')}</div>
+            <div className={styles.sectionHeader}>{getLabel('director_seccionPrincipal', 'Principal')}</div>
 
-            <Link
-              prefetch={false}
-              href="/mi-cuenta"
-              className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
-              title={getLabel('director_miCuenta', 'Mi cuenta')}
-            >
-              <MdAccountCircle className={styles.dashboardIcon} />
-              <span className={styles.dashboardLink}>
-                {getLabel('director_miCuenta', 'Mi cuenta')}
-              </span>
-              <span className={styles.tooltip}>{getLabel('director_miCuenta', 'Mi cuenta')}</span>
-            </Link>
+            {principalItems.map((entry) => renderRootEntry(entry, false))}
 
-            {canSeeGestionEstrategica && (
-              <Link
-                prefetch={false}
-                href="/directores/gestion-estrategica"
-                className={`${styles.dashboardMenuItem} ${router.pathname.includes('/directores/gestion-estrategica') ? styles.activeLink : ''}`}
-                title={getLabel('director_gestionEstrategica', 'Gestión Estratégica')}
-              >
-                <RiCompass3Line className={styles.dashboardIcon} />
-                <span className={styles.dashboardLink}>
-                  {getLabel('director_gestionEstrategica', 'Gestión Estratégica')}
-                </span>
-                <span className={styles.tooltip}>{getLabel('director_gestionEstrategica', 'Gestión Estratégica')}</span>
-              </Link>
-            )}
-
-            <div className={styles.sectionHeader}>{getLabel('sidebar_seccionGestion', 'Gestión')}</div>
+            <div className={styles.sectionHeader}>{getLabel('director_seccionGestion', 'Gestión')}</div>
 
             <div className={styles.menuContainer}>
               <ul className={styles.menuList}>
-                {/* Estudiantes */}
-                <li className={`${styles.menuItem} ${openDropdown === 'estudiantes' ? styles.itemOpen : ''}`}>
-                  <div
-                    className={styles.menuHeader}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleDropdown('estudiantes');
-                    }}
-                    title={getLabel('director_estudiantes', 'Estudiantes')}
-                  >
-                    <FaUserGraduate className={styles.icon} />
-                    <span className={styles.link}>{getLabel('director_estudiantes', 'Estudiantes')}</span>
-                    <IoIosArrowDown className={`${styles.arrowIcon} ${openDropdown === 'estudiantes' ? styles.arrowRotate : ''}`} />
-                  </div>
-                  <ul className={`${styles.submenu} ${openDropdown === 'estudiantes' ? styles.show : ''}`}>
-                    <li className={styles.flyoutHeader}>{getLabel('director_estudiantes', 'Estudiantes')}</li>
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/directores/estudiantes"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/directores/estudiantes') ? styles.activeLink : ''}`}
-                        title={getLabel('director_estudiantes_nomina', 'Padrón de estudiantes')}
-                      >
-                        {getLabel('director_estudiantes_nomina', 'Padrón de estudiantes')}
-                      </Link>
-                    </li>
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/directores/evaluaciones"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/directores/evaluaciones') && !router.pathname.includes('docentes') ? styles.activeLink : ''}`}
-                        title={getLabel('director_estudiantes_seguimiento', 'Seguimiento de aprendizaje')}
-                      >
-                        {getLabel('director_estudiantes_seguimiento', 'Seguimiento de aprendizaje')}
-                      </Link>
-                    </li>
-                    <CustomSidebarRenderer role="director" parentId="director_estudiantes" customItems={customItems} isSubmenu={true} />
-                  </ul>
-                </li>
-
-                {/* Docentes */}
-                <li className={`${styles.menuItem} ${openDropdown === 'docentes' ? styles.itemOpen : ''}`}>
-                  <div
-                    className={styles.menuHeader}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleDropdown('docentes');
-                    }}
-                    title={getLabel('director_docentes', 'Docentes')}
-                  >
-                    <FaUserTie className={styles.icon} />
-                    <span className={styles.link}>{getLabel('director_docentes', 'Docentes')}</span>
-                    <IoIosArrowDown className={`${styles.arrowIcon} ${openDropdown === 'docentes' ? styles.arrowRotate : ''}`} />
-                  </div>
-                  <ul className={`${styles.submenu} ${openDropdown === 'docentes' ? styles.show : ''}`}>
-                    <li className={styles.flyoutHeader}>{getLabel('director_docentes', 'Docentes')}</li>
-                    <PermissionGate permission={PERMISSIONS.VIEW_MEDIACION_DIDACTICA}>
-                      <li>
-                        <Link
-                          prefetch={false}
-                          href="/directores/evaluaciones-docentes"
-                          className={`${styles.submenuLink} ${router.pathname.includes('/directores/evaluaciones-docentes') ? styles.activeLink : ''}`}
-                          title={getLabel('director_docentes_mediacion', 'Mediación didáctica')}
-                        >
-                          {getLabel('director_docentes_mediacion', 'Mediación didáctica')}
-                        </Link>
-                      </li>
-                    </PermissionGate>
-
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/directores/agregar-profesores"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/directores/agregar-profesores') ? styles.activeLink : ''}`}
-                        title={getLabel('director_docentes_crearUsuario', 'Crear usuario')}
-                      >
-                        {getLabel('director_docentes_crearUsuario', 'Crear usuario')}
-                      </Link>
-                    </li>
-
-                    <PermissionGate permission={PERMISSIONS.VIEW_COBERTURA_CURRICULAR}>
-                      <li>
-                        <Link
-                          prefetch={false}
-                          href="/directores/cobertura-curricular"
-                          className={`${styles.submenuLink} ${router.pathname.includes('/directores/cobertura-curricular') ? styles.activeLink : ''}`}
-                          title={getLabel('director_docentes_cobertura', 'Cobertura curricular')}
-                        >
-                          {getLabel('director_docentes_cobertura', 'Cobertura curricular')}
-                        </Link>
-                      </li>
-                    </PermissionGate>
-
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/directores/reporte"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/directores/reporte') ? styles.activeLink : ''}`}
-                        title={getLabel('director_docentes_reporte', 'Reporte')}
-                      >
-                        {getLabel('director_docentes_reporte', 'Reporte')}
-                      </Link>
-                    </li>
-                    <CustomSidebarRenderer role="director" parentId="director_docentes" customItems={customItems} isSubmenu={true} />
-                  </ul>
-                </li>
-
-                {/* Menús Personalizados de Nivel Superior */}
-                <CustomSidebarRenderer role="director" customItems={customItems} isSubmenu={false} asMenuItem={true} />
+                {gestionItems.map((entry) => renderRootEntry(entry, true))}
               </ul>
             </div>
           </div>

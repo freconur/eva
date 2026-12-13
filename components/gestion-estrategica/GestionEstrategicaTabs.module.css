@@ -1,0 +1,81 @@
+/* =========================================================================
+   ANIMACIONES DE TRANSICIÓN ENTRE PESTAÑAS - GESTIÓN ESTRATÉGICA
+   Complementa DirectorTabsNav.module.css con transición direccional
+   y soporte estricto para prefers-reduced-motion.
+   ========================================================================= */
+
+.tabAnchoredActive {
+  border-bottom-color: #ffffff !important;
+}
+
+.tabPanelForward {
+  animation: geSlideFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+  outline: none;
+  width: 100%;
+}
+
+.tabPanelBackward {
+  animation: geSlideFromLeft 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+  outline: none;
+  width: 100%;
+}
+
+.tabPanelInitial {
+  animation: geFadeUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+  outline: none;
+  width: 100%;
+}
+
+@keyframes geSlideFromRight {
+  0% {
+    opacity: 0;
+    transform: translateX(18px) scale(0.994);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes geSlideFromLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-18px) scale(0.994);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes geFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabPanelForward,
+  .tabPanelBackward,
+  .tabPanelInitial {
+    animation: geSimpleFade 0.12s ease forwards !important;
+    transform: none !important;
+  }
+
+  @keyframes geSimpleFade {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}

@@ -17,7 +17,6 @@ import {
   RiEditLine,
   RiInformationLine,
   RiArrowRightSLine,
-  RiAddLine,
   RiDeleteBinLine,
   RiFolderAddLine,
   RiExternalLinkLine,
@@ -37,7 +36,7 @@ import {
 import { FaUserGraduate, FaUserTie, FaUsers } from 'react-icons/fa';
 import { LuListTodo } from 'react-icons/lu';
 import { IoIosArrowDown, IoIosArrowForward } from 'react-icons/io';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import {
@@ -45,16 +44,31 @@ import {
   SidebarLabelKey,
   DEFAULT_SIDEBAR_LABELS,
   SIDEBAR_ROLES_METADATA,
+  mergeSidebarLabelsWithLegacy,
 } from '@/features/sidebar/sidebarLabelsConfig';
+import {
+  SidebarOrderMap,
+  SidebarPlacementsMap,
+  SidebarConfigurableRole,
+  SIDEBAR_SECTIONS_BY_ROLE,
+  DEFAULT_SIDEBAR_ORDER,
+  ResolvedScopeItem,
+  normalizeSidebarOrder,
+  normalizeSidebarPlacements,
+  getScopeKeysForRole,
+  getAllValidScopesForRole,
+  getDefaultPlacementScope,
+  getResolvedItemsForScope,
+  canMoveItemToScope,
+  moveItemToScope,
+} from '@/features/sidebar/sidebarOrderConfig';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
 import {
   CustomSidebarItem,
-  CustomTargetType,
-  PARENT_MENUS_BY_ROLE,
-  PLATFORM_ROUTES_CATALOG,
   renderCustomSidebarIcon,
 } from '@/features/sidebar/customSidebarConfig';
-import { ModalCrearMenuPersonalizado } from '@/components/sidebar/ModalCrearMenuPersonalizado';
+import { RoleMultiContainerDnd, SortableMenuList } from '@/components/sidebar/SortableMenuList';
+import SidebarShapeBackdrop from '@/components/sidebar/SidebarShapeBackdrop';
 
 const DEFAULT_SIDEBAR_COLORS = {
   colorSidebarBackground: '#141d2b',
@@ -81,20 +95,10 @@ const MenuLateralConfigPage = () => {
     'admin' | 'director' | 'docente' | 'especialista'
   >('admin');
 
-  const { customItems, addCustomItem, updateCustomItem, deleteCustomItem } =
+  const { customItems, deleteCustomItem } =
     useSidebarLabels();
 
-  const [isModalCreateMenuOpen, setIsModalCreateMenuOpen] = useState<boolean>(false);
-  const [customItemToEdit, setCustomItemToEdit] = useState<CustomSidebarItem | null>(null);
   const [selectedCustomItemId, setSelectedCustomItemId] = useState<string | null>(null);
-  const [editingCustomItemLabel, setEditingCustomItemLabel] = useState<string>('');
-  const [editingCustomItemRoute, setEditingCustomItemRoute] = useState<string>('');
-  const [editingCustomItemTargetType, setEditingCustomItemTargetType] =
-    useState<CustomTargetType>('internal');
-  const [editingCustomItemOpenInNewTab, setEditingCustomItemOpenInNewTab] =
-    useState<boolean>(true);
-  const [isSavingCustomItem, setIsSavingCustomItem] = useState<boolean>(false);
-  const [isSavingCustomItemRoute, setIsSavingCustomItemRoute] = useState<boolean>(false);
 
   const [selectedSidebarKey, setSelectedSidebarKey] = useState<SidebarLabelKey | null>(
     'admin_miCuenta'
@@ -102,18 +106,10 @@ const MenuLateralConfigPage = () => {
   const [editingKey, setEditingKey] = useState<SidebarLabelKey | null>(null);
   const [editingText, setEditingText] = useState<string>('');
   const [savedSidebarLabels, setSavedSidebarLabels] = useState<SidebarLabels>(DEFAULT_SIDEBAR_LABELS);
-  const [createModalRole, setCreateModalRole] = useState<'admin' | 'director' | 'docente' | 'especialista' | 'all'>('admin');
-  const [createModalParentId, setCreateModalParentId] = useState<string>('');
-
-  const openCreateMenuModal = (
-    role: 'admin' | 'director' | 'docente' | 'especialista' | 'all',
-    parentId = ''
-  ) => {
-    setCustomItemToEdit(null);
-    setCreateModalRole(role);
-    setCreateModalParentId(parentId);
-    setIsModalCreateMenuOpen(true);
-  };
+  const [sidebarOrder, setSidebarOrder] = useState<SidebarOrderMap>({});
+  const [savedSidebarOrder, setSavedSidebarOrder] = useState<SidebarOrderMap>({});
+  const [sidebarPlacements, setSidebarPlacements] = useState<SidebarPlacementsMap>({});
+  const [savedSidebarPlacements, setSavedSidebarPlacements] = useState<SidebarPlacementsMap>({});
 
   const isSubmenuItem = (key: SidebarLabelKey): boolean => {
     if (key === 'admin_matrizCostos' || key === 'admin_estimacionCostos') return true;
@@ -129,6 +125,65 @@ const MenuLateralConfigPage = () => {
     directivos: true,
     'docentes-usuarios': false,
   });
+  const [expandedEditorGroups, setExpandedEditorGroups] = useState<Record<string, boolean>>({
+    admin_especialistas: true,
+    admin_directores: true,
+    admin_docentes: true,
+    admin_estudiantes: true,
+    director_estudiantes: true,
+    director_docentes: true,
+    especialista_directivos: true,
+    especialista_docentes: true,
+    especialista_estudiantes: true,
+  });
+
+  const toggleEditorGroup = (groupKey: string) => {
+    setExpandedEditorGroups((prev) => ({
+      ...prev,
+      [groupKey]: !(prev[groupKey] ?? true),
+    }));
+  };
+
+  const PREVIEW_SYSTEM_ICONS: Record<string, React.ReactNode> = {
+    admin_miCuenta: <MdAccountCircle />,
+    admin_gestionEstrategica: <RiCompass3Line />,
+    admin_gestionUsuarios: <MdPeople />,
+    admin_configuracion: <MdSettings />,
+    admin_pizarra: <MdAssignment />,
+    admin_costos: <MdAttachMoney />,
+    admin_especialistaRegional: <FaUsers />,
+    admin_especialistas: <FaUsers />,
+    admin_directores: <MdAccountBalance />,
+    admin_docentes: <FaUserTie />,
+    admin_estudiantes: <FaUserGraduate />,
+    director_miCuenta: <MdAccountCircle />,
+    director_gestionEstrategica: <RiCompass3Line />,
+    director_estudiantes: <FaUserGraduate />,
+    director_docentes: <FaUserTie />,
+    docente_miCuenta: <MdAccountCircle />,
+    docente_gestionEstrategica: <RiCompass3Line />,
+    docente_seguimiento: <MdAssignment />,
+    docente_estudiantes: <FaUserGraduate />,
+    especialista_miCuenta: <MdAccountCircle />,
+    especialista_gestionEstrategica: <RiCompass3Line />,
+    especialista_directivos: <FaUsers />,
+    especialista_docentes: <FaUserTie />,
+    especialista_estudiantes: <FaUserGraduate />,
+  };
+
+  const findItemMeta = (key: SidebarLabelKey) => {
+    for (const r of SIDEBAR_ROLES_METADATA) {
+      for (const c of r.categories) {
+        const found = c.items.find((i) => i.key === key);
+        if (found) return found;
+      }
+    }
+    return {
+      key,
+      labelOriginal: DEFAULT_SIDEBAR_LABELS[key] || String(key),
+      description: '',
+    };
+  };
   const handleSelectItem = (key: SidebarLabelKey) => {
     setSelectedSidebarKey(key);
     setSelectedCustomItemId(null);
@@ -146,85 +201,6 @@ const MenuLateralConfigPage = () => {
     setSelectedCustomItemId(id);
     setSelectedSidebarKey(null);
     setEditingKey(null);
-    const item = customItems.find((i) => i.id === id);
-    if (item) {
-      setEditingCustomItemLabel(item.label);
-      setEditingCustomItemRoute(item.route || '');
-      setEditingCustomItemTargetType(item.targetType || (item.route ? 'internal' : 'none'));
-      setEditingCustomItemOpenInNewTab(item.openInNewTab ?? true);
-    }
-  };
-
-  const handleSaveCustomItemLabel = async (id: string) => {
-    if (!editingCustomItemLabel.trim()) {
-      toast.error('El nombre no puede estar vacío');
-      return;
-    }
-    setIsSavingCustomItem(true);
-    try {
-      await updateCustomItem(id, { label: editingCustomItemLabel.trim() });
-      toast.success('Nombre del menú personalizado actualizado');
-    } catch (e) {
-      console.error('Error al actualizar item personalizado:', e);
-      toast.error('Error al actualizar el menú personalizado');
-    } finally {
-      setIsSavingCustomItem(false);
-    }
-  };
-
-  const handleSaveCustomItemRoute = async (
-    id: string,
-    overrideTargetType?: CustomTargetType,
-    overrideRoute?: string
-  ) => {
-    const currentTargetType = overrideTargetType ?? editingCustomItemTargetType;
-    const currentRoute = overrideRoute !== undefined ? overrideRoute : editingCustomItemRoute;
-
-    if (currentTargetType === 'none') {
-      setIsSavingCustomItemRoute(true);
-      try {
-        await updateCustomItem(id, {
-          route: '',
-          targetType: 'none',
-          openInNewTab: false,
-        });
-        setEditingCustomItemRoute('');
-        setEditingCustomItemTargetType('none');
-        toast.success('Menú configurado sin ruta (modo contenedor / desplegable)');
-      } catch (e) {
-        console.error('Error al actualizar la ruta del menú:', e);
-        toast.error('Error al actualizar el menú');
-      } finally {
-        setIsSavingCustomItemRoute(false);
-      }
-      return;
-    }
-
-    if (!currentRoute.trim()) {
-      toast.error('La ruta no puede estar vacía');
-      return;
-    }
-    if (currentTargetType === 'external') {
-      const url = currentRoute.trim();
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        toast.error('El enlace externo debe comenzar con https:// o http://');
-        return;
-      }
-    }
-    setIsSavingCustomItemRoute(true);
-    try {
-      await updateCustomItem(id, {
-        route: currentRoute.trim(),
-        targetType: currentTargetType,
-        openInNewTab: currentTargetType === 'external' ? editingCustomItemOpenInNewTab : false,
-      });
-      toast.success('Ruta del menú actualizada exitosamente');
-    } catch (e) {
-      console.error('Error al actualizar la ruta del menú:', e);
-      toast.error('Error al actualizar la ruta del menú');
-    } finally {
-      setIsSavingCustomItemRoute(false);
-    }
   };
 
   const handleDeleteCustomItem = async (id: string) => {
@@ -559,9 +535,19 @@ const MenuLateralConfigPage = () => {
             setColorSidebarAccent(data.colorSidebarAccent);
           }
           if (data.sidebarLabels && typeof data.sidebarLabels === 'object') {
-            const merged = { ...DEFAULT_SIDEBAR_LABELS, ...data.sidebarLabels };
+            const merged = mergeSidebarLabelsWithLegacy(data.sidebarLabels);
             setSidebarLabels(merged);
             setSavedSidebarLabels(merged);
+          }
+          if (data.sidebarOrder !== undefined) {
+            const normalizedOrder = normalizeSidebarOrder(data.sidebarOrder);
+            setSidebarOrder(normalizedOrder);
+            setSavedSidebarOrder(normalizedOrder);
+          }
+          if (data.sidebarPlacements !== undefined) {
+            const normalizedPlacements = normalizeSidebarPlacements(data.sidebarPlacements);
+            setSidebarPlacements(normalizedPlacements);
+            setSavedSidebarPlacements(normalizedPlacements);
           }
         }
       } catch (error) {
@@ -579,21 +565,39 @@ const MenuLateralConfigPage = () => {
     setSaving(true);
     try {
       const docRef = doc(db, 'configuracion', 'branding');
-      await setDoc(
-        docRef,
-        {
+      const normalizedOrder = normalizeSidebarOrder(sidebarOrder);
+      const normalizedPlacements = normalizeSidebarPlacements(sidebarPlacements);
+
+      try {
+        await updateDoc(docRef, {
           sidebarLabels,
+          sidebarOrder: normalizedOrder,
+          sidebarPlacements: normalizedPlacements,
           ultimaActualizacion: new Date(),
-        },
-        { merge: true }
-      );
+        });
+      } catch {
+        await setDoc(
+          docRef,
+          {
+            sidebarLabels,
+            sidebarOrder: normalizedOrder,
+            sidebarPlacements: normalizedPlacements,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+      }
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('sidebar_labels', JSON.stringify(sidebarLabels));
+        localStorage.setItem('sidebar_order', JSON.stringify(normalizedOrder));
+        localStorage.setItem('sidebar_placements', JSON.stringify(normalizedPlacements));
       }
 
       setSavedSidebarLabels(sidebarLabels);
-      toast.success('¡Configuración del menú lateral guardada exitosamente!');
+      setSavedSidebarOrder(normalizedOrder);
+      setSavedSidebarPlacements(normalizedPlacements);
+      toast.success('¡Configuración y orden del menú lateral guardados en tiempo real!');
     } catch (error) {
       console.error('Error al guardar menú lateral:', error);
       toast.error('Ocurrió un error al guardar el menú lateral');
@@ -605,10 +609,37 @@ const MenuLateralConfigPage = () => {
   const handleReset = () => {
     if (
       window.confirm(
-        '¿Desea restablecer todos los nombres personalizados del menú lateral a sus valores predeterminados?'
+        '¿Desea restablecer todos los nombres, ubicaciones y el orden personalizado del menú lateral a sus valores predeterminados?'
       )
     ) {
       setSidebarLabels(DEFAULT_SIDEBAR_LABELS);
+      setSidebarOrder({});
+      setSidebarPlacements({});
+    }
+  };
+
+  const handleMoveItemInRole = (
+    roleId: SidebarConfigurableRole,
+    itemId: string,
+    targetScopeKey: string,
+    targetIndex?: number
+  ) => {
+    const { nextOrder, nextPlacements, moved } = moveItemToScope({
+      role: roleId,
+      itemId,
+      targetScopeKey,
+      targetIndex,
+      customItems,
+      sidebarOrder,
+      sidebarPlacements,
+    });
+    if (!moved) return;
+    setSidebarOrder(nextOrder);
+    setSidebarPlacements(nextPlacements);
+    if (targetScopeKey.startsWith('sub:')) {
+      const targetParentId = targetScopeKey.slice(4);
+      setExpandedEditorGroups((prev) => ({ ...prev, [targetParentId]: true }));
+      setOpenPreviewDropdowns((prev) => ({ ...prev, [targetParentId]: true }));
     }
   };
 
@@ -625,7 +656,7 @@ const MenuLateralConfigPage = () => {
     if (!roleMeta) return;
     if (
       window.confirm(
-        `¿Está seguro de que desea restablecer todos los nombres de "${roleMeta.roleName}" a sus valores originales?`
+        `¿Está seguro de que desea restablecer los nombres y el orden de "${roleMeta.roleName}" a sus valores originales?`
       )
     ) {
       setSidebarLabels((prev) => {
@@ -637,7 +668,28 @@ const MenuLateralConfigPage = () => {
         });
         return next;
       });
-      toast.info(`Nombres de ${roleMeta.roleName} restablecidos.`);
+      if (roleId !== 'general') {
+        const cfgRole = roleId as SidebarConfigurableRole;
+        const allValidScopes = getAllValidScopesForRole(cfgRole, customItems);
+        const validSet = new Set(allValidScopes);
+        setSidebarOrder((prev) => {
+          const next = { ...prev };
+          allValidScopes.forEach((k) => {
+            delete next[k];
+          });
+          return next;
+        });
+        setSidebarPlacements((prev) => {
+          const next = { ...prev };
+          Object.entries(prev).forEach(([id, sc]) => {
+            if (validSet.has(sc) || getDefaultPlacementScope(cfgRole, id, customItems) !== null) {
+              delete next[id];
+            }
+          });
+          return next;
+        });
+      }
+      toast.info(`Nombres, orden y ubicaciones de ${roleMeta.roleName} restablecidos.`);
     }
   };
 
@@ -664,11 +716,83 @@ const MenuLateralConfigPage = () => {
   };
 
   const customizedCountTotal = getCustomizedCount('all');
-  const hasUnsavedChanges = Object.keys(DEFAULT_SIDEBAR_LABELS).some(
+  const hasLabelChanges = Object.keys(DEFAULT_SIDEBAR_LABELS).some(
     (k) =>
       (sidebarLabels[k as SidebarLabelKey] ?? DEFAULT_SIDEBAR_LABELS[k as SidebarLabelKey]) !==
       (savedSidebarLabels[k as SidebarLabelKey] ?? DEFAULT_SIDEBAR_LABELS[k as SidebarLabelKey])
   );
+  const hasOrderChanges =
+    JSON.stringify(normalizeSidebarOrder(sidebarOrder)) !==
+    JSON.stringify(normalizeSidebarOrder(savedSidebarOrder));
+  const hasPlacementChanges =
+    JSON.stringify(normalizeSidebarPlacements(sidebarPlacements)) !==
+    JSON.stringify(normalizeSidebarPlacements(savedSidebarPlacements));
+  const hasUnsavedChanges = hasLabelChanges || hasOrderChanges || hasPlacementChanges;
+
+  const getScopeDestinationLabel = (
+    roleId: SidebarConfigurableRole,
+    scopeKey: string
+  ): string => {
+    const sections = SIDEBAR_SECTIONS_BY_ROLE[roleId] || [];
+    const sec = sections.find((s) => s.scopeKey === scopeKey);
+    if (sec) {
+      return `Sección: ${sidebarLabels[sec.sectionLabelKey] || sec.sectionDefaultLabel}`;
+    }
+    if (scopeKey.startsWith('sub:')) {
+      const parentId = scopeKey.slice(4);
+      const customParent = customItems.find((c) => c.id === parentId);
+      if (customParent) {
+        return `Submenú: ${customParent.label}`;
+      }
+      const meta = findItemMeta(parentId as SidebarLabelKey);
+      return `Submenú: ${sidebarLabels[parentId as SidebarLabelKey] || meta.labelOriginal}`;
+    }
+    return scopeKey;
+  };
+
+  const renderDestinationSelect = (
+    roleId: SidebarConfigurableRole,
+    itemId: string,
+    currentScopeKey: string,
+    compact = false
+  ) => {
+    const validScopes = getAllValidScopesForRole(roleId, customItems);
+    const allowedScopes = validScopes.filter((sc) =>
+      canMoveItemToScope(roleId, itemId, sc, {
+        customItems,
+        sidebarOrder,
+        sidebarPlacements,
+      })
+    );
+    if (allowedScopes.length <= 1) return null;
+
+    return (
+      <select
+        aria-label={`Mover ${itemId} a otra ubicación`}
+        value={currentScopeKey}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          e.stopPropagation();
+          const nextScope = e.target.value;
+          if (nextScope && nextScope !== currentScopeKey) {
+            handleMoveItemInRole(roleId, itemId, nextScope);
+          }
+        }}
+        className={`rounded-lg border border-slate-200 bg-slate-50 hover:bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-colors max-w-[175px] truncate ${
+          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[10px]'
+        }`}
+        title="Mover este menú o submenú a otra sección o dentro de otro menú"
+      >
+        {allowedScopes.map((sc) => (
+          <option key={sc} value={sc}>
+            {sc === currentScopeKey
+              ? `En: ${getScopeDestinationLabel(roleId, sc)}`
+              : `Mover a → ${getScopeDestinationLabel(roleId, sc)}`}
+          </option>
+        ))}
+      </select>
+    );
+  };
 
   const filteredRoleMetas = SIDEBAR_ROLES_METADATA.filter((roleMeta) => {
     if (sidebarRoleTab === 'all') return true;
@@ -826,7 +950,7 @@ const MenuLateralConfigPage = () => {
                 })}
               </div>
 
-              {/* Barra de Búsqueda + Acción Contextual de Nuevo Menú */}
+              {/* Barra de Búsqueda + Restablecer Rol */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/70">
                 <div className="relative flex-1">
                   <RiSearchLine className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base" />
@@ -850,22 +974,6 @@ const MenuLateralConfigPage = () => {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {sidebarRoleTab !== 'general' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openCreateMenuModal(
-                          sidebarRoleTab === 'all' ? sidebarPreviewRole : (sidebarRoleTab as any),
-                          ''
-                        )
-                      }
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-colors min-h-[38px]"
-                    >
-                      <RiAddLine className="text-sm" />
-                      <span>Nuevo Menú</span>
-                    </button>
-                  )}
-
                   {sidebarRoleTab !== 'all' && (
                     <button
                       type="button"
@@ -880,69 +988,143 @@ const MenuLateralConfigPage = () => {
                 </div>
               </div>
 
-              {/* Árbol Unificado: Menús del Sistema + Submenús Personalizados + Menús Propios */}
-              {filteredRoleMetas.length === 0 ? (
-                <div className="text-center py-8 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
-                  <RiSearchLine className="mx-auto text-3xl text-slate-400 mb-2" />
-                  <p className="text-xs font-semibold text-slate-600">No se encontraron elementos de menú</p>
-                  <p className="text-[11px] text-slate-400 mt-1">Intenta con otro término de búsqueda.</p>
-                  <button
-                    type="button"
-                    onClick={() => setSidebarSearch('')}
-                    className="mt-3 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 rounded-lg transition-colors"
-                  >
-                    Limpiar búsqueda
-                  </button>
-                </div>
+              {/* Árbol Unificado: Secciones Editables + Menús del Sistema y Personalizados con Drag & Drop */}
+              {sidebarSearch.trim() ? (
+                filteredRoleMetas.length === 0 ? (
+                  <div className="text-center py-8 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+                    <RiSearchLine className="mx-auto text-3xl text-slate-400 mb-2" />
+                    <p className="text-xs font-semibold text-slate-600">No se encontraron elementos de menú</p>
+                    <p className="text-[11px] text-slate-400 mt-1">Intenta con otro término de búsqueda.</p>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarSearch('')}
+                      className="mt-3 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 rounded-lg transition-colors"
+                    >
+                      Limpiar búsqueda
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4 max-h-[68vh] overflow-y-auto pr-1 scrollbar-thin">
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+                      <RiInformationLine className="text-sm shrink-0" />
+                      <span>Limpia la búsqueda para reordenar menús mediante arrastrar y soltar.</span>
+                    </div>
+                    {filteredRoleMetas.map((roleMeta) => (
+                      <div key={roleMeta.roleId} className="space-y-3">
+                        {roleMeta.categories.map((cat) => (
+                          <div key={cat.categoryId} className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70 space-y-2.5">
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                              {cat.categoryTitle}
+                            </h3>
+                            {cat.items.map((item) => {
+                              const currentVal = sidebarLabels[item.key] ?? '';
+                              const isModified = currentVal.trim() !== '' && currentVal !== item.labelOriginal;
+                              const isSubmenu = isSubmenuItem(item.key);
+                              const isSelected = selectedSidebarKey === item.key;
+
+                              return (
+                                <div key={item.key} className={`${isSubmenu ? 'ml-4 pl-3 border-l-2 border-indigo-200' : ''}`}>
+                                  <div
+                                    onClick={() => {
+                                      handleSelectItem(item.key);
+                                      if (roleMeta.roleId !== 'general') {
+                                        setSidebarPreviewRole(roleMeta.roleId as any);
+                                      }
+                                    }}
+                                    className={`p-3 bg-white rounded-xl border transition-all shadow-xs ${
+                                      isSelected ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-indigo-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                            item.isHeader
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : isSubmenu
+                                              ? 'bg-slate-100 text-slate-600'
+                                              : 'bg-indigo-50 text-indigo-700'
+                                          }`}
+                                        >
+                                          {item.isHeader ? 'Sección' : isSubmenu ? 'Submenú' : 'Menú'}
+                                        </span>
+                                        <span className="text-xs font-semibold text-slate-700 truncate">
+                                          {item.labelOriginal}
+                                        </span>
+                                        {isModified && (
+                                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                            Modificado
+                                          </span>
+                                        )}
+                                      </div>
+                                      {isModified && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleResetSingleSidebarLabel(item.key);
+                                          }}
+                                          title={`Restablecer a "${item.labelOriginal}"`}
+                                          aria-label={`Restablecer texto de ${item.labelOriginal}`}
+                                          className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
+                                        >
+                                          <RiRestartLine className="text-sm" />
+                                        </button>
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={currentVal}
+                                      onFocus={() => {
+                                        handleSelectItem(item.key);
+                                        if (roleMeta.roleId !== 'general') {
+                                          setSidebarPreviewRole(roleMeta.roleId as any);
+                                        }
+                                      }}
+                                      onChange={(e) => handleSidebarLabelChange(item.key, e.target.value)}
+                                      placeholder={item.labelOriginal}
+                                      className={`w-full px-3 py-2 rounded-lg text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px] border ${
+                                        isModified
+                                          ? 'border-indigo-300 bg-indigo-50/20 text-slate-900 font-semibold'
+                                          : 'border-slate-200 bg-slate-50/50 text-slate-700'
+                                      }`}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )
               ) : (
                 <div className="space-y-4 max-h-[68vh] overflow-y-auto pr-1 scrollbar-thin">
-                  {filteredRoleMetas.map((roleMeta) => {
-                    const roleCustomRootItems =
-                      roleMeta.roleId === 'general'
-                        ? []
-                        : customItems.filter(
-                            (c) =>
-                              !c.parentId &&
-                              (c.role === roleMeta.roleId || c.role === 'all') &&
-                              (!sidebarSearch.trim() ||
-                                c.label.toLowerCase().includes(sidebarSearch.toLowerCase()) ||
-                                (c.route || '').toLowerCase().includes(sidebarSearch.toLowerCase()))
-                          );
-
-                    return (
-                      <div key={roleMeta.roleId} className="space-y-3">
-                        {sidebarRoleTab === 'all' && (
-                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                                {roleMeta.roleName}
-                              </span>
-                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
-                                {roleMeta.roleBadge}
-                              </span>
+                  {SIDEBAR_ROLES_METADATA.filter((roleMeta) => {
+                    if (sidebarRoleTab === 'all') return true;
+                    return roleMeta.roleId === sidebarRoleTab;
+                  }).map((roleMeta) => {
+                    if (roleMeta.roleId === 'general') {
+                      return (
+                        <div key="general" className="space-y-3">
+                          {sidebarRoleTab === 'all' && (
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                  {roleMeta.roleName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                  {roleMeta.roleBadge}
+                                </span>
+                              </div>
                             </div>
-                            {roleMeta.roleId !== 'general' && (
-                              <button
-                                type="button"
-                                onClick={() => openCreateMenuModal(roleMeta.roleId as any, '')}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
-                              >
-                                <RiAddLine /> Nuevo menú
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {roleMeta.categories.map((cat) => {
-                          const parentItemsInCat = cat.items.filter((i) =>
-                            PARENT_MENUS_BY_ROLE.some((p) => p.id === i.key)
-                          );
-
-                          return (
-                            <div key={cat.categoryId} className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70">
-                              <div className="flex items-center justify-between mb-3">
+                          )}
+                          {roleMeta.categories.map((cat) => (
+                            <div key={cat.categoryId} className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70 space-y-2.5">
+                              <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
-                                  <div className="w-1.5 h-3.5 bg-indigo-500 rounded-full" />
+                                  <div className="w-1.5 h-3.5 bg-amber-500 rounded-full" />
                                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                                     {cat.categoryTitle}
                                   </h3>
@@ -951,317 +1133,539 @@ const MenuLateralConfigPage = () => {
                                   {cat.items.length} {cat.items.length === 1 ? 'opción' : 'opciones'}
                                 </span>
                               </div>
-
-                              <div className="space-y-2.5">
-                                {cat.items.map((item) => {
-                                  const currentVal = sidebarLabels[item.key] ?? '';
-                                  const isModified = currentVal.trim() !== '' && currentVal !== item.labelOriginal;
-                                  const isSubmenu = isSubmenuItem(item.key);
-                                  const isSelected = selectedSidebarKey === item.key;
-
-                                  return (
-                                    <div
-                                      key={item.key}
-                                      className={`${isSubmenu ? 'ml-4 pl-3 border-l-2 border-indigo-200' : ''}`}
-                                    >
-                                      <div
-                                        onClick={() => {
-                                          handleSelectItem(item.key);
-                                          if (roleMeta.roleId !== 'general') {
-                                            setSidebarPreviewRole(roleMeta.roleId as any);
-                                          }
-                                        }}
-                                        className={`p-3 bg-white rounded-xl border transition-all shadow-xs ${
-                                          isSelected
-                                            ? 'border-indigo-400 ring-1 ring-indigo-200'
-                                            : 'border-slate-200 hover:border-indigo-200'
-                                        }`}
-                                      >
-                                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                                            <span
-                                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                                isSubmenu
-                                                  ? 'bg-slate-100 text-slate-600'
-                                                  : 'bg-indigo-50 text-indigo-700'
-                                              }`}
-                                            >
-                                              {roleMeta.roleId === 'general' ? 'Cabecera' : isSubmenu ? 'Submenú' : 'Menú'}
-                                            </span>
-                                            <span className="text-xs font-semibold text-slate-700 truncate">
-                                              {item.labelOriginal}
-                                            </span>
-                                            {isModified && (
-                                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                                                Modificado
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {isModified && (
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                handleResetSingleSidebarLabel(item.key);
-                                              }}
-                                              title={`Restablecer a "${item.labelOriginal}"`}
-                                              aria-label={`Restablecer texto de ${item.labelOriginal}`}
-                                              className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
-                                            >
-                                              <RiRestartLine className="text-sm" />
-                                            </button>
-                                          )}
-                                        </div>
-
-                                        <input
-                                          type="text"
-                                          value={currentVal}
-                                          onFocus={() => {
-                                            handleSelectItem(item.key);
-                                            if (roleMeta.roleId !== 'general') {
-                                              setSidebarPreviewRole(roleMeta.roleId as any);
-                                            }
-                                          }}
-                                          onChange={(e) => handleSidebarLabelChange(item.key, e.target.value)}
-                                          placeholder={item.labelOriginal}
-                                          className={`w-full px-3 py-2 rounded-lg text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px] border ${
-                                            isModified
-                                              ? 'border-indigo-300 bg-indigo-50/20 text-slate-900 font-semibold'
-                                              : 'border-slate-200 bg-slate-50/50 text-slate-700'
-                                          }`}
-                                        />
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-
-                                {/* Submenús personalizados que pertenecen a un menú padre de esta categoría */}
-                                {parentItemsInCat.map((parentItem) => {
-                                  const childCustomItems = customItems.filter(
-                                    (c) =>
-                                      c.parentId === parentItem.key &&
-                                      (c.role === roleMeta.roleId || c.role === 'all')
-                                  );
-
-                                  return (
-                                    <div key={`custom-children-${parentItem.key}`} className="ml-4 pl-3 border-l-2 border-indigo-200 space-y-2 pt-1">
-                                      {childCustomItems.map((cItem) => (
-                                        <div
-                                          key={cItem.id}
-                                          className="p-2.5 bg-indigo-50/50 rounded-xl border border-indigo-200/80 flex items-center justify-between gap-2"
-                                        >
-                                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                                            <span className="text-indigo-600 shrink-0">
-                                              {renderCustomSidebarIcon(cItem.iconName, 'text-sm')}
-                                            </span>
-                                            <div className="min-w-0 flex-1">
-                                              <div className="flex items-center gap-1.5 flex-wrap">
-                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700">
-                                                  Personalizado
-                                                </span>
-                                                <span className="text-xs font-bold text-slate-800 truncate">
-                                                  {cItem.label}
-                                                </span>
-                                              </div>
-                                              {cItem.route && (
-                                                <p className="text-[10px] font-mono text-slate-500 truncate mt-0.5">
-                                                  {cItem.route}
-                                                </p>
-                                              )}
-                                            </div>
-                                          </div>
-                                          <div className="flex items-center gap-1 shrink-0">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setCustomItemToEdit(cItem);
-                                                setIsModalCreateMenuOpen(true);
-                                              }}
-                                              className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-white transition-colors"
-                                              title="Editar submenú"
-                                              aria-label={`Editar ${cItem.label}`}
-                                            >
-                                              <RiEditLine className="text-sm" />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleDeleteCustomItem(cItem.id)}
-                                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white transition-colors"
-                                              title="Eliminar submenú"
-                                              aria-label={`Eliminar ${cItem.label}`}
-                                            >
-                                              <RiDeleteBinLine className="text-sm" />
-                                            </button>
-                                          </div>
-                                        </div>
-                                      ))}
-
-                                      <button
-                                        type="button"
-                                        onClick={() => openCreateMenuModal(roleMeta.roleId as any, parentItem.key)}
-                                        className="w-full py-2 px-3 rounded-xl border border-dashed border-indigo-300 bg-white/70 hover:bg-indigo-50 text-indigo-600 text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
-                                      >
-                                        <RiAddLine className="text-sm" />
-                                        <span>Agregar submenú en {sidebarLabels[parentItem.key] || parentItem.labelOriginal}</span>
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {/* Menús Raíz Personalizados de este rol */}
-                        {roleMeta.roleId !== 'general' && (
-                          <div className="bg-indigo-50/40 p-3.5 rounded-2xl border border-indigo-200/70">
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center gap-2">
-                                <div className="w-1.5 h-3.5 bg-indigo-600 rounded-full" />
-                                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-                                  Menús Personalizados ({roleCustomRootItems.length})
-                                </h3>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => openCreateMenuModal(roleMeta.roleId as any, '')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition-colors"
-                              >
-                                <RiAddLine /> Agregar menú
-                              </button>
-                            </div>
-
-                            {roleCustomRootItems.length === 0 ? (
-                              <p className="text-xs text-slate-500 text-center py-2">
-                                No hay menús principales personalizados para este rol.
-                              </p>
-                            ) : (
-                              <div className="space-y-2.5">
-                                {roleCustomRootItems.map((cItem) => {
-                                  const subItems = customItems.filter((sub) => sub.parentId === cItem.id);
-                                  return (
-                                    <div key={cItem.id} className="space-y-2">
-                                      <div className="p-3 bg-white rounded-xl border border-indigo-200 flex items-center justify-between gap-2 shadow-xs">
-                                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                                          <span className="text-indigo-600 shrink-0">
-                                            {renderCustomSidebarIcon(cItem.iconName, 'text-base')}
+                              {cat.items.map((item) => {
+                                const currentVal = sidebarLabels[item.key] ?? '';
+                                const isModified = currentVal.trim() !== '' && currentVal !== item.labelOriginal;
+                                const isSelected = selectedSidebarKey === item.key;
+                                return (
+                                  <div
+                                    key={item.key}
+                                    onClick={() => handleSelectItem(item.key)}
+                                    className={`p-3 bg-white rounded-xl border transition-all shadow-xs ${
+                                      isSelected ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-indigo-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
+                                          {cat.categoryId === 'cabecera_secciones' ? 'Sección' : 'Cabecera'}
+                                        </span>
+                                        <span className="text-xs font-semibold text-slate-700 truncate">
+                                          {item.labelOriginal}
+                                        </span>
+                                        {isModified && (
+                                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                            Modificado
                                           </span>
-                                          <div className="min-w-0 flex-1">
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700">
-                                                Menú Personalizado
-                                              </span>
-                                              {cItem.role === 'all' && (
-                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
-                                                  Todos los roles
-                                                </span>
-                                              )}
-                                              <span className="text-xs font-bold text-slate-800 truncate">
-                                                {cItem.label}
-                                              </span>
-                                            </div>
-                                            <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
-                                              {cItem.targetType === 'none' || !cItem.route
-                                                ? 'Contenedor desplegable (sin ruta)'
-                                                : cItem.route}
-                                            </p>
-                                          </div>
-                                        </div>
-
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => openCreateMenuModal(roleMeta.roleId as any, cItem.id)}
-                                            className="px-2 py-1 rounded-lg text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 transition-colors"
-                                            title="Agregar submenú dentro de este menú"
-                                          >
-                                            + Submenú
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setCustomItemToEdit(cItem);
-                                              setIsModalCreateMenuOpen(true);
-                                            }}
-                                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-                                            title="Editar menú"
-                                            aria-label={`Editar ${cItem.label}`}
-                                          >
-                                            <RiEditLine className="text-sm" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteCustomItem(cItem.id)}
-                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                                            title="Eliminar menú"
-                                            aria-label={`Eliminar ${cItem.label}`}
-                                          >
-                                            <RiDeleteBinLine className="text-sm" />
-                                          </button>
-                                        </div>
+                                        )}
                                       </div>
-
-                                      {subItems.length > 0 && (
-                                        <div className="ml-4 pl-3 border-l-2 border-indigo-200 space-y-1.5">
-                                          {subItems.map((sub) => (
-                                            <div
-                                              key={sub.id}
-                                              className="p-2.5 bg-white/90 rounded-xl border border-slate-200 flex items-center justify-between gap-2"
-                                            >
-                                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                                <span className="text-indigo-500 shrink-0">
-                                                  {renderCustomSidebarIcon(sub.iconName, 'text-sm')}
-                                                </span>
-                                                <div className="min-w-0 flex-1">
-                                                  <div className="flex items-center gap-1.5">
-                                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-slate-100 text-slate-600">
-                                                      Submenú
-                                                    </span>
-                                                    <span className="text-xs font-semibold text-slate-800 truncate">
-                                                      {sub.label}
-                                                    </span>
-                                                  </div>
-                                                  {sub.route && (
-                                                    <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
-                                                      {sub.route}
-                                                    </p>
-                                                  )}
-                                                </div>
-                                              </div>
-                                              <div className="flex items-center gap-1 shrink-0">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    setCustomItemToEdit(sub);
-                                                    setIsModalCreateMenuOpen(true);
-                                                  }}
-                                                  className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
-                                                  title="Editar submenú"
-                                                >
-                                                  <RiEditLine className="text-sm" />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleDeleteCustomItem(sub.id)}
-                                                  className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                                  title="Eliminar submenú"
-                                                >
-                                                  <RiDeleteBinLine className="text-sm" />
-                                                </button>
-                                              </div>
-                                            </div>
-                                          ))}
-                                        </div>
+                                      {isModified && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleResetSingleSidebarLabel(item.key);
+                                          }}
+                                          title={`Restablecer a "${item.labelOriginal}"`}
+                                          aria-label={`Restablecer texto de ${item.labelOriginal}`}
+                                          className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
+                                        >
+                                          <RiRestartLine className="text-sm" />
+                                        </button>
                                       )}
                                     </div>
-                                  );
-                                })}
+                                    <input
+                                      type="text"
+                                      value={currentVal}
+                                      onFocus={() => handleSelectItem(item.key)}
+                                      onChange={(e) => handleSidebarLabelChange(item.key, e.target.value)}
+                                      placeholder={item.labelOriginal}
+                                      className={`w-full px-3 py-2 rounded-lg text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px] border ${
+                                        isModified
+                                          ? 'border-indigo-300 bg-indigo-50/20 text-slate-900 font-semibold'
+                                          : 'border-slate-200 bg-slate-50/50 text-slate-700'
+                                      }`}
+                                    />
+                                    <p className="text-[11px] text-slate-400 mt-1">{item.description}</p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+
+                    const roleId = roleMeta.roleId as SidebarConfigurableRole;
+                    const sections = SIDEBAR_SECTIONS_BY_ROLE[roleId] || [];
+                    const validScopesForRole = getAllValidScopesForRole(roleId, customItems);
+
+                    const getDragItemLabel = (entry: ResolvedScopeItem): string =>
+                      entry.kind === 'custom' && entry.customItem
+                        ? entry.customItem.label
+                        : sidebarLabels[entry.key!] || findItemMeta(entry.key!).labelOriginal;
+
+                    const renderSubmenuItemCard = (
+                      sub: ResolvedScopeItem,
+                      subDragHandle: React.ReactNode,
+                      subScopeKey: string
+                    ) => {
+                      if (sub.kind === 'custom' && sub.customItem) {
+                        const cItem = sub.customItem;
+                        return (
+                          <div className="p-2.5 bg-indigo-50/50 rounded-xl border border-indigo-200/80 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              {subDragHandle}
+                              <span className="text-indigo-600 shrink-0">
+                                {renderCustomSidebarIcon(cItem.iconName, 'text-sm')}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700">
+                                    Personalizado
+                                  </span>
+                                  <span className="text-xs font-bold text-slate-800 truncate">
+                                    {cItem.label}
+                                  </span>
+                                </div>
+                                {cItem.route && (
+                                  <p className="text-[10px] font-mono text-slate-500 truncate mt-0.5">
+                                    {cItem.route}
+                                  </p>
+                                )}
                               </div>
-                            )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {renderDestinationSelect(roleId, sub.id, subScopeKey, true)}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomItem(cItem.id)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white transition-colors"
+                                title="Eliminar submenú"
+                                aria-label={`Eliminar ${cItem.label}`}
+                              >
+                                <RiDeleteBinLine className="text-sm" />
+                              </button>
+                            </div>
                           </div>
-                        )}
-                      </div>
+                        );
+                      }
+
+                      const subKey = sub.key!;
+                      const subMeta = findItemMeta(subKey);
+                      const subVal = sidebarLabels[subKey] ?? '';
+                      const isSubModified =
+                        subVal.trim() !== '' && subVal !== subMeta.labelOriginal;
+                      const isSubSelected = selectedSidebarKey === subKey;
+
+                      return (
+                        <div
+                          onClick={() => {
+                            handleSelectItem(subKey);
+                            setSidebarPreviewRole(roleId);
+                          }}
+                          className={`p-2.5 bg-white rounded-xl border transition-all shadow-xs ${
+                            isSubSelected
+                              ? 'border-indigo-400 ring-1 ring-indigo-200'
+                              : 'border-slate-200 hover:border-indigo-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                            <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                              {subDragHandle}
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-600">
+                                Submenú
+                              </span>
+                              <span className="text-xs font-semibold text-slate-700 truncate">
+                                {subMeta.labelOriginal}
+                              </span>
+                              {isSubModified && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  Modificado
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {renderDestinationSelect(roleId, sub.id, subScopeKey, true)}
+                              {isSubModified && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleResetSingleSidebarLabel(subKey);
+                                  }}
+                                  title={`Restablecer a "${subMeta.labelOriginal}"`}
+                                  aria-label={`Restablecer texto de ${subMeta.labelOriginal}`}
+                                  className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
+                                >
+                                  <RiRestartLine className="text-sm" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            value={subVal}
+                            onFocus={() => {
+                              handleSelectItem(subKey);
+                              setSidebarPreviewRole(roleId);
+                            }}
+                            onChange={(e) => handleSidebarLabelChange(subKey, e.target.value)}
+                            placeholder={subMeta.labelOriginal}
+                            className={`w-full px-3 py-1.5 rounded-lg text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[36px] border ${
+                              isSubModified
+                                ? 'border-indigo-300 bg-indigo-50/20 text-slate-900 font-semibold'
+                                : 'border-slate-200 bg-slate-50/50 text-slate-700'
+                            }`}
+                          />
+                        </div>
+                      );
+                    };
+
+                    return (
+                      <RoleMultiContainerDnd
+                        key={roleId}
+                        roleId={roleId}
+                        onMoveItem={(itemId, targetScopeKey, targetIndex) =>
+                          handleMoveItemInRole(roleId, itemId, targetScopeKey, targetIndex)
+                        }
+                        getDragOverlayLabel={(activeId) => {
+                          const cItem = customItems.find((c) => c.id === activeId);
+                          return cItem
+                            ? cItem.label
+                            : sidebarLabels[activeId as SidebarLabelKey] ||
+                                findItemMeta(activeId as SidebarLabelKey).labelOriginal;
+                        }}
+                      >
+                        <div className="space-y-3.5">
+                          {sidebarRoleTab === 'all' && (
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                  {roleMeta.roleName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                  {roleMeta.roleBadge}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {sections.map((section) => {
+                            const sectionVal = sidebarLabels[section.sectionLabelKey] ?? '';
+                            const isSectionModified =
+                              sectionVal.trim() !== '' && sectionVal !== section.sectionDefaultLabel;
+                            const isSectionSelected = selectedSidebarKey === section.sectionLabelKey;
+
+                            const sortedRoots = getResolvedItemsForScope(roleId, section.scopeKey, {
+                              customItems,
+                              sidebarOrder,
+                              sidebarPlacements,
+                            });
+
+                            return (
+                              <div
+                                key={section.scopeKey}
+                                className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/80 space-y-3"
+                              >
+                                {/* Encabezado Editable de la Sección del Navbar / Sidebar */}
+                                <div
+                                  onClick={() => {
+                                    handleSelectItem(section.sectionLabelKey);
+                                    setSidebarPreviewRole(roleId);
+                                  }}
+                                  className={`p-3 rounded-xl border bg-amber-50/50 transition-all ${
+                                    isSectionSelected
+                                      ? 'border-amber-400 ring-1 ring-amber-200'
+                                      : 'border-amber-200/80 hover:border-amber-300'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
+                                        Sección del Menú
+                                      </span>
+                                      <span className="text-xs font-bold text-slate-800">
+                                        {section.sectionDefaultLabel}
+                                      </span>
+                                      {isSectionModified && (
+                                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/70 text-amber-900">
+                                          Modificado
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[10px] font-medium text-slate-500">
+                                        {sortedRoots.length} {sortedRoots.length === 1 ? 'menú' : 'menús'}
+                                      </span>
+                                      {isSectionModified && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleResetSingleSidebarLabel(section.sectionLabelKey);
+                                          }}
+                                          title={`Restablecer sección a "${section.sectionDefaultLabel}"`}
+                                          aria-label={`Restablecer sección ${section.sectionDefaultLabel}`}
+                                          className="p-1 text-slate-500 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
+                                        >
+                                          <RiRestartLine className="text-sm" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    aria-label={`Nombre de sección ${section.sectionDefaultLabel}`}
+                                    value={sectionVal}
+                                    onFocus={() => {
+                                      handleSelectItem(section.sectionLabelKey);
+                                      setSidebarPreviewRole(roleId);
+                                    }}
+                                    onChange={(e) =>
+                                      handleSidebarLabelChange(section.sectionLabelKey, e.target.value)
+                                    }
+                                    placeholder={section.sectionDefaultLabel}
+                                    className="w-full px-3 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wide border border-amber-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400 min-h-[36px]"
+                                  />
+                                </div>
+
+                                {/* Menús Principales Ordenables con Drag & Drop dentro o entre secciones y submenús */}
+                                <SortableMenuList
+                                  scopeKey={section.scopeKey}
+                                  items={sortedRoots}
+                                  getDragLabel={(entry) => `Mover ${getDragItemLabel(entry)}`}
+                                  emptyDropLabel="Suelta aquí un menú o submenú"
+                                  className="space-y-2.5"
+                                  renderItem={(entry, dragHandle) => {
+                                    if (entry.kind === 'custom' && entry.customItem) {
+                                      const cItem = entry.customItem;
+                                      const subScopeKey = `sub:${cItem.id}`;
+                                      const subItems = getResolvedItemsForScope(roleId, subScopeKey, {
+                                        customItems,
+                                        sidebarOrder,
+                                        sidebarPlacements,
+                                      });
+                                      const canHaveSubContainer = !cItem.parentId || subItems.length > 0;
+                                      const isExpanded = expandedEditorGroups[cItem.id] ?? true;
+
+                                      return (
+                                        <div className="space-y-2">
+                                          <div
+                                            onClick={() => {
+                                              handleSelectCustomItem(cItem.id);
+                                              setSidebarPreviewRole(roleId);
+                                            }}
+                                            className={`p-3 bg-white rounded-xl border flex items-center justify-between gap-2 flex-wrap shadow-xs transition-all ${
+                                              selectedCustomItemId === cItem.id
+                                                ? 'border-indigo-400 ring-1 ring-indigo-200'
+                                                : 'border-indigo-200 hover:border-indigo-300'
+                                            }`}
+                                          >
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                              {dragHandle}
+                                              <span className="text-indigo-600 shrink-0">
+                                                {renderCustomSidebarIcon(cItem.iconName, 'text-base')}
+                                              </span>
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700">
+                                                    Personalizado
+                                                  </span>
+                                                  {cItem.role === 'all' && (
+                                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                                      Todos
+                                                    </span>
+                                                  )}
+                                                  <span className="text-xs font-bold text-slate-800 truncate">
+                                                    {cItem.label}
+                                                  </span>
+                                                </div>
+                                                <p className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                                                  {cItem.targetType === 'none' || !cItem.route
+                                                    ? 'Contenedor desplegable (sin ruta)'
+                                                    : cItem.route}
+                                                </p>
+                                              </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-1 shrink-0 flex-wrap">
+                                              {renderDestinationSelect(roleId, entry.id, section.scopeKey)}
+                                              {canHaveSubContainer && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleEditorGroup(cItem.id);
+                                                  }}
+                                                  className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold text-slate-500 hover:text-slate-700 hover:bg-slate-100"
+                                                  title={isExpanded ? 'Ocultar submenús' : 'Ver submenús'}
+                                                >
+                                                  <span>{subItems.length}</span>
+                                                  {isExpanded ? <IoIosArrowDown className="text-xs" /> : <IoIosArrowForward className="text-xs" />}
+                                                </button>
+                                              )}
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleDeleteCustomItem(cItem.id);
+                                                }}
+                                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                                title="Eliminar menú"
+                                                aria-label={`Eliminar ${cItem.label}`}
+                                              >
+                                                <RiDeleteBinLine className="text-sm" />
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {canHaveSubContainer && isExpanded && (
+                                            <div className="ml-5 pl-3 border-l-2 border-indigo-200">
+                                              <SortableMenuList
+                                                scopeKey={subScopeKey}
+                                                items={subItems}
+                                                getDragLabel={(sub) => `Mover submenú ${getDragItemLabel(sub)}`}
+                                                emptyDropLabel="Arrastra aquí un menú o submenú"
+                                                className="space-y-1.5"
+                                                renderItem={(sub, subDragHandle) =>
+                                                  renderSubmenuItemCard(sub, subDragHandle, subScopeKey)
+                                                }
+                                              />
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    }
+
+                                    const sysKey = entry.key!;
+                                    const meta = findItemMeta(sysKey);
+                                    const currentVal = sidebarLabels[sysKey] ?? '';
+                                    const isModified =
+                                      currentVal.trim() !== '' && currentVal !== meta.labelOriginal;
+                                    const isSelected = selectedSidebarKey === sysKey;
+
+                                    const subScopeKey = `sub:${entry.id}`;
+                                    const hasSubContainer = validScopesForRole.includes(subScopeKey);
+                                    const sortedSubEntries = hasSubContainer
+                                      ? getResolvedItemsForScope(roleId, subScopeKey, {
+                                          customItems,
+                                          sidebarOrder,
+                                          sidebarPlacements,
+                                        })
+                                      : [];
+                                    const isGroupExpanded = expandedEditorGroups[entry.id] ?? true;
+
+                                    return (
+                                      <div className="space-y-2">
+                                        <div
+                                          onClick={() => {
+                                            handleSelectItem(sysKey);
+                                            setSidebarPreviewRole(roleId);
+                                          }}
+                                          className={`p-3 bg-white rounded-xl border transition-all shadow-xs ${
+                                            isSelected
+                                              ? 'border-indigo-400 ring-1 ring-indigo-200'
+                                              : 'border-slate-200 hover:border-indigo-200'
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                                            <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                                              {dragHandle}
+                                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700">
+                                                {hasSubContainer ? 'Menú / Grupo' : 'Menú'}
+                                              </span>
+                                              <span className="text-xs font-semibold text-slate-700 truncate">
+                                                {meta.labelOriginal}
+                                              </span>
+                                              {isModified && (
+                                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                                  Modificado
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-1 shrink-0 flex-wrap">
+                                              {renderDestinationSelect(roleId, entry.id, section.scopeKey)}
+                                              {hasSubContainer && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleEditorGroup(entry.id);
+                                                  }}
+                                                  title={isGroupExpanded ? 'Ocultar submenús' : 'Ver submenús'}
+                                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 transition-colors"
+                                                >
+                                                  <span>{sortedSubEntries.length}</span>
+                                                  {isGroupExpanded ? (
+                                                    <IoIosArrowDown className="text-xs" />
+                                                  ) : (
+                                                    <IoIosArrowForward className="text-xs" />
+                                                  )}
+                                                </button>
+                                              )}
+                                              {isModified && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleResetSingleSidebarLabel(sysKey);
+                                                  }}
+                                                  title={`Restablecer a "${meta.labelOriginal}"`}
+                                                  aria-label={`Restablecer texto de ${meta.labelOriginal}`}
+                                                  className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
+                                                >
+                                                  <RiRestartLine className="text-sm" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          <input
+                                            type="text"
+                                            value={currentVal}
+                                            onFocus={() => {
+                                              handleSelectItem(sysKey);
+                                              setSidebarPreviewRole(roleId);
+                                            }}
+                                            onChange={(e) =>
+                                              handleSidebarLabelChange(sysKey, e.target.value)
+                                            }
+                                            placeholder={meta.labelOriginal}
+                                            className={`w-full px-3 py-2 rounded-lg text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 min-h-[38px] border ${
+                                              isModified
+                                                ? 'border-indigo-300 bg-indigo-50/20 text-slate-900 font-semibold'
+                                                : 'border-slate-200 bg-slate-50/50 text-slate-700'
+                                            }`}
+                                          />
+                                        </div>
+
+                                        {/* Submenús ordenables y movibles entre contenedores */}
+                                        {hasSubContainer && isGroupExpanded && (
+                                          <div className="ml-5 pl-3 border-l-2 border-indigo-200 space-y-2">
+                                            <SortableMenuList
+                                              scopeKey={subScopeKey}
+                                              items={sortedSubEntries}
+                                              getDragLabel={(sub) =>
+                                                `Mover submenú ${getDragItemLabel(sub)}`
+                                              }
+                                              emptyDropLabel="Arrastra aquí un menú o submenú"
+                                              className="space-y-2"
+                                              renderItem={(sub, subDragHandle) =>
+                                                renderSubmenuItemCard(sub, subDragHandle, subScopeKey)
+                                              }
+                                            />
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  }}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </RoleMultiContainerDnd>
                     );
                   })}
                 </div>
@@ -1335,6 +1739,8 @@ const MenuLateralConfigPage = () => {
                         backgroundRepeat: 'repeat'
                       }}
                     />
+
+                    <SidebarShapeBackdrop />
 
                     {/* Header del Sidebar */}
                     <div className="pb-3 mb-1 border-b border-white/10 flex items-center gap-2.5 relative z-[2]">
@@ -1419,296 +1825,186 @@ const MenuLateralConfigPage = () => {
                       </div>
                     </div>
 
-                    {/* Sección Principal */}
-                    <div 
-                      onClick={() => handleSelectItem('sidebar_seccionPrincipal')}
-                      onDoubleClick={() => handleStartInlineEdit('sidebar_seccionPrincipal')}
-                      className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all relative z-[2] ${
-                        selectedSidebarKey === 'sidebar_seccionPrincipal'
-                          ? 'bg-white/15 text-white ring-1 ring-white/30'
-                          : 'text-white/40 hover:text-white/70 hover:bg-white/5'
-                      }`}
-                    >
-                      <span className="truncate">{sidebarLabels.sidebar_seccionPrincipal || 'PRINCIPAL'}</span>
-                      <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
-                    </div>
+                    {/* Menús y Secciones dinámicas según el Rol y Orden Seleccionado */}
+                    <div className="flex-1 space-y-1.5 overflow-y-auto max-h-[480px] pr-1 relative z-[2]">
+                      {SIDEBAR_SECTIONS_BY_ROLE[sidebarPreviewRole].map((section, sIdx) => {
+                        const secKey = section.sectionLabelKey;
+                        const isSecEditing = editingKey === secKey;
+                        const isSecSelected = selectedSidebarKey === secKey;
 
-                    {/* Menús según el Rol Seleccionado */}
-                    <div className="flex-1 space-y-1 overflow-y-auto max-h-[460px] pr-1 relative z-[2]">
-                      {/* === ROL ADMIN === */}
-                      {sidebarPreviewRole === 'admin' && (
-                        <>
-                          {renderMockItem('admin_miCuenta', 'Mi cuenta', { icon: <MdAccountCircle /> })}
-                          {renderMockItem('admin_gestionUsuarios', 'Gestión de Usuarios', { icon: <MdPeople /> })}
-                          {renderMockItem('admin_configuracion', 'Configuración', { icon: <MdSettings /> })}
+                        const sortedRoots = getResolvedItemsForScope(
+                          sidebarPreviewRole,
+                          section.scopeKey,
+                          {
+                            customItems,
+                            sidebarOrder,
+                            sidebarPlacements,
+                          }
+                        );
 
-                          {/* Sección Gestión */}
-                          <div 
-                            onClick={() => handleSelectItem('sidebar_seccionGestion')}
-                            onDoubleClick={() => handleStartInlineEdit('sidebar_seccionGestion')}
-                            className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all mt-2 ${
-                              selectedSidebarKey === 'sidebar_seccionGestion'
-                                ? 'bg-white/15 text-white ring-1 ring-white/30'
-                                : 'text-white/40 hover:text-white/70 hover:bg-white/5'
-                            }`}
-                          >
-                            <span className="truncate">{sidebarLabels.sidebar_seccionGestion || 'GESTIÓN'}</span>
-                            <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
+                        const renderPreviewSubItems = (sortedSubs: ResolvedScopeItem[]) => (
+                          <div className="space-y-1">
+                            {sortedSubs.map((sub) => {
+                              if (sub.kind === 'custom' && sub.customItem) {
+                                return (
+                                  <div
+                                    key={sub.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectCustomItem(sub.id);
+                                    }}
+                                    className="ml-2.5 pl-2.5 border-l border-white/10 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-white/80 hover:text-white hover:bg-white/5 cursor-pointer"
+                                  >
+                                    <span className="truncate">{sub.customItem.label}</span>
+                                    <span className="px-1 py-0.5 rounded text-[8px] font-bold uppercase bg-indigo-500/25 text-indigo-200 shrink-0">
+                                      Pers.
+                                    </span>
+                                  </div>
+                                );
+                              }
+                              const subMeta = findItemMeta(sub.key!);
+                              return renderMockItem(sub.key!, subMeta.labelOriginal, {
+                                isSubitem: true,
+                              });
+                            })}
                           </div>
+                        );
 
-                          {renderMockItem('admin_pizarra', 'Pizarra', { icon: <MdAssignment /> })}
-                          {renderMockItem('admin_matrizCostos', 'Matriz de Costos', { icon: <MdAttachMoney /> })}
+                        return (
+                          <div key={section.scopeKey} className={sIdx > 0 ? 'pt-2' : ''}>
+                            {/* Encabezado de Sección editable inline */}
+                            {isSecEditing ? (
+                              <div
+                                className="flex items-center gap-1 px-1.5 py-1 rounded bg-black/60 border mb-1"
+                                style={{ borderColor: colorSidebarAccent }}
+                              >
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={editingText}
+                                  onChange={(e) => setEditingText(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleCommitInlineEdit(secKey);
+                                    if (e.key === 'Escape') handleCancelInlineEdit();
+                                  }}
+                                  className="bg-transparent text-white font-bold text-[10px] uppercase tracking-wider outline-none w-full"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCommitInlineEdit(secKey)}
+                                  className="p-0.5 rounded bg-emerald-500 text-white text-xs shrink-0"
+                                >
+                                  <RiCheckLine />
+                                </button>
+                              </div>
+                            ) : (
+                              <div
+                                onClick={() => handleSelectItem(secKey)}
+                                onDoubleClick={() => handleStartInlineEdit(secKey)}
+                                className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all mb-1 ${
+                                  isSecSelected
+                                    ? 'bg-white/15 text-white ring-1 ring-white/30'
+                                    : 'text-white/45 hover:text-white/75 hover:bg-white/5'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {sidebarLabels[secKey] || section.sectionDefaultLabel}
+                                </span>
+                                <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
+                              </div>
+                            )}
 
-                          {/* Desplegable Perfiles */}
-                          {renderMockItem('admin_perfiles', 'Perfiles', {
-                            icon: <FaUsers />,
-                            isDropdownHeader: true,
-                            dropdownId: 'perfiles'
-                          })}
-
-                          {openPreviewDropdowns.perfiles && (
                             <div className="space-y-1">
-                              {/* Sub-desplegable Especialista Regional */}
-                              {renderMockItem('admin_especialistaRegional', 'Especialista Regional', {
-                                isSubitem: true,
-                                isDropdownHeader: true,
-                                dropdownId: 'especialistas-regional'
-                              })}
-                              {openPreviewDropdowns['especialistas-regional'] && (
-                                <div className="space-y-1">
-                                  {renderMockItem('admin_especialistaRegional_crearUsuario', 'Crear usuario', {
-                                    isSubitem: true,
-                                    subitemLevel: 2
-                                  })}
-                                </div>
-                              )}
+                              {sortedRoots.map((entry) => {
+                                const sortedSubs = getResolvedItemsForScope(
+                                  sidebarPreviewRole,
+                                  `sub:${entry.id}`,
+                                  {
+                                    customItems,
+                                    sidebarOrder,
+                                    sidebarPlacements,
+                                  }
+                                );
 
-                              {/* Sub-desplegable Especialistas */}
-                              {renderMockItem('admin_especialistas', 'Especialistas', {
-                                isSubitem: true,
-                                isDropdownHeader: true,
-                                dropdownId: 'especialistas'
-                              })}
-                              {openPreviewDropdowns.especialistas && (
-                                <div className="space-y-1">
-                                  {renderMockItem('admin_especialistas_crearUsuario', 'Crear usuario', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_especialistas_seguimiento', 'Seguimiento y retroalimentacion', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_especialistas_cobertura', 'Cobertura curricular', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_especialistas_autorreporte', 'Autorreporte', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockCustomItems('admin_especialistas', true)}
-                                </div>
-                              )}
+                                if (entry.kind === 'custom' && entry.customItem) {
+                                  const cItem = entry.customItem;
+                                  const isSelected = selectedCustomItemId === cItem.id;
+                                  const hasChildren = sortedSubs.length > 0;
+                                  const isExpanded = openPreviewDropdowns[cItem.id] ?? true;
 
-                              {/* Sub-desplegable Directores */}
-                              {renderMockItem('admin_directores', 'Directores', {
-                                isSubitem: true,
-                                isDropdownHeader: true,
-                                dropdownId: 'directores'
-                              })}
-                              {openPreviewDropdowns.directores && (
-                                <div className="space-y-1">
-                                  {renderMockItem('admin_directores_crearUsuario', 'Crear usuario', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_directores_seguimiento', 'Seguimiento y retroalimentacion', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_directores_cobertura', 'Cobertura curricular', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_directores_autorreporte', 'Autorreporte', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockCustomItems('admin_directores', true)}
-                                </div>
-                              )}
+                                  return (
+                                    <React.Fragment key={cItem.id}>
+                                      <div
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleSelectCustomItem(cItem.id);
+                                        }}
+                                        className={`group relative flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-all select-none ${
+                                          isSelected
+                                            ? 'font-semibold text-white shadow-sm ring-1'
+                                            : 'text-white/80 hover:text-white hover:bg-white/5'
+                                        }`}
+                                        style={
+                                          isSelected
+                                            ? {
+                                                backgroundColor: `color-mix(in srgb, ${colorSidebarAccent} 22%, transparent)`,
+                                                borderColor: colorSidebarAccent,
+                                                color: '#ffffff',
+                                                boxShadow: `0 0 0 1px ${colorSidebarAccent}`,
+                                              }
+                                            : undefined
+                                        }
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0 flex-1 mr-1">
+                                          {cItem.iconName && (
+                                            <span className="text-sm shrink-0 opacity-80">
+                                              {renderCustomSidebarIcon(cItem.iconName, 'text-sm')}
+                                            </span>
+                                          )}
+                                          <span className="truncate">{cItem.label}</span>
+                                          <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-indigo-500/25 text-indigo-200 border border-indigo-400/25 shrink-0">
+                                            Personalizado
+                                          </span>
+                                        </div>
+                                        {hasChildren && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              togglePreviewDropdown(cItem.id);
+                                            }}
+                                            className="p-0.5 text-white/50 hover:text-white"
+                                          >
+                                            {isExpanded ? <IoIosArrowDown className="text-xs" /> : <IoIosArrowForward className="text-xs" />}
+                                          </button>
+                                        )}
+                                      </div>
+                                      {hasChildren && isExpanded && renderPreviewSubItems(sortedSubs)}
+                                    </React.Fragment>
+                                  );
+                                }
 
-                              {/* Sub-desplegable Docentes */}
-                              {renderMockItem('admin_docentes', 'Docentes', {
-                                isSubitem: true,
-                                isDropdownHeader: true,
-                                dropdownId: 'docentes'
-                              })}
-                              {openPreviewDropdowns.docentes && (
-                                <div className="space-y-1">
-                                  {renderMockItem('admin_docentes_usuarios', 'Usuarios', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_docentes_seguimiento', 'Seguimiento y retroalimentacion', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_docentes_cobertura', 'Cobertura curricular', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_docentes_autorreporte', 'Autorreporte', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockCustomItems('admin_docentes', true)}
-                                </div>
-                              )}
+                                const sysKey = entry.key!;
+                                const meta = findItemMeta(sysKey);
+                                const isDropdown = sortedSubs.length > 0;
+                                const dropdownKey = String(sysKey);
+                                const isOpen = openPreviewDropdowns[dropdownKey] ?? true;
 
-                              {/* Sub-desplegable Estudiantes */}
-                              {renderMockItem('admin_estudiantes', 'Estudiantes', {
-                                isSubitem: true,
-                                isDropdownHeader: true,
-                                dropdownId: 'estudiantes'
+                                return (
+                                  <React.Fragment key={sysKey}>
+                                    {renderMockItem(sysKey, meta.labelOriginal, {
+                                      icon: PREVIEW_SYSTEM_ICONS[sysKey] || <MdAssignment />,
+                                      isDropdownHeader: isDropdown,
+                                      dropdownId: isDropdown ? dropdownKey : undefined,
+                                    })}
+                                    {isDropdown && isOpen && renderPreviewSubItems(sortedSubs)}
+                                  </React.Fragment>
+                                );
                               })}
-                              {openPreviewDropdowns.estudiantes && (
-                                <div className="space-y-1">
-                                  {renderMockItem('admin_estudiantes_seguimiento', 'Seguimiento de Aprendizaje', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockItem('admin_estudiantes_matriz', 'Matriz de Resultados', { isSubitem: true, subitemLevel: 2 })}
-                                  {renderMockCustomItems('admin_estudiantes', true)}
-                                </div>
-                              )}
-
-                              {/* Menús personalizados dentro de Perfiles */}
-                              {renderMockCustomItems('admin_perfiles', true)}
                             </div>
-                          )}
-
-                          {/* Menús de nivel superior personalizados para Admin */}
-                          {renderMockCustomItems(undefined, false)}
-                        </>
-                      )}
-
-                      {/* === ROL DIRECTOR === */}
-                      {sidebarPreviewRole === 'director' && (
-                        <>
-                          {renderMockItem('director_miCuenta', 'Mi cuenta', { icon: <MdAccountCircle /> })}
-
-                          {/* Sección Gestión */}
-                          <div 
-                            onClick={() => handleSelectItem('sidebar_seccionGestion')}
-                            onDoubleClick={() => handleStartInlineEdit('sidebar_seccionGestion')}
-                            className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all mt-2 ${
-                              selectedSidebarKey === 'sidebar_seccionGestion'
-                                ? 'bg-white/15 text-white ring-1 ring-white/30'
-                                : 'text-white/40 hover:text-white/70 hover:bg-white/5'
-                            }`}
-                          >
-                            <span className="truncate">{sidebarLabels.sidebar_seccionGestion || 'GESTIÓN'}</span>
-                            <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
                           </div>
-
-                          {/* Dropdown Estudiantes */}
-                          {renderMockItem('director_estudiantes', 'Estudiantes', {
-                            icon: <FaUserGraduate />,
-                            isDropdownHeader: true,
-                            dropdownId: 'estudiantes'
-                          })}
-                          {openPreviewDropdowns.estudiantes && (
-                            <div className="space-y-1">
-                              {renderMockItem('director_estudiantes_seguimiento', 'Seguimiento de aprendizaje', { isSubitem: true })}
-                              {renderMockCustomItems('director_estudiantes', true)}
-                            </div>
-                          )}
-
-                          {/* Dropdown Docentes */}
-                          {renderMockItem('director_docentes', 'Docentes', {
-                            icon: <FaUserTie />,
-                            isDropdownHeader: true,
-                            dropdownId: 'docentes'
-                          })}
-                          {openPreviewDropdowns.docentes && (
-                            <div className="space-y-1">
-                              {renderMockItem('director_docentes_mediacion', 'Mediación didáctica', { isSubitem: true })}
-                              {renderMockItem('director_docentes_crearUsuario', 'Crear usuario', { isSubitem: true })}
-                              {renderMockItem('director_docentes_cobertura', 'Cobertura curricular', { isSubitem: true })}
-                              {renderMockItem('director_docentes_reporte', 'Reporte', { isSubitem: true })}
-                              {renderMockCustomItems('director_docentes', true)}
-                            </div>
-                          )}
-
-                          {renderMockItem('director_autorreporte', 'Autorreporte', { icon: <LuListTodo /> })}
-                          {renderMockCustomItems('director_autorreporte', true)}
-
-                          {/* Menús de nivel superior personalizados para Director */}
-                          {renderMockCustomItems(undefined, false)}
-                        </>
-                      )}
-
-                      {/* === ROL DOCENTE === */}
-                      {sidebarPreviewRole === 'docente' && (
-                        <>
-                          {renderMockItem('docente_miCuenta', 'Mi cuenta', { icon: <MdAccountCircle /> })}
-
-                          {/* Sección Gestión */}
-                          <div 
-                            onClick={() => handleSelectItem('sidebar_seccionGestion')}
-                            onDoubleClick={() => handleStartInlineEdit('sidebar_seccionGestion')}
-                            className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all mt-2 ${
-                              selectedSidebarKey === 'sidebar_seccionGestion'
-                                ? 'bg-white/15 text-white ring-1 ring-white/30'
-                                : 'text-white/40 hover:text-white/70 hover:bg-white/5'
-                            }`}
-                          >
-                            <span className="truncate">{sidebarLabels.sidebar_seccionGestion || 'GESTIÓN'}</span>
-                            <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
-                          </div>
-
-                          {renderMockItem('docente_seguimiento', 'Seguimiento de aprendizajes', { icon: <MdAssignment /> })}
-                          {renderMockCustomItems('docente_seguimiento', true)}
-
-                          {renderMockItem('docente_estudiantes', 'Mis Estudiantes', { icon: <FaUserGraduate /> })}
-                          {renderMockCustomItems('docente_estudiantes', true)}
-
-                          {renderMockItem('docente_autorreporte', 'Autorreporte', { icon: <LuListTodo /> })}
-                          {renderMockCustomItems('docente_autorreporte', true)}
-
-                          {/* Menús de nivel superior personalizados para Docente */}
-                          {renderMockCustomItems(undefined, false)}
-                        </>
-                      )}
-
-                      {/* === ROL ESPECIALISTA === */}
-                      {sidebarPreviewRole === 'especialista' && (
-                        <>
-                          {renderMockItem('especialista_miCuenta', 'Mi cuenta', { icon: <MdAccountCircle /> })}
-
-                          {/* Sección Gestión */}
-                          <div 
-                            onClick={() => handleSelectItem('sidebar_seccionGestion')}
-                            onDoubleClick={() => handleStartInlineEdit('sidebar_seccionGestion')}
-                            className={`group flex items-center justify-between text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer transition-all mt-2 ${
-                              selectedSidebarKey === 'sidebar_seccionGestion'
-                                ? 'bg-white/15 text-white ring-1 ring-white/30'
-                                : 'text-white/40 hover:text-white/70 hover:bg-white/5'
-                            }`}
-                          >
-                            <span className="truncate">{sidebarLabels.sidebar_seccionGestion || 'GESTIÓN'}</span>
-                            <RiEditLine className="text-xs opacity-0 group-hover:opacity-100 shrink-0" />
-                          </div>
-
-                          {/* Dropdown Directivos */}
-                          {renderMockItem('especialista_directivos', 'Directivos', {
-                            icon: <FaUsers />,
-                            isDropdownHeader: true,
-                            dropdownId: 'directivos'
-                          })}
-                          {openPreviewDropdowns.directivos && (
-                            <div className="space-y-1">
-                              {renderMockItem('especialista_directivos_seguimiento', 'Seguimiento y retroalimentación', { isSubitem: true })}
-                              {renderMockItem('especialista_directivos_cobertura', 'Cobertura curricular', { isSubitem: true })}
-                              {renderMockItem('especialista_directivos_crear', 'Crear directivo', { isSubitem: true })}
-                              {renderMockCustomItems('especialista_directivos', true)}
-                            </div>
-                          )}
-
-                          {/* Dropdown Docentes */}
-                          {renderMockItem('especialista_docentes', 'Docentes', {
-                            icon: <FaUserTie />,
-                            isDropdownHeader: true,
-                            dropdownId: 'docentes'
-                          })}
-                          {openPreviewDropdowns.docentes && (
-                            <div className="space-y-1">
-                              {renderMockItem('especialista_docentes_usuarios', 'Usuarios', { isSubitem: true })}
-                              {renderMockItem('especialista_autorreporte', 'Autorreporte', { isSubitem: true })}
-                              {renderMockCustomItems('especialista_docentes', true)}
-                            </div>
-                          )}
-
-                          {/* Dropdown Estudiantes */}
-                          {renderMockItem('especialista_estudiantes', 'Estudiantes', {
-                            icon: <FaUserGraduate />,
-                            isDropdownHeader: true,
-                            dropdownId: 'estudiantes'
-                          })}
-                          {openPreviewDropdowns.estudiantes && (
-                            <div className="space-y-1">
-                              {renderMockItem('especialista_estudiantes_seguimiento', 'Seguimiento de aprendizaje', { isSubitem: true })}
-                              {renderMockCustomItems('especialista_estudiantes', true)}
-                            </div>
-                          )}
-
-                          {/* Menús de nivel superior personalizados para Especialista */}
-                          {renderMockCustomItems(undefined, false)}
-                        </>
-                      )}
+                        );
+                      })}
                     </div>
 
                     <div className="pt-2 border-t border-white/10 text-[10px] text-white/40 text-center relative z-[2]">
@@ -1722,40 +2018,6 @@ const MenuLateralConfigPage = () => {
           </div>
         </div>
       </div>
-
-      {/* Modal para Crear o Editar Menú / Submenú Personalizado */}
-      <ModalCrearMenuPersonalizado
-        isOpen={isModalCreateMenuOpen}
-        onClose={() => {
-          setIsModalCreateMenuOpen(false);
-          setCustomItemToEdit(null);
-        }}
-        defaultRole={createModalRole}
-        defaultParentId={createModalParentId}
-        existingCustomItems={customItems}
-        itemToEdit={customItemToEdit}
-        onSave={async (itemData, editId) => {
-          try {
-            if (editId) {
-              await updateCustomItem(editId, itemData);
-              toast.success('¡Menú y ruta actualizados exitosamente!');
-              setSelectedCustomItemId(editId);
-            } else {
-              const created = await addCustomItem(itemData);
-              toast.success('¡Menú personalizado creado exitosamente!');
-              setSelectedCustomItemId(created.id);
-            }
-            setSelectedSidebarKey(null);
-            setCustomItemToEdit(null);
-            if (itemData.role !== 'all' && itemData.role !== sidebarPreviewRole) {
-              setSidebarPreviewRole(itemData.role as any);
-            }
-          } catch (e) {
-            console.error('Error al guardar item personalizado:', e);
-            toast.error('Ocurrió un error al guardar el menú personalizado');
-          }
-        }}
-      />
 
     </div>
   );

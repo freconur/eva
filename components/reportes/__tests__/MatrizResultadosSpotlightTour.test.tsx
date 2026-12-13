@@ -30,6 +30,10 @@ describe('MatrizResultadosSpotlightTour', () => {
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
     expect(screen.getByText(/Pestañas Principales de Vista/i)).toBeInTheDocument();
 
+    // Avanzar al paso de Título Personalizable
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
+    expect(screen.getByText(/Título Personalizable \(DREP\)/i)).toBeInTheDocument();
+
     // Avanzar al paso de Dropdown de Campaña
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
     expect(screen.getByText(/Dropdown de Campaña Independiente/i)).toBeInTheDocument();
@@ -53,6 +57,10 @@ describe('MatrizResultadosSpotlightTour', () => {
     // Avanzar a Filtros de Tabla/Gráficos (cambia a tabla)
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
     expect(screen.getByText(/Filtros de Tabla Comparativa y Gráficos/i)).toBeInTheDocument();
+
+    // Avanzar a Botón Buscar
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/i }));
+    expect(screen.getByText(/Consultar Resultados con el Botón Buscar/i)).toBeInTheDocument();
   });
 
   it('omite los pasos exclusivos de configuración cuando el usuario no es administrador y guarda localStorage al omitir', () => {
@@ -68,7 +76,7 @@ describe('MatrizResultadosSpotlightTour', () => {
       />
     );
 
-    expect(screen.getByText(/Paso 1 de 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 5/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Omitir guía/i }));
     expect(window.localStorage.getItem(MATRIZ_ONBOARDING_STORAGE_KEY)).toBe('true');

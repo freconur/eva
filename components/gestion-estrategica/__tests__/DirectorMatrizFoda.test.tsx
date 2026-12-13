@@ -1,0 +1,1806 @@
+import React from 'react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import {
+  DirectorMatrizFoda,
+  filterEffectiveGradosEntries,
+} from '../DirectorMatrizFoda';
+
+const mockGetDoc = jest.fn();
+const mockGetDocs = jest.fn();
+const mockSetDoc = jest.fn();
+const mockDeleteDoc = jest.fn();
+const mockUpdateDoc = jest.fn();
+let onSnapshotCallback: ((snap: any) => void) | null = null;
+const mockOnSnapshot = jest.fn((_ref: any, cb: (snap: any) => void) => {
+  onSnapshotCallback = cb;
+  cb({ exists: () => false, data: () => ({}) });
+  return jest.fn();
+});
+const mockCollection = jest.fn((_db, ...segments: string[]) => ({ path: segments.join('/') }));
+const mockDoc = jest.fn((_db, ...segments: string[]) => ({ path: segments.join('/') }));
+const mockQuery = jest.fn((ref, ...constraints: any[]) => ({ ref, constraints }));
+const mockWhere = jest.fn((field: string, op: string, value: any) => ({ field, op, value }));
+const mockHttpsCallable = jest.fn();
+
+jest.mock('firebase/firestore', () => ({
+  collection: (db: any, ...segments: string[]) => mockCollection(db, ...segments),
+  deleteDoc: (...args: any[]) => mockDeleteDoc(...args),
+  deleteField: () => '__deleteField__',
+  doc: (db: any, ...segments: string[]) => mockDoc(db, ...segments),
+  getDoc: (...args: any[]) => mockGetDoc(...args),
+  getDocs: (...args: any[]) => mockGetDocs(...args),
+  onSnapshot: (...args: [any, (snap: any) => void]) => mockOnSnapshot(...args),
+  query: (ref: any, ...constraints: any[]) => mockQuery(ref, ...constraints),
+  setDoc: (...args: any[]) => mockSetDoc(...args),
+  updateDoc: (...args: any[]) => mockUpdateDoc(...args),
+  where: (field: string, op: string, value: any) => mockWhere(field, op, value),
+}));
+
+jest.mock('firebase/functions', () => ({
+  getFunctions: jest.fn(() => ({})),
+  httpsCallable: (...args: any[]) => mockHttpsCallable(...args),
+}));
+
+jest.mock('@/firebase/firebase.config', () => ({
+  db: {},
+}));
+
+const mockCurrentUserData = {
+  dni: '87654321',
+  institucion: 'IE 101 Prueba',
+  rol: 3,
+};
+const mockCategorias = [{ id: 1, descripcion: 'Matemática' }];
+const mockCampanas = [
+  {
+    id: 'camp_1',
+    nombre: 'Campaña Diagnóstica',
+    grados: {
+      '4_1': {
+        etapas: [
+          { nombre: 'Inicio', evaluacionId: 'eval_1' },
+        ],
+      },
+    },
+  },
+];
+
+jest.mock('@/features/context/GlolbalContext', () => ({
+  useGlobalContext: () => ({
+    currentUserData: mockCurrentUserData,
+    categorias: mockCategorias,
+  }),
+}));
+
+const mockIndicadoresPorCampana = {
+  camp_1: {
+    director: 'Meta institucional general',
+    docente: 'Meta de aula general',
+    porCategoria: {
+      '1': {
+        director: 'Meta institucional Matemática: 80% satisfactorio',
+        docente: 'Meta de aula Matemática: 85% en nivel esperado',
+      },
+    },
+    porGradoCategoria: {
+      '4_1': {
+        director: 'Meta institucional 4° Matemática: 82% satisfactorio',
+        docente: 'Meta de aula 4° Matemática: 88% en nivel esperado',
+      },
+    },
+  },
+};
+
+jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
+  useGestionEstrategicaConfig: () => ({
+    loading: false,
+    campanasHabilitadasParaDirector: mockCampanas,
+    indicadoresPorCampana: mockIndicadoresPorCampana,
+  }),
+}));
+
+jest.mock('@/components/modals/ConfigurarMatrizModal', () => ({
+  getEtapasFromConfig: (asgn: any) => asgn?.etapas || [],
+}));
+
+jest.mock('@/components/gestion-estrategica/GraficoProyeccionFodaModal', () => ({
+  GraficoProyeccionFodaModal: () => null,
+}));
+
+jest.mock('react-toastify', () => ({
+  toast: {
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
+  },
+}));
+
+describe('DirectorMatrizFoda (role="docente")', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2027',
+            nivelYPuntaje: [
+              { nivel: 'Previo al Inicio', min: 0, max: 5, color: 'nivelPrevioInicio' },
+              { nivel: 'Inicio', min: 6, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockResolvedValue({
+      empty: false,
+      docs: [
+        { id: 'est_1', data: () => ({ seccion: 'A', puntaje: 18 }) },
+        { id: 'est_2', data: () => ({ seccion: 'A', puntaje: 14 }) },
+      ],
+    });
+    mockSetDoc.mockResolvedValue(undefined);
+  });
+
+  it('consulta solo los estudiantes del docente por dniDocente sin llamar a getReporteDirector', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+
+    expect(
+      await screen.findByText('Mediación pedagógica e innovación con IA')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Docente')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(mockWhere).toHaveBeenCalledWith('dniDocente', '==', '87654321');
+    });
+
+    expect(mockHttpsCallable).not.toHaveBeenCalled();
+    expect(await screen.findByText('4° A')).toBeInTheDocument();
+    expect(screen.getByText('Objetivo')).toBeInTheDocument();
+    expect(screen.getByText('Indicadores')).toBeInTheDocument();
+    expect(screen.getByLabelText('Evaluación de cierre')).toBeChecked();
+    expect(screen.getByLabelText('Matriz FODA')).toBeChecked();
+    expect(screen.getByLabelText('Árbol de Problemas')).toBeChecked();
+    expect(screen.getByLabelText('Árbol de Objetivos')).toBeChecked();
+    expect(screen.getByLabelText('Hitos y Proyección')).toBeChecked();
+    expect(
+      screen.getByText('EFECTO FINAL (CONSECUENCIAS EN LA TRAYECTORIA EDUCATIVA)')
+    ).toBeInTheDocument();
+    expect(screen.getByText('FIN ÚLTIMO')).toBeInTheDocument();
+    expect(screen.getByText('Meta de aula 4° Matemática: 88% en nivel esperado')).toBeInTheDocument();
+    expect(screen.getByText('Máx: 20')).toBeInTheDocument();
+    expect(screen.getByText('Satisfactorio')).toBeInTheDocument();
+    expect(screen.getByText('Satisfactorio')).toHaveStyle({ backgroundColor: '#9bbb58' });
+    expect(screen.getByText('Proceso')).toHaveStyle({ backgroundColor: '#f89646' });
+    const inicioNivelCell = screen
+      .getAllByText('Inicio')
+      .find((el) => el.style.backgroundColor !== '');
+    expect(inicioNivelCell).toHaveStyle({ backgroundColor: '#a64e4d' });
+    expect(screen.getByText('Previo al Inicio')).toHaveStyle({ backgroundColor: '#a5a5a5' });
+    expect(screen.getAllByText('50%')).toHaveLength(3);
+    expect(screen.queryByText('Promedio')).not.toBeInTheDocument();
+    expect(screen.getByText('Proyección por institución y sección')).toBeInTheDocument();
+    expect(screen.getByText('Evaluación de cierre 2027')).toBeInTheDocument();
+    expect(screen.getByText('Metas de nivel satisfactorio 2027-2028')).toBeInTheDocument();
+    expect(screen.getByText('2028')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Actividades a implementar para incrementar el nivel satisfactorio el año 2028/i)
+    ).toBeInTheDocument();
+  });
+
+  it('guarda la matriz FODA incluyendo dniDocente y rol docente', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    const saveBtn = screen.getByRole('button', { name: /guardar matriz foda/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: expect.stringMatching(/^gestion-estrategica-foda\/87654321_camp_1_/),
+        }),
+        expect.objectContaining({
+          dniDocente: '87654321',
+          rol: 'docente',
+          campanaId: 'camp_1',
+        }),
+        { merge: true }
+      );
+    });
+  });
+
+  it('divide la matriz en pestaña General y pestañas independientes con animación y navegación por teclado', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    // Pestaña General activa por defecto
+    const generalTab = screen.getByRole('tab', { name: /general/i });
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+
+    // Cambiar a la pestaña Matriz FODA (viaje hacia adelante)
+    const fodaTab = screen.getByRole('tab', { name: /matriz foda/i });
+    fireEvent.click(fodaTab);
+
+    expect(fodaTab).toHaveAttribute('aria-selected', 'true');
+    expect(generalTab).toHaveAttribute('aria-selected', 'false');
+
+    const fodaPanel = screen.getByRole('tabpanel');
+    expect(fodaPanel.className).toContain('tabPanelForward');
+    expect(screen.getByPlaceholderText('Fortalezas internas...')).toBeInTheDocument();
+    expect(screen.queryByText('FIN ÚLTIMO')).not.toBeInTheDocument();
+
+    // Escribir un valor en Fortalezas y verificar que persiste al volver a General
+    const fortalezasInput = screen.getByPlaceholderText('Fortalezas internas...');
+    fireEvent.change(fortalezasInput, { target: { value: 'Buena participación' } });
+
+    // Navegación por teclado (ArrowRight -> Árbol de Problemas)
+    fireEvent.keyDown(fodaTab, { key: 'ArrowRight' });
+    const arbolProbTab = screen.getByRole('tab', { name: /árbol de problemas/i });
+    expect(arbolProbTab).toHaveAttribute('aria-selected', 'true');
+    expect(
+      screen.getByText('EFECTO FINAL (CONSECUENCIAS EN LA TRAYECTORIA EDUCATIVA)')
+    ).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Fortalezas internas...')).not.toBeInTheDocument();
+
+    // Volver hacia atrás (General) -> aplica clase backward y conserva lo escrito
+    fireEvent.click(generalTab);
+    expect(generalTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel').className).toContain('tabPanelBackward');
+    expect(screen.getByPlaceholderText('Fortalezas internas...')).toHaveValue('Buena participación');
+  });
+
+  it('usa dropdowns custom en lugar de select nativos para Campaña, Año y Área', async () => {
+    const { container } = render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    // Cero <select> nativos en la vista
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+
+    // Abrir dropdown custom de Área
+    const areaBtn = screen.getByRole('button', { name: /área: todas las áreas/i });
+    fireEvent.click(areaBtn);
+
+    expect(screen.getByRole('option', { name: 'Área 1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+
+    expect(screen.getByRole('button', { name: /área: área 1/i })).toBeInTheDocument();
+  });
+
+  it('permite activar y salir de la vista completa por pestaña mostrando solo la matriz', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    // Cambiar a una pestaña independiente y verificar que tiene su botón Vista completa
+    fireEvent.click(screen.getByRole('tab', { name: /matriz foda/i }));
+
+    const fullscreenBtn = screen.getByRole('button', { name: /vista completa/i });
+    fireEvent.click(fullscreenBtn);
+
+    const panel = screen.getByRole('tabpanel');
+    expect(screen.getByRole('button', { name: /salir vista completa/i })).toBeInTheDocument();
+    expect(panel.className).toContain('fixed inset-0 z-[50000]');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: /vista completa/i })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel').className).not.toContain('fixed inset-0');
+  });
+
+  it('permite editar el nombre de una pestaña con lápiz, guarda en Firestore y actualiza en tiempo real', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    const editIcon = screen.getByRole('button', {
+      name: /editar nombre de pestaña "matriz foda"/i,
+    });
+    fireEvent.click(editIcon);
+
+    const input = screen.getByLabelText(/editar nombre de matriz foda/i);
+    fireEvent.change(input, { target: { value: 'Diagnóstico FODA' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'configuraciones/gestion_estrategica_tabs',
+        }),
+        expect.objectContaining({
+          tabs: { foda: 'Diagnóstico FODA' },
+        }),
+        { merge: true }
+      );
+    });
+
+    // Simular actualización en tiempo real desde otro usuario/rol vía onSnapshot
+    act(() => {
+      onSnapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          tabs: { foda: 'FODA Tiempo Real' },
+        }),
+      });
+    });
+
+    expect(screen.getByRole('tab', { name: /foda tiempo real/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('FODA Tiempo Real')).toBeChecked();
+  });
+
+  it('permite editar Objetivos con textarea, respalda borrador local al recargar y guarda solo campos llenos', async () => {
+    const { unmount } = render(<DirectorMatrizFoda role="docente" />);
+
+    await screen.findByText('4° A');
+
+    const objetivoTextarea = screen.getByPlaceholderText(
+      /escribe el objetivo de aprendizaje/i
+    );
+    fireEvent.change(objetivoTextarea, {
+      target: { value: 'Elevar al 85% el logro satisfactorio en Matemática' },
+    });
+
+    expect(screen.getByText(/borrador local \(sin guardar\)/i)).toBeInTheDocument();
+    const draftKey = 'eva_gestion_estrategica_draft_87654321_camp_1_2027';
+    await waitFor(() => {
+      expect(window.localStorage.getItem(draftKey)).toContain(
+        'Elevar al 85% el logro satisfactorio en Matemática'
+      );
+    });
+
+    // Simular recarga / cierre sin guardar y reapertura para continuar después
+    unmount();
+    render(<DirectorMatrizFoda role="docente" />);
+
+    const recoveredTextarea = await screen.findByPlaceholderText(
+      /escribe el objetivo de aprendizaje/i
+    );
+    await waitFor(() => {
+      expect(recoveredTextarea).toHaveValue(
+        'Elevar al 85% el logro satisfactorio en Matemática'
+      );
+    });
+    expect(
+      screen.getByText(/borrador recuperado \(sin guardar\)/i)
+    ).toBeInTheDocument();
+
+    // Guardar avance parcial: solo debe enviar el campo con contenido (sin strings vacíos) y limpiar borrador
+    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/87654321_camp_1_2027',
+        }),
+        expect.objectContaining({
+          rows: {
+            '4_1__A': {
+              objetivo: 'Elevar al 85% el logro satisfactorio en Matemática',
+            },
+          },
+        }),
+        { merge: true }
+      );
+      expect(window.localStorage.getItem(draftKey)).toBeNull();
+    });
+  });
+
+  it('elimina subcampos vaciados con deleteField y omite subcampos vacíos en metasProximoAnio', async () => {
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2027',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      if (ref.path === 'gestion-estrategica-foda/87654321_camp_1_2027') {
+        return {
+          exists: () => true,
+          data: () => ({
+            rows: {
+              '4_1__A': {
+                arbolProblemas: {
+                  efectoFinal: 'Efecto previo',
+                  problema: 'Problema a borrar',
+                },
+              },
+            },
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    render(<DirectorMatrizFoda role="docente" />);
+    await screen.findByText('4° A');
+
+    // Borrar solo `problema` dentro de arbolProblemas y llenar solo `N°` en metasProximoAnio
+    const problemaTextarea = screen.getByLabelText(/4° a problema/i);
+    fireEvent.change(problemaTextarea, { target: { value: '' } });
+
+    const metaCantidadInput = screen.getByLabelText(/meta n° 2028 inicio/i);
+    fireEvent.change(metaCantidadInput, { target: { value: '18' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/87654321_camp_1_2027',
+        }),
+        expect.objectContaining({
+          dniDocente: '87654321',
+          rows: {
+            '4_1__A': {
+              arbolProblemas: {
+                efectoFinal: 'Efecto previo',
+                problema: '__deleteField__',
+              },
+              metasProximoAnio: {
+                0: { cantidad: '18' },
+              },
+            },
+          },
+        }),
+        { merge: true }
+      );
+    });
+  });
+});
+
+describe('DirectorMatrizFoda (role="director")', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockHttpsCallable.mockReturnValue(async () => ({
+      data: {
+        success: true,
+        estudiantes: [
+          { id: 'est_1', seccion: 'A', puntaje: 18 },
+          { id: 'est_2', seccion: 'B', puntaje: 17 },
+          { id: 'est_3', seccion: 'B', puntaje: 12 },
+        ],
+      },
+    }));
+    mockSetDoc.mockResolvedValue(undefined);
+  });
+
+  it('muestra evaluaciones consolidadas por grado, proyecciones por sección + P y las 3 columnas nuevas', async () => {
+    render(<DirectorMatrizFoda role="director" />);
+
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+    // Evaluación de cierre y tabla principal no muestran filas separadas por sección "4° A" / "4° B"
+    expect(screen.queryByText('4° A')).not.toBeInTheDocument();
+    expect(screen.queryByText('4° B')).not.toBeInTheDocument();
+
+    // En Proyección sí desglosa secciones A, B y fila institucional P + 3 columnas nuevas
+    expect(screen.getByText('Sección')).toBeInTheDocument();
+    expect(screen.getByText('Proyección por sección / institución')).toBeInTheDocument();
+
+    // Verificar que las pestañas Evaluación de cierre, Matriz FODA, Árbol de Problemas y Árbol de Objetivos
+    // muestran SOLO por grado ("4°") y NO desglosan secciones ("Sección", "4° A", "4° B")
+    for (const tabRegex of [
+      /evaluación de cierre/i,
+      /matriz foda/i,
+      /árbol de problemas/i,
+      /árbol de objetivos/i,
+    ]) {
+      fireEvent.click(screen.getByRole('tab', { name: tabRegex }));
+      expect(screen.getByText('4°')).toBeInTheDocument();
+      expect(screen.queryByText('4° A')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sección')).not.toBeInTheDocument();
+    }
+
+    // Volver a pestaña General para completar edición y guardado
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
+    expect(screen.getByText('Sección')).toBeInTheDocument();
+    expect(screen.getByText('Acción estratégica')).toBeInTheDocument();
+    expect(screen.getByText('Actividades operativas')).toBeInTheDocument();
+    expect(screen.getByText('Cronograma / Responsable')).toBeInTheDocument();
+
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.getByText('P')).toBeInTheDocument();
+    expect(screen.getAllByText('2026 (4°)')).toHaveLength(2);
+    expect(screen.getAllByText('2027 (5°)')).toHaveLength(2);
+    expect(screen.getByText('Institución al 2026 (4°)')).toBeInTheDocument();
+    expect(screen.getByText('Institución al 2027 (5°)')).toBeInTheDocument();
+
+    // Director edita Objetivo, metas por sección A/B (auto-suma P), y las 3 nuevas columnas
+    fireEvent.change(screen.getByPlaceholderText(/escribe el objetivo de aprendizaje/i), {
+      target: { value: 'OE1: Mejorar competencias en Matemática' },
+    });
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° a inicio/i), {
+      target: { value: '12' },
+    });
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b inicio/i), {
+      target: { value: '15' },
+    });
+    // La fila institucional P muestra como placeholder la suma automática (12 + 15 = 27)
+    expect(
+      screen.getByLabelText(/meta n° institucional 2027 4° inicio/i)
+    ).toHaveAttribute('placeholder', '27');
+
+    fireEvent.change(screen.getByPlaceholderText(/acción estratégica/i), {
+      target: { value: 'Acompañamiento pedagógico mensual' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/actividades operativas/i), {
+      target: { value: 'Jornadas de interaprendizaje' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/cronograma y responsable/i), {
+      target: { value: 'Marzo - Diciembre / Dirección' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/87654321_camp_1_2026',
+        }),
+        expect.objectContaining({
+          dniDirector: '87654321',
+          rol: 'director',
+          rows: {
+            '4_1__PROMEDIO_GRADO': expect.objectContaining({
+              objetivo: 'OE1: Mejorar competencias en Matemática',
+              accionEstrategica: 'Acompañamiento pedagógico mensual',
+              actividadesOperativas: 'Jornadas de interaprendizaje',
+              cronogramaResponsable: 'Marzo - Diciembre / Dirección',
+              metasDirectorPorSeccion: {
+                A: { 0: { cantidad: '12' } },
+                B: { 0: { cantidad: '15' } },
+              },
+            }),
+          },
+        }),
+        { merge: true }
+      );
+    });
+  });
+
+  it('usa getResumenDirectorMatriz en un solo batch con buckets agregados y carga lazy de hitos anteriores', async () => {
+    const origGrados = mockCampanas[0].grados;
+    (mockCampanas[0] as any).grados = {
+      '4_1': {
+        etapas: [
+          { nombre: 'Inicio', evaluacionId: 'eval_0' },
+          { nombre: 'Cierre', evaluacionId: 'eval_1' },
+        ],
+      },
+      '5_1': {
+        etapas: [
+          { nombre: 'Inicio', evaluacionId: 'eval_0' },
+          { nombre: 'Cierre', evaluacionId: 'eval_5' },
+        ],
+      },
+    };
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (
+        ref.path === 'evaluaciones/eval_0' ||
+        ref.path === 'evaluaciones/eval_1' ||
+        ref.path === 'evaluaciones/eval_5'
+      ) {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: `Eval ${ref.path}`,
+            grado: ref.path.endsWith('eval_5') ? 5 : 4,
+            categoria: 1,
+            mesDelExamen: ref.path.endsWith('eval_0') ? 3 : 11,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    const batchSpy = jest.fn(async (payload: any) => {
+      const results: Record<string, any> = {};
+      (payload?.items || []).forEach((it: any) => {
+        if (it.idEvaluacion === 'eval_1') {
+          results[it.key] = {
+            key: it.key,
+            idEvaluacion: 'eval_1',
+            year: it.year,
+            month: it.month,
+            success: true,
+            cached: false,
+            totalEstudiantes: 3,
+            buckets: [
+              {
+                seccion: 'A',
+                count: 1,
+                sumPuntaje: 18,
+                satCount: 1,
+                nivelCounts: { Satisfactorio: 1 },
+              },
+              {
+                seccion: 'B',
+                count: 2,
+                sumPuntaje: 29,
+                satCount: 1,
+                nivelCounts: { Satisfactorio: 1, Proceso: 1 },
+              },
+            ],
+          };
+        } else if (it.idEvaluacion === 'eval_5') {
+          results[it.key] = {
+            key: it.key,
+            idEvaluacion: 'eval_5',
+            year: it.year,
+            month: it.month,
+            success: true,
+            cached: true,
+            totalEstudiantes: 2,
+            buckets: [
+              {
+                seccion: 'A',
+                count: 2,
+                sumPuntaje: 34,
+                satCount: 2,
+                nivelCounts: { Satisfactorio: 2 },
+              },
+            ],
+          };
+        } else if (it.idEvaluacion === 'eval_0') {
+          results[it.key] = {
+            key: it.key,
+            idEvaluacion: 'eval_0',
+            year: it.year,
+            month: it.month,
+            success: true,
+            cached: true,
+            totalEstudiantes: 2,
+            buckets: [
+              {
+                seccion: 'A',
+                count: 1,
+                sumPuntaje: 12,
+                satCount: 0,
+                nivelCounts: { Proceso: 1 },
+              },
+              {
+                seccion: 'B',
+                count: 1,
+                sumPuntaje: 10,
+                satCount: 0,
+                nivelCounts: { 'En Inicio': 1 },
+              },
+            ],
+          };
+        }
+      });
+      return { data: { success: true, cached: false, results } };
+    });
+
+    mockHttpsCallable.mockReturnValue(batchSpy);
+
+    try {
+      render(<DirectorMatrizFoda role="director" />);
+
+      expect(await screen.findByText('4°')).toBeInTheDocument();
+      expect(screen.getByText('5°')).toBeInTheDocument();
+
+      // Solo debe usar la Cloud Function liviana getResumenDirectorMatriz y en 1 sola llamada batch para Fase 1
+      expect(mockHttpsCallable).toHaveBeenCalledWith(
+        expect.anything(),
+        'getResumenDirectorMatriz',
+        { timeout: 300000 }
+      );
+      expect(mockHttpsCallable).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'getReporteDirector'
+      );
+      expect(batchSpy).toHaveBeenCalledTimes(1);
+      expect(batchSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dniDirector: '87654321',
+          items: [
+            expect.objectContaining({ idEvaluacion: 'eval_1' }),
+            expect.objectContaining({ idEvaluacion: 'eval_5' }),
+          ],
+        })
+      );
+
+      // Abrir pestaña Hitos y Proyección -> dispara Fase 2 en 1 llamada batch deduplicada SOLO para eval_0
+      fireEvent.click(screen.getByRole('tab', { name: /hitos y proyección/i }));
+
+      await waitFor(() => {
+        expect(batchSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(batchSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          dniDirector: '87654321',
+          items: [expect.objectContaining({ idEvaluacion: 'eval_0' })],
+        })
+      );
+      // Tendencia calculada tras cargar eval_0 (16 - 11 = +5)
+      expect(await screen.findByText('+5 ↗')).toBeInTheDocument();
+    } finally {
+      mockCampanas[0].grados = origGrados;
+    }
+  });
+});
+
+describe('DirectorMatrizFoda (role="especialista")', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    (mockCurrentUserData as any).region = 1;
+    (mockCurrentUserData as any).rol = 1;
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'caracteristica-curricular') {
+        return {
+          docs: [
+            { id: '1', data: () => ({ id: 1, name: 'Polidocente' }) },
+            { id: '2', data: () => ({ id: 2, name: 'Multigrado' }) },
+            { id: '3', data: () => ({ id: 3, name: 'Unidocente' }) },
+          ],
+        };
+      }
+      if (targetPath === 'evaluaciones/eval_1/estudiantes-evaluados/2026/3') {
+        return {
+          docs: [
+            // Alumno con distrito + característica numérica directa
+            {
+              id: 'est_1',
+              data: () => ({
+                region: 1,
+                seccion: 'A',
+                puntaje: 18,
+                distrito: 'Tacna',
+                caracteristicaCurricular: 1,
+                dniDirector: 'dir_1',
+              }),
+            },
+            // Alumno sin distrito ni característica -> se completa desde perfil usuarios/dir_2
+            {
+              id: 'est_2',
+              data: () => ({
+                region: 1,
+                seccion: 'B',
+                puntaje: 17,
+                dniDirector: 'dir_2',
+              }),
+            },
+            // Alumno cuyo director tampoco tiene distrito ni característica -> "Sin especificar"
+            {
+              id: 'est_3',
+              data: () => ({
+                region: 1,
+                seccion: 'B',
+                puntaje: 10,
+                dniDirector: 'dir_3',
+              }),
+            },
+          ],
+        };
+      }
+      if (targetPath === 'usuarios') {
+        return {
+          docs: [
+            {
+              id: 'dir_2',
+              data: () => ({
+                dni: 'dir_2',
+                distrito: 'Pocollay',
+                caracteristicaCurricular: '2',
+              }),
+            },
+            {
+              id: 'dir_3',
+              data: () => ({
+                dni: 'dir_3',
+                distrito: '',
+                caracteristicaCurricular: '',
+              }),
+            },
+          ],
+        };
+      }
+      return { docs: [] };
+    });
+
+    mockHttpsCallable.mockReturnValue(async () => ({
+      data: {
+        success: true,
+        cached: false,
+        totalEstudiantes: 3,
+        buckets: [
+          {
+            seccion: 'A',
+            distrito: 'Tacna',
+            caracteristica: 'Polidocente',
+            count: 1,
+            sumPuntaje: 18,
+            satCount: 1,
+            nivelCounts: { Satisfactorio: 1 },
+          },
+          {
+            seccion: 'B',
+            distrito: 'Pocollay',
+            caracteristica: 'Multigrado',
+            count: 1,
+            sumPuntaje: 17,
+            satCount: 1,
+            nivelCounts: { Satisfactorio: 1 },
+          },
+          {
+            seccion: 'B',
+            distrito: 'Sin especificar',
+            caracteristica: 'Sin especificar',
+            count: 1,
+            sumPuntaje: 10,
+            satCount: 0,
+            nivelCounts: { 'En Inicio': 1 },
+          },
+        ],
+      },
+    }));
+
+    mockSetDoc.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    delete (mockCurrentUserData as any).region;
+    (mockCurrentUserData as any).rol = 3;
+  });
+
+  it('consolida UGEL por grado, resuelve metadatos faltantes, filtra por característica/distrito, articula CAME parcial y guarda Proy.', async () => {
+    render(<DirectorMatrizFoda role="especialista" />);
+
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+    // Sin desglose por sección en grado consolidado
+    expect(screen.queryByText('4° A')).not.toBeInTheDocument();
+
+    // Etiquetas exclusivas de Especialista en Proyección: Proy. y UGEL
+    expect(screen.getByText('Proy.')).toBeInTheDocument();
+    expect(screen.getByText('UGEL 2026 (4°)')).toBeInTheDocument();
+    expect(screen.getByText('UGEL 2027 (5°)')).toBeInTheDocument();
+    expect(screen.getByText('Proyección por sección / UGEL')).toBeInTheDocument();
+
+    // Pestaña Matriz CAME existe y en General se muestra columna Matriz CAME Puente
+    expect(screen.getByRole('tab', { name: /matriz came/i })).toBeInTheDocument();
+    expect(screen.getByText(/matriz came puente/i)).toBeInTheDocument();
+
+    // Verificar opciones resueltas en los filtros custom (Polidocente, Multigrado, Sin especificar, Pocollay, Tacna)
+    const carFilterBtn = screen.getByRole('button', { name: /característica:/i });
+    fireEvent.click(carFilterBtn);
+    expect(screen.getByRole('option', { name: 'Polidocente' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Multigrado' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Sin especificar' })).toBeInTheDocument();
+
+    // Filtrar por Multigrado (dir_2 resuelto desde usuarios) -> sección A no debe tener alumnos, B sí
+    fireEvent.click(screen.getByRole('option', { name: 'Multigrado' }));
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.queryByText('A')).not.toBeInTheDocument();
+
+    // Volver a Todas las características y probar filtro por Distrito "Sin especificar"
+    fireEvent.click(screen.getByRole('button', { name: /característica:/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Todas las características' }));
+
+    const distFilterBtn = screen.getByRole('button', { name: /distrito:/i });
+    fireEvent.click(distFilterBtn);
+    expect(screen.getByRole('option', { name: 'Tacna' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Pocollay' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Sin especificar' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'Sin especificar' }));
+    expect(screen.getByText('B')).toBeInTheDocument();
+
+    // Resetear distrito a todos
+    fireEvent.click(screen.getByRole('button', { name: /distrito:/i }));
+    fireEvent.click(screen.getByRole('option', { name: /todos los distritos/i }));
+
+    // Llenar SOLO Debilidades en FODA (llenado parcial) y verificar que Matriz CAME lo articula en vivo
+    fireEvent.change(screen.getByPlaceholderText('Debilidades internas...'), {
+      target: { value: 'Bajo dominio en resolución de problemas' },
+    });
+
+    // Cambiar a la pestaña Matriz CAME para verificar la articulación parcial y editar estrategia
+    fireEvent.click(screen.getByRole('tab', { name: /matriz came/i }));
+    expect(screen.getByText(/Debilidades \(FODA\):/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Bajo dominio en resolución de problemas').length).toBeGreaterThanOrEqual(1);
+
+    const strategyInput = screen.getByLabelText(/4°.*came.*corregir.*estrategias/i);
+    fireEvent.change(strategyInput, {
+      target: { value: 'Plan UGEL de acompañamiento en resolución de problemas' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /enviar cambios a revisión \(drep\)/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\/ugel_1_camp_1_2026_87654321_/),
+        }),
+        expect.objectContaining({
+          fodaDocId: 'ugel_1_camp_1_2026',
+          ugelId: '1',
+          ugelNombre: 'UGEL Puno',
+          autorDni: '87654321',
+          autorRol: 'especialista',
+          estado: 'pendiente',
+          changes: expect.arrayContaining([
+            expect.objectContaining({
+              rowKey: '4_1__PROMEDIO_GRADO',
+              fieldLabel: 'FODA → Debilidades',
+              afterText: 'Bajo dominio en resolución de problemas',
+            }),
+            expect.objectContaining({
+              rowKey: '4_1__PROMEDIO_GRADO',
+              fieldLabel: 'Matriz CAME → Corregir (Estrategias)',
+              afterText: 'Plan UGEL de acompañamiento en resolución de problemas',
+            }),
+          ]),
+        })
+      );
+    });
+
+    // El especialista no escribe directo al documento oficial de la UGEL
+    expect(mockSetDoc).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'gestion-estrategica-foda/ugel_1_camp_1_2026' }),
+      expect.anything(),
+      expect.anything()
+    );
+
+    // Puede abrir su modal de Envíos y ver su propuesta pendiente con DNI/UGEL
+    fireEvent.click(screen.getByRole('button', { name: /envíos/i }));
+    expect(await screen.findByText(/envíos a revisión — ugel puno/i)).toBeInTheDocument();
+    expect(screen.getByText(/pendiente de revisión drep/i)).toBeInTheDocument();
+  });
+
+  it('sincroniza en tiempo real los cambios publicados por DREP en la UGEL sin pisar borradores locales', async () => {
+    let docSnapshotListener: ((snap: any) => void) | null = null;
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'gestion-estrategica-foda/ugel_1_camp_1_2026') {
+        docSnapshotListener = cb;
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    render(<DirectorMatrizFoda role="especialista" />);
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+
+    // Especialista empieza a escribir localmente en Debilidades
+    const debilidadesInput = screen.getByPlaceholderText('Debilidades internas...');
+    fireEvent.change(debilidadesInput, {
+      target: { value: 'Borrador local del especialista' },
+    });
+
+    // Mientras tanto, el DREP guarda/publica un Objetivo en tiempo real para esa UGEL
+    await act(async () => {
+      docSnapshotListener?.({
+        exists: () => true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          version: 2,
+          lastChangeMeta: {
+            autorDni: '99999999',
+            autorNombre: 'DREP Puno',
+            autorRol: 'admin',
+            tipo: 'edicion_directa',
+            fechaIso: '2026-12-12T16:50:00.000Z',
+          },
+          rows: {
+            '4_1__PROMEDIO_GRADO': {
+              objetivo: 'Objetivo oficial publicado en vivo por DREP',
+            },
+          },
+        }),
+      });
+    });
+
+    // El especialista ve el nuevo objetivo oficial al instante y conserva su borrador en Debilidades
+    expect(
+      await screen.findByDisplayValue('Objetivo oficial publicado en vivo por DREP')
+    ).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Borrador local del especialista')).toBeInTheDocument();
+    expect(screen.getByText('Versión oficial v2')).toBeInTheDocument();
+  });
+});
+
+describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
+  const callableSpy = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    (mockCurrentUserData as any).rol = 4;
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'caracteristica-curricular') {
+        return {
+          docs: [
+            { id: '1', data: () => ({ id: 1, name: 'Polidocente' }) },
+            { id: '2', data: () => ({ id: 2, name: 'Multigrado' }) },
+          ],
+        };
+      }
+      return { docs: [] };
+    });
+
+    callableSpy.mockResolvedValue({
+      data: {
+        success: true,
+        cached: true,
+        totalEstudiantes: 3,
+        buckets: [
+          {
+            regionId: '1',
+            seccion: 'A',
+            distrito: 'Puno',
+            caracteristica: 'Polidocente',
+            count: 1,
+            sumPuntaje: 18,
+            satCount: 1,
+            nivelCounts: { Satisfactorio: 1 },
+          },
+          {
+            regionId: '2',
+            seccion: 'B',
+            distrito: 'Juliaca',
+            caracteristica: 'Multigrado',
+            count: 2,
+            sumPuntaje: 28,
+            satCount: 1,
+            nivelCounts: { Satisfactorio: 1, Proceso: 1 },
+          },
+        ],
+      },
+    });
+    mockHttpsCallable.mockReturnValue(callableSpy);
+    mockSetDoc.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    (mockCurrentUserData as any).rol = 3;
+  });
+
+  it('exige Paso 1 (Área) antes de habilitar Paso 2 (UGEL/Regional) y guarda la matriz DREP sin colisión', async () => {
+    render(<DirectorMatrizFoda role="admin" />);
+
+    // Al entrar: NO debe llamar a getReporteEspecialista ni leer datos; pide elegir Área primero
+    expect(
+      await screen.findByText(/paso 1: selecciona un área para comenzar/i)
+    ).toBeInTheDocument();
+    expect(callableSpy).not.toHaveBeenCalled();
+    expect(mockGetDocs).not.toHaveBeenCalled();
+
+    // El filtro de UGEL está deshabilitado hasta elegir un área
+    const ugelLockedBtn = screen.getByRole('button', {
+      name: /ugel: elige un área primero/i,
+    });
+    expect(ugelLockedBtn).toBeDisabled();
+
+    // Paso 1: Elegir Área -> sigue sin llamar a getReporteEspecialista hasta elegir UGEL
+    fireEvent.click(screen.getByRole('button', { name: /área: selecciona un área/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+    expect(
+      await screen.findByText(/paso 2: selecciona una ugel o regional/i)
+    ).toBeInTheDocument();
+    expect(callableSpy).not.toHaveBeenCalled();
+
+    // Paso 2A: Elegir UGEL puntual ("San Román") -> consulta SOLO region='2'
+    const ugelBtn = screen.getByRole('button', {
+      name: /ugel: selecciona ugel o regional/i,
+    });
+    expect(ugelBtn).not.toBeDisabled();
+    fireEvent.click(ugelBtn);
+    fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
+
+    expect(await screen.findByText('UGEL San Román 2026 (4°)')).toBeInTheDocument();
+    expect(callableSpy).toHaveBeenCalledTimes(1);
+    expect(callableSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idEvaluacion: 'eval_1',
+        region: '2',
+      })
+    );
+
+    // Paso 2B: Elegir "Regional (Todas las UGELs)" -> consulta region='all'
+    fireEvent.click(screen.getByRole('button', { name: /ugel: san román/i }));
+    fireEvent.click(screen.getByRole('option', { name: /regional \(todas las ugels\)/i }));
+
+    expect(await screen.findByText('Proyección por sección / Regional')).toBeInTheDocument();
+    expect(callableSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idEvaluacion: 'eval_1',
+        region: 'all',
+      })
+    );
+    expect(screen.getByText('Regional 2026 (4°)')).toBeInTheDocument();
+    expect(screen.getByText('Regional 2027 (5°)')).toBeInTheDocument();
+    expect(screen.getByText('Proy.')).toBeInTheDocument();
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.getByText('B')).toBeInTheDocument();
+
+    // Al volver a filtrar por UGEL San Román teniendo "all" cacheado -> filtra en memoria (0 llamadas nuevas)
+    const callsBeforeSwitch = callableSpy.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: /ugel: regional/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
+
+    expect(await screen.findByText('UGEL San Román 2026 (4°)')).toBeInTheDocument();
+    expect(callableSpy).toHaveBeenCalledTimes(callsBeforeSwitch);
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.queryByText('A')).not.toBeInTheDocument();
+
+    // Volver a Regional y guardar matriz propia DREP
+    fireEvent.click(screen.getByRole('button', { name: /ugel: san román/i }));
+    fireEvent.click(screen.getByRole('option', { name: /regional \(todas las ugels\)/i }));
+    expect(await screen.findByText('Regional 2026 (4°)')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/escribe el objetivo de aprendizaje/i), {
+      target: { value: 'OE Regional: Elevar el nivel satisfactorio en toda la región Puno' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/drep_regional_camp_1_2026',
+        }),
+        expect.objectContaining({
+          dniDirector: '87654321',
+          rol: 'admin',
+          ugelId: 'all',
+          rows: {
+            '4_1__PROMEDIO_GRADO': expect.objectContaining({
+              objetivo: 'OE Regional: Elevar el nivel satisfactorio en toda la región Puno',
+            }),
+          },
+        }),
+        { merge: true }
+      );
+    });
+  });
+
+  it('permite al DREP/Admin revisar, aprobar, rechazar (motivo opcional), restaurar historial y eliminar datos por UGEL', async () => {
+    const propuestaPendienteA = {
+      id: 'prop_1',
+      fodaDocId: 'ugel_2_camp_1_2026',
+      ugelId: '2',
+      ugelNombre: 'UGEL San Román',
+      campanaId: 'camp_1',
+      campanaNombre: 'Campaña Diagnóstica',
+      year: 2026,
+      autorDni: '44556677',
+      autorNombre: 'Carlos Quispe Flores',
+      autorRol: 'especialista',
+      createdAtIso: '2026-12-12T15:00:00.000Z',
+      estado: 'pendiente',
+      summary: '1 cambio en 1 fila',
+      changes: [
+        {
+          rowKey: '4_1__PROMEDIO_GRADO',
+          rowLabel: 'Área 1 · 4°',
+          path: ['objetivo'],
+          fieldLabel: 'Objetivo de Aprendizaje',
+          beforeText: 'Objetivo oficial previo',
+          afterText: 'Objetivo propuesto para UGEL San Román',
+        },
+      ],
+    };
+
+    const propuestaPendienteB = {
+      ...propuestaPendienteA,
+      id: 'prop_2',
+      autorDni: '99887766',
+      autorNombre: 'Ana Mamani Luque',
+      createdAtIso: '2026-12-12T14:00:00.000Z',
+      changes: [
+        {
+          rowKey: '4_1__PROMEDIO_GRADO',
+          rowLabel: 'Área 1 · 4°',
+          path: ['fortalezas'],
+          fieldLabel: 'FODA → Fortalezas',
+          beforeText: '',
+          afterText: 'Propuesta a descartar',
+        },
+      ],
+    };
+
+    let currentUgelDocData: any = {
+      version: 1,
+      lastChangeMeta: {
+        autorDni: '87654321',
+        autorNombre: 'Admin DREP',
+        autorRol: 'admin',
+        tipo: 'edicion_directa',
+        fechaIso: '2026-12-10T10:00:00.000Z',
+      },
+      rows: {
+        '4_1__PROMEDIO_GRADO': {
+          objetivo: 'Objetivo oficial previo',
+        },
+      },
+    };
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      if (ref.path === 'gestion-estrategica-foda/ugel_2_camp_1_2026') {
+        return {
+          exists: () => currentUgelDocData !== null,
+          data: () => currentUgelDocData || {},
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'caracteristica-curricular') {
+        return {
+          docs: [
+            { id: '1', data: () => ({ id: 1, name: 'Polidocente' }) },
+            { id: '2', data: () => ({ id: 2, name: 'Multigrado' }) },
+          ],
+        };
+      }
+      if (targetPath === 'gestion-estrategica-foda-propuestas') {
+        return {
+          docs: [
+            { id: 'prop_1', data: () => propuestaPendienteA },
+            { id: 'prop_2', data: () => propuestaPendienteB },
+          ],
+        };
+      }
+      if (targetPath === 'gestion-estrategica-foda/ugel_2_camp_1_2026/historial') {
+        return {
+          docs: [
+            {
+              id: 'v1_123',
+              data: () => ({
+                id: 'v1_123',
+                version: 1,
+                fodaDocId: 'ugel_2_camp_1_2026',
+                ugelId: '2',
+                ugelNombre: 'UGEL San Román',
+                campanaId: 'camp_1',
+                campanaNombre: 'Campaña Diagnóstica',
+                year: 2026,
+                rows: {
+                  '4_1__PROMEDIO_GRADO': {
+                    objetivo: 'Objetivo oficial previo',
+                  },
+                },
+                tipo: 'aprobacion',
+                autorDni: '87654321',
+                autorNombre: 'Admin DREP',
+                aprobadoPorNombre: 'Admin DREP',
+                createdAtIso: '2026-12-10T10:00:00.000Z',
+                summary: 'Versión anterior estable',
+              }),
+            },
+          ],
+        };
+      }
+      return { docs: [] };
+    });
+
+    mockDeleteDoc.mockResolvedValue(undefined);
+
+    render(<DirectorMatrizFoda role="admin" />);
+
+    // Seleccionar Área 1 y UGEL San Román
+    expect(
+      await screen.findByText(/paso 1: selecciona un área para comenzar/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /área: selecciona un área/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /ugel: selecciona ugel o regional/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
+
+    expect(await screen.findByText('UGEL San Román 2026 (4°)')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Objetivo oficial previo')).toBeInTheDocument();
+
+    // Abrir Revisiones DREP
+    fireEvent.click(screen.getByRole('button', { name: /revisiones drep/i }));
+    expect(
+      await screen.findByText(/revisión de cambios de especialistas \(drep\)/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Carlos Quispe Flores')).toBeInTheDocument();
+    expect(screen.getByText('44556677')).toBeInTheDocument();
+    expect(screen.getByText('Objetivo propuesto para UGEL San Román')).toBeInTheDocument();
+
+    // Probar botón "Ver en matriz" -> cierra el modal, resalta la celda, abre el inspector comparativo y permite volver a Revisiones DREP
+    fireEvent.click(screen.getByRole('button', { name: /ver en matriz/i }));
+    expect(
+      await screen.findByRole('complementary', {
+        name: /inspector comparativo de cambio propuesto/i,
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/propuesto por especialista/i)).toBeInTheDocument();
+    expect(screen.getByText('Objetivo propuesto para UGEL San Román')).toBeInTheDocument();
+    const targetCell = screen.getByDisplayValue('Objetivo oficial previo');
+    expect(targetCell.className).toContain('ring-emerald-500');
+
+    fireEvent.click(screen.getByRole('button', { name: /volver a revisiones drep/i }));
+    expect(
+      await screen.findByText(/revisión de cambios de especialistas \(drep\)/i)
+    ).toBeInTheDocument();
+
+    // Aprobar propuesta 1 -> respalda en historial, fusiona en ugel_2_camp_1_2026 y marca aprobada
+    fireEvent.click(screen.getByRole('button', { name: /aceptar y publicar/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/ugel_2_camp_1_2026',
+        }),
+        expect.objectContaining({
+          ugelId: '2',
+          version: 2,
+          rows: expect.objectContaining({
+            '4_1__PROMEDIO_GRADO': expect.objectContaining({
+              objetivo: 'Objetivo propuesto para UGEL San Román',
+            }),
+          }),
+        }),
+        { merge: true }
+      );
+    });
+
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: expect.stringMatching(/^gestion-estrategica-foda\/ugel_2_camp_1_2026\/historial\//),
+      }),
+      expect.objectContaining({
+        version: 1,
+        tipo: 'aprobacion',
+      })
+    );
+
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: 'gestion-estrategica-foda-propuestas/prop_1',
+      }),
+      expect.objectContaining({
+        estado: 'aprobada',
+      }),
+      { merge: true }
+    );
+
+    // Propuesta 2 (celda vacía "Fortalezas"): abrir "Ver en matriz" -> muestra vista previa inline "Propuesto" + inspector y rechazar directo sin motivo
+    fireEvent.click(await screen.findByRole('button', { name: /ver en matriz/i }));
+    expect(
+      await screen.findByRole('complementary', {
+        name: /inspector comparativo de cambio propuesto/i,
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Propuesto')).toBeInTheDocument();
+    expect(screen.getAllByText('Propuesta a descartar').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /rechazar y descartar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirmar descarte/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda-propuestas/prop_2',
+        }),
+        expect.objectContaining({
+          estado: 'rechazada',
+          motivoRechazo: null,
+        }),
+        { merge: true }
+      );
+    });
+
+    // Volver a la pestaña General y verificar que el nuevo objetivo publicado de la propuesta 1 se refleja en pantalla
+    fireEvent.click(screen.getByRole('tab', { name: /general/i }));
+    expect(screen.getByDisplayValue('Objetivo propuesto para UGEL San Román')).toBeInTheDocument();
+
+    // Abrir Historial y restaurar la versión 1 anterior
+    fireEvent.click(screen.getByRole('button', { name: /historial/i }));
+    expect(await screen.findByText(/historial de versiones/i)).toBeInTheDocument();
+    expect(screen.getByText('Versión 1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /volver a esta versión/i }));
+    fireEvent.click(screen.getByRole('button', { name: /confirmar restauración/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/ugel_2_camp_1_2026',
+        }),
+        expect.objectContaining({
+          version: 3,
+          rows: expect.objectContaining({
+            '4_1__PROMEDIO_GRADO': expect.objectContaining({
+              objetivo: 'Objetivo oficial previo',
+            }),
+          }),
+        }),
+        { merge: true }
+      );
+    });
+    expect(screen.getByDisplayValue('Objetivo oficial previo')).toBeInTheDocument();
+
+    // Eliminar datos guardados de la UGEL
+    fireEvent.click(screen.getByRole('button', { name: /eliminar ugel/i }));
+    expect(await screen.findByText(/eliminar datos de ugel san román/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /sí, eliminar datos/i }));
+
+    await waitFor(() => {
+      expect(mockDeleteDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/ugel_2_camp_1_2026',
+        })
+      );
+    });
+  });
+
+  it('carga solo la última etapa al inicio y difiere etapas anteriores hasta abrir Hitos y Proyección (lazy)', async () => {
+    const origEtapas = mockCampanas[0].grados['4_1'].etapas;
+    mockCampanas[0].grados['4_1'].etapas = [
+      { nombre: 'Inicio', evaluacionId: 'eval_0' },
+      { nombre: 'Cierre', evaluacionId: 'eval_1' },
+    ];
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_0' || ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: ref.path.endsWith('eval_0') ? 'Evaluación Inicio 4°' : 'Evaluación Cierre 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: ref.path.endsWith('eval_0') ? 3 : 11,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+              { nivel: 'Proceso', min: 11, max: 15, color: 'nivelEnProceso' },
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    try {
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      render(<DirectorMatrizFoda role="especialista" />);
+
+      expect(await screen.findByText('4°')).toBeInTheDocument();
+
+      // Fase 1: SOLO debe consultar la última evaluación ('eval_1'), NO 'eval_0'
+      expect(callableSpy).toHaveBeenCalledTimes(1);
+      expect(callableSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ idEvaluacion: 'eval_1', region: 1 })
+      );
+
+      // Abrir pestaña Hitos y Proyección -> dispara Fase 2 SOLO para 'eval_0' (no re-consulta 'eval_1')
+      fireEvent.click(screen.getByRole('tab', { name: /hitos y proyección/i }));
+
+      await waitFor(() => {
+        expect(callableSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(callableSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ idEvaluacion: 'eval_0', region: 1 })
+      );
+      expect(screen.getAllByText('Inicio').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('EDC').length).toBeGreaterThanOrEqual(1);
+    } finally {
+      mockCampanas[0].grados['4_1'].etapas = origEtapas;
+      delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('filtra claves legado sin categoría cuando existen claves compuestas y prioriza grado de la clave', async () => {
+    const filtered = filterEffectiveGradosEntries({
+      '1': { ep1Id: 'legacy_1' },
+      '1_1': { etapas: [] },
+      '1_2': { etapas: [] },
+      '2': { ep1Id: 'only_legacy_2' },
+    });
+    expect(filtered.map(([k]) => k).sort()).toEqual(['1_1', '1_2', '2']);
+
+    const origGrados = mockCampanas[0].grados;
+    (mockCampanas[0] as any).grados = {
+      '4': { etapas: [{ nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval_legacy' }] },
+      '4_1': { etapas: [{ nombre: 'Evaluación Progresiva 3', evaluacionId: 'eval_1' }] },
+      '2_1': { etapas: [{ nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval_mismatch' }] },
+    };
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1' || ref.path === 'evaluaciones/eval_mismatch') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: ref.path.endsWith('eval_1') ? 'Eval 4°' : 'Eval mal etiquetada',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 11,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    try {
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      render(<DirectorMatrizFoda role="especialista" />);
+
+      expect(await screen.findByText('4°')).toBeInTheDocument();
+      expect(await screen.findByText('2°')).toBeInTheDocument();
+      expect(screen.getAllByText('4°')).toHaveLength(1);
+      expect(
+        mockGetDoc.mock.calls.some(([r]) => r?.path === 'evaluaciones/eval_legacy')
+      ).toBe(false);
+    } finally {
+      mockCampanas[0].grados = origGrados;
+      delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('muestra el indicador específico de Especialista tanto para role="especialista" como para role="admin"', async () => {
+    const gcMock = mockIndicadoresPorCampana.camp_1.porGradoCategoria['4_1'] as any;
+    gcMock.especialista = 'Meta territorial UGEL 4° Matemática';
+
+    try {
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      const { unmount } = render(<DirectorMatrizFoda role="especialista" />);
+      expect(await screen.findByText('Meta territorial UGEL 4° Matemática')).toBeInTheDocument();
+      unmount();
+
+      (mockCurrentUserData as any).rol = 4;
+      render(<DirectorMatrizFoda role="admin" />);
+      fireEvent.click(screen.getByRole('button', { name: /área: selecciona un área/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+      fireEvent.click(screen.getByRole('button', { name: /ugel: selecciona ugel o regional/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
+      expect(await screen.findByText('Meta territorial UGEL 4° Matemática')).toBeInTheDocument();
+    } finally {
+      delete gcMock.especialista;
+      delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('muestra acrónimos EDI/EP1 y EDC para la última evaluación en el thead de Proyección', async () => {
+    const origEtapas = mockCampanas[0].grados['4_1'].etapas;
+    (mockCampanas[0].grados['4_1'] as any).etapas = [
+      { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica / de Inicio', evaluacionId: 'eval_0' },
+      { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval_p1' },
+      { id: 'ep2', codigo: 'EP2', nombre: 'Evaluación Progresiva 2', evaluacionId: 'eval_1' },
+    ];
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (
+        ref.path === 'evaluaciones/eval_0' ||
+        ref.path === 'evaluaciones/eval_p1' ||
+        ref.path === 'evaluaciones/eval_1'
+      ) {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación prueba',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: ref.path.endsWith('eval_0') ? 3 : ref.path.endsWith('eval_p1') ? 7 : 11,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    try {
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      render(<DirectorMatrizFoda role="especialista" />);
+
+      expect(await screen.findByText('EDI')).toBeInTheDocument();
+      expect(screen.getByText('EP1')).toBeInTheDocument();
+      expect(screen.getAllByText('EDC').length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText('EP2')).not.toBeInTheDocument();
+      expect(screen.queryByText('Evaluación Diagnóstica / de Inicio')).not.toBeInTheDocument();
+      expect(screen.queryByText('Evaluación Progresiva 2')).not.toBeInTheDocument();
+    } finally {
+      mockCampanas[0].grados['4_1'].etapas = origEtapas;
+      delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('evita duplicar la propuesta en MisPropuestasModal cuando onSnapshot responde al setDoc y bloquea doble clic simultáneo', async () => {
+    let propuestasListener: ((snap: any) => void) | null = null;
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.ref?.path === 'gestion-estrategica-foda-propuestas') {
+        propuestasListener = cb;
+        cb({ docs: [] });
+        return jest.fn();
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    let resolveWrite: (() => void) | null = null;
+    mockSetDoc.mockImplementation((ref: any, payload: any) => {
+      if (String(ref?.path || '').startsWith('gestion-estrategica-foda-propuestas/')) {
+        // Simula la latencia de compensación real de Firestore (onSnapshot dispara antes de resolver setDoc)
+        propuestasListener?.({
+          docs: [{ id: payload.id, data: () => payload }],
+        });
+        return new Promise<void>((res) => {
+          resolveWrite = res;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    try {
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      render(<DirectorMatrizFoda role="especialista" />);
+
+      expect(await screen.findByPlaceholderText('Debilidades internas...')).toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('Debilidades internas...'), {
+        target: { value: 'Cambio único en prueba de duplicidad' },
+      });
+
+      const sendBtn = screen.getByRole('button', { name: /enviar cambios a revisión \(drep\)/i });
+      // Simular doble clic rápido en el mismo frame antes de completar setDoc
+      fireEvent.click(sendBtn);
+      fireEvent.click(sendBtn);
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledTimes(1);
+      });
+
+      await act(async () => {
+        resolveWrite?.();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /envíos/i }));
+      expect(await screen.findByText(/envíos a revisión —/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/pendiente de revisión drep/i)).toHaveLength(1);
+    } finally {
+      delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('permite editar el título únicamente al rol DREP (admin) y lo oculta para docente, director y especialista', async () => {
+    const { unmount: unmountDoc } = render(<DirectorMatrizFoda role="docente" />);
+    expect(
+      screen.queryByRole('button', { name: /Editar título/i })
+    ).not.toBeInTheDocument();
+    unmountDoc();
+
+    const { unmount: unmountDir } = render(<DirectorMatrizFoda role="director" />);
+    expect(
+      screen.queryByRole('button', { name: /Editar título/i })
+    ).not.toBeInTheDocument();
+    unmountDir();
+
+    const { unmount: unmountEsp } = render(<DirectorMatrizFoda role="especialista" />);
+    expect(
+      screen.queryByRole('button', { name: /Editar título/i })
+    ).not.toBeInTheDocument();
+    unmountEsp();
+
+    render(<DirectorMatrizFoda role="admin" />);
+    expect(
+      await screen.findByRole('button', { name: /Editar título/i })
+    ).toBeInTheDocument();
+  });
+});

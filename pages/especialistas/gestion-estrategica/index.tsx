@@ -1,12 +1,12 @@
 import React from 'react';
 import PrivateRouteEspecialista from '@/components/layouts/PrivateRoutesEspecialista';
-import { GestionEstrategicaView } from '@/components/gestion-estrategica/GestionEstrategicaView';
+import { DirectorMatrizFoda } from '@/components/gestion-estrategica/DirectorMatrizFoda';
 import { GestionEstrategicaAccessGate } from '@/components/gestion-estrategica/GestionEstrategicaAccessGate';
 
 const EspecialistaGestionEstrategicaPage = () => {
   return (
     <GestionEstrategicaAccessGate fallbackRole={1}>
-      <GestionEstrategicaView role="especialista" />
+      <DirectorMatrizFoda role="especialista" />
     </GestionEstrategicaAccessGate>
   );
 };

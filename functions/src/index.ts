@@ -45,6 +45,8 @@ export { crearDirectoresMasivo } from './crearDirectoresMasivo';
 export { crearDocentesMasivo } from './crearDocentesMasivo';
 export { leerEvaluacionesParaAdmin } from './leerEvaluacionesParaAdmin';
 export { getReporteDirector } from './getReporteDirector';
+export { getResumenDirectorMatriz } from './getResumenDirectorMatriz';
+export { getReporteEspecialista } from './getReporteEspecialista';
 export { getDataToDirectoresFromBarGraphics } from './getDataToDirectoresFromBarGraphics';
 export { getDataToProfesoresFromBarGraphics } from './getDataToProfesoresFromBarGraphics';
 export { getDataReporteEvaluacionPorPreguntas } from './getDataReporteEvaluacionPorPreguntas';
@@ -54,6 +56,7 @@ export { obtenerMetricasConsumo } from './obtenerMetricasConsumo';
 export { aggregateStudentEvaluationRealtime } from './aggregateStudentEvaluationRealtime';
 export { deleteStudentEvaluationRealtime } from './deleteStudentEvaluationRealtime';
 export { getUgelEvolucionConsolidado } from './getUgelEvolucionConsolidado';
+export { getMatrizResultadosComparativa } from './getMatrizResultadosComparativa';
 
 
 

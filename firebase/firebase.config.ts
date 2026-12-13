@@ -53,13 +53,21 @@ if (typeof window !== 'undefined') {
   initAnalytics().catch(console.error);
 }
 
+const isPrivateNetworkHost = (hostname: string): boolean => {
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.local')) {
+    return true;
+  }
+  return /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/.test(hostname);
+};
+
 const isClient = typeof window !== 'undefined';
-const isLocalhost = isClient && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const isLocalNetwork = isClient && isPrivateNetworkHost(window.location.hostname);
 const useFunctionsEmulator = process.env.NEXT_PUBLIC_USE_FUNCTIONS_EMULATOR === 'true';
 
-if (isLocalhost && useFunctionsEmulator) {
-  connectFunctionsEmulator(functions, 'localhost', 5001);
-  console.log('🔌 Conectado al emulador local de Cloud Functions en puerto 5001');
+if (isLocalNetwork && useFunctionsEmulator) {
+  const emulatorHost = window.location.hostname;
+  connectFunctionsEmulator(functions, emulatorHost, 5001);
+  console.log(`🔌 Conectado al emulador local de Cloud Functions en ${emulatorHost}:5001`);
 }
 
 // Timeout personalizado para Cloud Functions largas (ej. consolidación masiva)

@@ -49,7 +49,11 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
           hasFetchedUserRef.current = false;
           if (router.pathname !== '/login') {
             console.warn('[ProtectedRoute] Redirigiendo a /login: sin sesión activa en Firebase Auth.');
-            router.push('/login');
+            const targetUrl =
+              router.asPath && router.asPath !== '/login'
+                ? `/login?redirect=${encodeURIComponent(router.asPath)}`
+                : '/login';
+            router.push(targetUrl);
           }
         }
       });

@@ -23,8 +23,9 @@ service cloud.firestore {
     //       control de versión (lectura pública, escritura admin) y visibilidad de
     //       campañas para Directores (lectura dominio, escritura admin).
     //   - configuraciones/{configId}:
-    //       Configuraciones UI/reportes (`reportes_banner`, `paletaColoresEspecialistas`,
-    //       `matriz_resultados`, `niveles_actuaciones`, `evaluaciones_banner`, etc.).
+    //       Configuraciones UI/reportes (`reportes_banner`, `gestion_estrategica_tabs`,
+    //       `paletaColoresEspecialistas`, `matriz_resultados`, `niveles_actuaciones`,
+    //       `evaluaciones_banner`, etc.).
     //   - usuarios/{userId} (+ subcolecciones `estudiantes-docentes`, evaluaciones, etc.):
     //       Perfiles de usuarios indexados por DNI/UID. `rol`, `dni`, `uid`, `perfil.rol`,
     //       `seguridad` y `debeCambiarContrasena` protegidos contra auto-escalamiento.
@@ -42,7 +43,8 @@ service cloud.firestore {
     //   - evaluacion-curricular/{evalId}, evaluacion-curricular-preguntas-alternativas,
     //     evaluacion-curricular-alternativas, caracteristica-curricular, grados,
     //     region, categorias, psicolinguistica, reporte-directores, options,
-    //     gestion-estrategica-foda/{docId}.
+    //     gestion-estrategica-foda/{docId} (+ /historial/{versionId}),
+    //     gestion-estrategica-foda-propuestas/{propuestaId}.
     //   - Colecciones internas/dev/admin:
     //       titulos-cabecera, pizarras_pruebas, dev_features_costos*,
     //       dev_periodos_costos, dev_costos_periodos, test_collection.
@@ -84,10 +86,17 @@ service cloud.firestore {
         : null;
     }
 
+    // Normaliza DNI almacenado como string o int a string
+    function dniValueToString(val) {
+      return val is string
+        ? val
+        : (val is int ? string(val) : '');
+    }
+
     // Fallback seguro de DNI en Firestore cuando el documento de usuario está indexado por UID.
     function getUserDocDni() {
       return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
-        ? get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('dni', '')
+        ? dniValueToString(get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('dni', ''))
         : '';
     }
 
@@ -123,6 +132,24 @@ service cloud.firestore {
           request.auth.token.get('role', null) == 2 ||
           getUserDocRol() == 2
         )
+      );
+    }
+
+    // Rol 2 (Director) únicamente, excluyendo Especialistas (1/5) y Admin (4)
+    function isDirectorRole() {
+      return isAllowedDomainUser()
+        && !isEspecialistaOrAbove()
+        && (
+          request.auth.token.get('role', null) == 2 ||
+          getUserDocRol() == 2
+        );
+    }
+
+    // Rol 3 (Docente)
+    function isDocente() {
+      return isAllowedDomainUser() && (
+        request.auth.token.get('role', null) == 3 ||
+        getUserDocRol() == 3
       );
     }
 
@@ -316,34 +343,173 @@ service cloud.firestore {
         && (!('ultimaActualizacion' in data) || data.ultimaActualizacion == null || data.ultimaActualizacion is timestamp);
     }
 
+    function isValidGestionEstrategicaTabs(data) {
+      let tabs = data.get('tabs', {});
+      return isValidDocMap(data, 10)
+        && data.keys().hasOnly(['tabs', 'heroTitle', 'paletteId', 'updatedAt', 'updatedBy'])
+        && tabs is map
+        && tabs.keys().size() <= 10
+        && tabs.keys().hasOnly([
+          'general',
+          'evaluacion-cierre',
+          'foda',
+          'matriz-came',
+          'arbol-problemas',
+          'arbol-objetivos',
+          'proyeccion'
+        ])
+        && isValidNullableString(tabs, 'general', 100)
+        && isValidNullableString(tabs, 'evaluacion-cierre', 100)
+        && isValidNullableString(tabs, 'foda', 100)
+        && isValidNullableString(tabs, 'matriz-came', 100)
+        && isValidNullableString(tabs, 'arbol-problemas', 100)
+        && isValidNullableString(tabs, 'arbol-objetivos', 100)
+        && isValidNullableString(tabs, 'proyeccion', 100)
+        && isValidNullableString(data, 'heroTitle', 200)
+        && isValidNullableString(data, 'paletteId', 64)
+        && isValidNullableString(data, 'updatedAt', 64)
+        && isValidNullableString(data, 'updatedBy', 64);
+    }
+
+    function isValidFodaDniField(data, field) {
+      let val = data.get(field, null);
+      return val is string && val.size() > 0 && val.size() <= 32;
+    }
+
+    function isValidFodaLastChangeMeta(meta) {
+      return meta is map
+        && meta.keys().size() <= 15
+        && isValidNullableString(meta, 'autorDni', 32)
+        && isValidNullableString(meta, 'autorNombre', 200)
+        && isValidNullableString(meta, 'autorRol', 32)
+        && isValidNullableString(meta, 'aprobadoPorDni', 32)
+        && isValidNullableString(meta, 'aprobadoPorNombre', 200)
+        && isValidNullableString(meta, 'tipo', 32)
+        && isValidNullableString(meta, 'fechaIso', 64)
+        && isValidNullableString(meta, 'propuestaId', 200);
+    }
+
     function isValidGestionEstrategicaFoda(data) {
-      return isValidDocMap(data, 20)
-        && data.get('dniDirector', null) is string
-        && data.dniDirector.size() > 0
-        && data.dniDirector.size() <= 32
+      return isValidDocMap(data, 25)
+        && (isValidFodaDniField(data, 'dniDirector') || isValidFodaDniField(data, 'dniDocente'))
+        && isValidNullableString(data, 'dniDirector', 32)
+        && isValidNullableString(data, 'dniDocente', 32)
+        && isValidNullableString(data, 'rol', 32)
         && isValidNullableString(data, 'institucion', 300)
+        && isValidNullableString(data, 'ugelId', 32)
+        && isValidNullableString(data, 'ugelNombre', 150)
+        && isValidNullableString(data, 'campanaId', 100)
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && (!('year' in data) || data.year == null || data.year is number)
+        && (!('version' in data) || data.version == null || data.version is number)
+        && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
+        && (!('lastChangeMeta' in data) || data.lastChangeMeta == null || isValidFodaLastChangeMeta(data.lastChangeMeta))
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function isValidFodaHistorialSnapshot(data) {
+      return isValidDocMap(data, 25)
+        && isValidNullableString(data, 'id', 200)
+        && (!('version' in data) || data.version == null || data.version is number)
+        && isValidNullableString(data, 'fodaDocId', 150)
+        && isValidNullableString(data, 'ugelId', 32)
+        && isValidNullableString(data, 'ugelNombre', 150)
         && isValidNullableString(data, 'campanaId', 100)
         && isValidNullableString(data, 'campanaNombre', 300)
         && (!('year' in data) || data.year == null || data.year is number)
         && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
-        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+        && isValidNullableString(data, 'tipo', 32)
+        && isValidNullableString(data, 'autorDni', 32)
+        && isValidNullableString(data, 'autorNombre', 200)
+        && isValidNullableString(data, 'aprobadoPorDni', 32)
+        && isValidNullableString(data, 'aprobadoPorNombre', 200)
+        && isValidNullableString(data, 'createdAtIso', 64)
+        && isValidNullableString(data, 'summary', 1000)
+        && (!('restoredFromVersion' in data) || data.restoredFromVersion == null || data.restoredFromVersion is number);
+    }
+
+    function isValidFodaPropuesta(data, maxKeys) {
+      return isValidDocMap(data, maxKeys)
+        && isValidNullableString(data, 'id', 200)
+        && isValidNullableString(data, 'fodaDocId', 150)
+        && isValidNullableString(data, 'ugelId', 32)
+        && isValidNullableString(data, 'ugelNombre', 150)
+        && isValidNullableString(data, 'campanaId', 100)
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && (!('year' in data) || data.year == null || data.year is number)
+        && isValidNullableString(data, 'autorDni', 32)
+        && isValidNullableString(data, 'autorNombre', 200)
+        && data.get('autorRol', '') == 'especialista'
+        && (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp)
+        && isValidNullableString(data, 'createdAtIso', 64)
+        && data.get('estado', '') in ['pendiente', 'aprobada', 'rechazada']
+        && data.get('changes', null) is list
+        && data.changes.size() > 0
+        && data.changes.size() <= 300
+        && data.changes[0] is map
+        && data.changes[0].keys().size() <= 12
+        && isValidNullableString(data, 'summary', 200)
+        && isValidNullableString(data, 'revisadoPorDni', 32)
+        && isValidNullableString(data, 'revisadoPorNombre', 200)
+        && isValidNullableString(data, 'revisadoAtIso', 64)
+        && isValidNullableString(data, 'motivoRechazo', 1000);
+    }
+
+    function getUserDocRegionByPath(userDocId) {
+      return (userDocId is string && userDocId.size() > 0 && !userDocId.matches('.*[/].*')
+        && exists(/databases/$(database)/documents/usuarios/$(userDocId)))
+        ? get(/databases/$(database)/documents/usuarios/$(userDocId)).data.get('region', null)
+        : null;
+    }
+
+    function regionValueToString(val) {
+      return val is string
+        ? val
+        : (val is int ? string(val) : '');
+    }
+
+    // Valida alcance UGEL cuando el especialista (no admin) tiene `region` (string o int) en /usuarios/{uid}
+    // o en /usuarios/{autorDni} si está indexado por DNI.
+    function isValidPropuestaUgelScope(ugelId, autorDni) {
+      let uidRegion = regionValueToString(getUserDocRegionByPath(request.auth.uid));
+      let dniDocExistsForSelf = autorDni is string
+        && autorDni.size() > 0
+        && !autorDni.matches('.*[/].*')
+        && exists(/databases/$(database)/documents/usuarios/$(autorDni))
+        && get(/databases/$(database)/documents/usuarios/$(autorDni)).data.get('uid', '') == request.auth.uid;
+      let dniRegion = dniDocExistsForSelf
+        ? regionValueToString(get(/databases/$(database)/documents/usuarios/$(autorDni)).data.get('region', null))
+        : '';
+      let effectiveRegion = uidRegion != '' ? uidRegion : dniRegion;
+      return isAdmin() || effectiveRegion == '' || (ugelId is string && ugelId == effectiveRegion);
     }
 
     function isFodaDniMatch(dniValue) {
       let userDni = getUserDocDni();
-      return dniValue is string && dniValue.size() > 0 && (
-        dniValue == request.auth.uid ||
-        (userDni is string && userDni.size() > 0 && dniValue == userDni) ||
-        isSelfUserByPath(dniValue)
+      let normalizedDni = dniValueToString(dniValue);
+      return normalizedDni.size() > 0 && (
+        normalizedDni == request.auth.uid ||
+        (userDni is string && userDni.size() > 0 && normalizedDni == userDni) ||
+        (!normalizedDni.matches('.*[/].*') && isSelfUserByPath(normalizedDni))
       );
     }
 
     function isFodaOwnerOnRead(docId) {
       let docPrefixDni = docId.split('_')[0];
       return isFodaDniMatch(docPrefixDni) || (
-        resource != null &&
-        isFodaDniMatch(resource.data.get('dniDirector', ''))
+        resource != null && (
+          isFodaDniMatch(resource.data.get('dniDirector', '')) ||
+          isFodaDniMatch(resource.data.get('dniDocente', ''))
+        )
       );
+    }
+
+    function isValidFodaOwnerBranch(docId, field) {
+      let dni = request.resource.data.get(field, '');
+      return isValidFodaDniField(request.resource.data, field)
+        && isFodaDniMatch(dni)
+        && docId.matches('^' + dni + '_.*')
+        && (resource == null || areImmutableFieldsUnchanged([field]));
     }
 
     // ===============================================================
@@ -380,8 +546,9 @@ service cloud.firestore {
       allow read: if isAllowedDomainUser();
       allow create, update: if (
         (configId == 'reportes_banner' && isAllowedDomainUser() && isValidDocMap(request.resource.data, 30)) ||
+        (configId == 'gestion_estrategica_tabs' && isAllowedDomainUser() && isValidGestionEstrategicaTabs(request.resource.data)) ||
         (configId == 'paletaColoresEspecialistas' && isEvaluador() && isValidDocMap(request.resource.data, 30)) ||
-        (configId != 'reportes_banner' && configId != 'paletaColoresEspecialistas' && isAdmin() && isValidDocMap(request.resource.data, 60))
+        (configId != 'reportes_banner' && configId != 'gestion_estrategica_tabs' && configId != 'paletaColoresEspecialistas' && isAdmin() && isValidDocMap(request.resource.data, 60))
       );
       allow delete: if isAdmin();
     }
@@ -662,17 +829,66 @@ service cloud.firestore {
       allow delete: if isEvaluador();
     }
 
-    // --- Gestión Estratégica: Matriz FODA del Director ---
+    // --- Gestión Estratégica: Matriz FODA (Admin/DREP, Director, Docente) ---
     match /gestion-estrategica-foda/{docId} {
-      allow read: if isEspecialistaOrAbove() || (isEvaluador() && isFodaOwnerOnRead(docId));
-      allow create, update: if isEvaluador()
-        && isValidGestionEstrategicaFoda(request.resource.data)
-        && (isAdmin() || (
-          isFodaDniMatch(request.resource.data.dniDirector)
-          && docId.matches('^' + request.resource.data.dniDirector + '_.*')
-          && (resource == null || areImmutableFieldsUnchanged(['dniDirector']))
-        ));
+      allow read: if isEspecialistaOrAbove() || ((isEvaluador() || isDocente()) && isFodaOwnerOnRead(docId));
+      allow create, update: if isValidGestionEstrategicaFoda(request.resource.data)
+        && (
+          isAdmin() ||
+          (isDirectorRole() && isValidFodaOwnerBranch(docId, 'dniDirector')) ||
+          (isDocente() && isValidFodaOwnerBranch(docId, 'dniDocente'))
+        );
       allow delete: if isAdmin();
+
+      // Respaldo de versiones anteriores para rollback (inmutable incluso si se elimina el documento padre)
+      match /historial/{versionId} {
+        allow read: if isAdmin();
+        allow create: if isAdmin() && isValidFodaHistorialSnapshot(request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Gestión Estratégica: Propuestas de cambio de Especialistas para revisión DREP ---
+    match /gestion-estrategica-foda-propuestas/{propuestaId} {
+      allow read: if isEspecialistaOrAbove();
+      allow create: if isEspecialistaOrAbove()
+        && isValidFodaPropuesta(request.resource.data, 20)
+        && request.resource.data.estado == 'pendiente'
+        && (isAdmin() || isFodaDniMatch(request.resource.data.get('autorDni', '')))
+        && isValidPropuestaUgelScope(
+          request.resource.data.get('ugelId', ''),
+          request.resource.data.get('autorDni', '')
+        );
+      allow update: if isAdmin()
+        && isValidFodaPropuesta(request.resource.data, 25)
+        && resource.data.get('estado', '') == 'pendiente'
+        && request.resource.data.estado in ['aprobada', 'rechazada']
+        && areImmutableFieldsUnchanged([
+          'id', 'fodaDocId', 'ugelId', 'autorDni', 'autorRol', 'changes', 'createdAt', 'createdAtIso'
+        ]);
+      allow delete: if isAdmin() || (
+        isEspecialistaOrAbove()
+        && resource != null
+        && resource.data.get('estado', '') == 'pendiente'
+        && isFodaDniMatch(resource.data.get('autorDni', ''))
+      );
+    }
+
+    // --- Gestión Estratégica: Matriz Docente ---
+    function isValidGestionEstrategicaDocente(data) {
+      return data.docenteId == request.auth.uid
+        && data.anio is int
+        && data.filas is map;
+    }
+
+    match /gestion_estrategica_docentes/{docId} {
+      allow read: if isAllowedDomainUser();
+      allow create: if isAllowedDomainUser()
+        && isValidGestionEstrategicaDocente(request.resource.data);
+      allow update: if isAllowedDomainUser()
+        && resource.data.docenteId == request.auth.uid
+        && isValidGestionEstrategicaDocente(request.resource.data);
+      allow delete: if false;
     }
 
     // --- Colecciones exclusivas de Admin / internas / desarrollo ---

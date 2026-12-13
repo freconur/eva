@@ -544,6 +544,12 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
     });
   }, [preguntas, colVisibility.showPreguntas, colVisibility.preguntasVisibles]);
 
+  // Columnas placeholder de preguntas para mostrar un skeleton completo en la primera carga
+  const skeletonPlaceholderQuestions = useMemo(
+    () => (loading && colVisibility.showPreguntas && visiblePreguntas.length === 0 ? [1, 2, 3, 4] : []),
+    [loading, colVisibility.showPreguntas, visiblePreguntas.length]
+  );
+
   // Total de columnas para colSpan de celdas de carga y vacío
   const totalTableColumns = useMemo(() => {
     let count = 2; // N° + UGEL
@@ -551,7 +557,9 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
       if (colVisibility.showRc) count += activeStagesCount;
       if (colVisibility.showPuntaje) count += activeStagesCount;
       if (colVisibility.showNiveles) count += activeStagesCount;
-      if (colVisibility.showPreguntas) count += visiblePreguntas.length * activeStagesCount;
+      if (colVisibility.showPreguntas) {
+        count += (visiblePreguntas.length + skeletonPlaceholderQuestions.length) * activeStagesCount;
+      }
     }
     return count;
   }, [
@@ -561,6 +569,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
     colVisibility.showNiveles,
     colVisibility.showPreguntas,
     visiblePreguntas.length,
+    skeletonPlaceholderQuestions.length,
   ]);
 
   // Indicador de personalización activa
@@ -1129,7 +1138,7 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
       </div>
 
       {/* Contenedor con Scroll de la Tabla */}
-      <div className={styles.tableScroll}>
+      <div className={styles.tableScroll} aria-busy={loading}>
         <table className={styles.table}>
           <thead>
             {/* Fila 1: Cabeceras principales agrupadas */}
@@ -1192,6 +1201,17 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
                     </th>
                   );
                 })}
+              {colVisibility.showPreguntas &&
+                activeStagesCount > 0 &&
+                skeletonPlaceholderQuestions.map((n) => (
+                  <th
+                    key={`q-skel-group-${n}`}
+                    colSpan={activeStagesCount}
+                    className={`${styles.thGroup} ${styles.groupQuestion}`}
+                  >
+                    <span className="inline-block h-3.5 w-8 rounded bg-slate-200/80 animate-pulse" />
+                  </th>
+                ))}
             </tr>
 
             {/* Fila 2: Sub-cabeceras de etapas (EDI, EP1, EP2, EP3, EP4...) */}
@@ -1258,6 +1278,19 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
                     </React.Fragment>
                   );
                 })}
+              {colVisibility.showPreguntas &&
+                skeletonPlaceholderQuestions.map((n) => (
+                  <React.Fragment key={`sub-q-skel-wrap-${n}`}>
+                    {activeStages.map((etapa) => (
+                      <th
+                        key={`sub-q-skel-${n}-${etapa}`}
+                        className={`${styles.thSub} ${getEtapaClass(etapa)}`}
+                      >
+                        {getEtapaCode(etapa)}
+                      </th>
+                    ))}
+                  </React.Fragment>
+                ))}
             </tr>
 
             {/* Fila Opcional: Promedio Regional (oculta cuando se visualiza una única UGEL) */}
@@ -1388,14 +1421,84 @@ export const TablaMatrizComparativa: React.FC<TablaMatrizComparativaProps> = ({
 
           <tbody>
             {loading ? (
-              <tr>
-                <td colSpan={totalTableColumns} className={styles.loadingCell}>
-                  <div className={styles.loadingState}>
-                    <RiLoader4Line className="animate-spin" />
-                    <span>Cargando y sincronizando datos de las evaluaciones...</span>
-                  </div>
-                </td>
-              </tr>
+              Array.from({ length: isSingleUgelView ? 1 : 8 }).map((_, rowIdx) => (
+                <tr key={`skeleton-row-${rowIdx}`} className={styles.bodyRow} aria-hidden="true">
+                  <td className={`${styles.tdFixed} ${styles.colIndex}`}>
+                    <span className="inline-block h-3.5 w-4 rounded bg-slate-200 animate-pulse" />
+                  </td>
+                  <td className={`${styles.tdFixed} ${styles.colUgel}`}>
+                    <div
+                      className="h-4 rounded bg-slate-200 animate-pulse"
+                      style={{ width: `${rowIdx % 2 === 0 ? 116 : 92}px` }}
+                    />
+                  </td>
+
+                  {colVisibility.showRc &&
+                    activeStages.map((etapa) => (
+                      <td
+                        key={`skel-rc-${rowIdx}-${etapa}`}
+                        className={`${styles.tdVal} ${getEtapaClass(etapa)}`}
+                      >
+                        <span className="inline-block h-4 w-8 rounded bg-slate-200/90 animate-pulse" />
+                      </td>
+                    ))}
+
+                  {colVisibility.showPuntaje &&
+                    activeStages.map((etapa) => (
+                      <td
+                        key={`skel-pt-${rowIdx}-${etapa}`}
+                        className={`${styles.tdVal} ${getEtapaClass(etapa)}`}
+                      >
+                        <span className="inline-block h-6 w-11 rounded-md bg-slate-200 animate-pulse" />
+                      </td>
+                    ))}
+
+                  {colVisibility.showNiveles &&
+                    activeStages.map((etapa) => (
+                      <td
+                        key={`skel-niv-${rowIdx}-${etapa}`}
+                        className={styles.tdNivelCol}
+                      >
+                        <div className="flex items-center justify-center gap-1">
+                          <span className="inline-block h-5 w-7 rounded bg-emerald-100/80 animate-pulse" />
+                          <span className="inline-block h-5 w-7 rounded bg-amber-100/80 animate-pulse" />
+                          <span className="inline-block h-5 w-7 rounded bg-rose-100/80 animate-pulse" />
+                          <span className="inline-block h-5 w-7 rounded bg-slate-200/80 animate-pulse" />
+                        </div>
+                      </td>
+                    ))}
+
+                  {colVisibility.showPreguntas &&
+                    (visiblePreguntas.length > 0
+                      ? visiblePreguntas.map((p, idx) => {
+                          const order = p.order !== undefined ? Number(p.order) : idx + 1;
+                          return (
+                            <React.Fragment key={`skel-q-${rowIdx}-${order}`}>
+                              {activeStages.map((etapa) => (
+                                <td
+                                  key={`skel-q-${rowIdx}-${order}-${etapa}`}
+                                  className={`${styles.tdVal} ${getEtapaClass(etapa)}`}
+                                >
+                                  <span className="inline-block h-5 w-9 rounded-full bg-slate-200/90 animate-pulse" />
+                                </td>
+                              ))}
+                            </React.Fragment>
+                          );
+                        })
+                      : skeletonPlaceholderQuestions.map((n) => (
+                          <React.Fragment key={`skel-qph-${rowIdx}-${n}`}>
+                            {activeStages.map((etapa) => (
+                              <td
+                                key={`skel-qph-${rowIdx}-${n}-${etapa}`}
+                                className={`${styles.tdVal} ${getEtapaClass(etapa)}`}
+                              >
+                                <span className="inline-block h-5 w-9 rounded-full bg-slate-200/90 animate-pulse" />
+                              </td>
+                            ))}
+                          </React.Fragment>
+                        )))}
+                </tr>
+              ))
             ) : filteredData.length === 0 ? (
               <tr>
                 <td colSpan={totalTableColumns} className={styles.emptyCell}>

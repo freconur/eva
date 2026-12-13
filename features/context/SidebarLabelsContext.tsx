@@ -1,18 +1,33 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/firebase/firebase.config';
 import {
   SidebarLabels,
   SidebarLabelKey,
   DEFAULT_SIDEBAR_LABELS,
+  mergeSidebarLabelsWithLegacy,
 } from '@/features/sidebar/sidebarLabelsConfig';
 import { CustomSidebarItem } from '@/features/sidebar/customSidebarConfig';
+import {
+  SidebarOrderMap,
+  SidebarPlacementsMap,
+  normalizeSidebarOrder,
+  normalizeSidebarPlacements,
+} from '@/features/sidebar/sidebarOrderConfig';
 
 interface SidebarLabelsContextType {
   labels: SidebarLabels;
   getLabel: (key: SidebarLabelKey, fallback?: string) => string;
   updateLabels: (newLabels: Partial<SidebarLabels>) => Promise<void>;
   resetLabels: (keys?: SidebarLabelKey[]) => Promise<void>;
+  sidebarOrder: SidebarOrderMap;
+  sidebarPlacements: SidebarPlacementsMap;
+  updateSidebarOrder: (newOrder: SidebarOrderMap) => Promise<void>;
+  updateSidebarLayout: (
+    newOrder: SidebarOrderMap,
+    newPlacements: SidebarPlacementsMap
+  ) => Promise<void>;
+  resetSidebarOrder: (scopeKeys?: string[]) => Promise<void>;
   customItems: CustomSidebarItem[];
   addCustomItem: (item: Omit<CustomSidebarItem, 'id' | 'createdAt'>) => Promise<CustomSidebarItem>;
   updateCustomItem: (id: string, updates: Partial<CustomSidebarItem>) => Promise<void>;
@@ -25,9 +40,13 @@ const SidebarLabelsContext = createContext<SidebarLabelsContextType | undefined>
 
 const LOCAL_STORAGE_KEY = 'sidebar_labels';
 const LOCAL_STORAGE_CUSTOM_ITEMS_KEY = 'sidebar_custom_items';
+const LOCAL_STORAGE_ORDER_KEY = 'sidebar_order';
+const LOCAL_STORAGE_PLACEMENTS_KEY = 'sidebar_placements';
 
 export const SidebarLabelsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [labels, setLabels] = useState<SidebarLabels>(DEFAULT_SIDEBAR_LABELS);
+  const [sidebarOrder, setSidebarOrder] = useState<SidebarOrderMap>({});
+  const [sidebarPlacements, setSidebarPlacements] = useState<SidebarPlacementsMap>({});
   const [customItems, setCustomItems] = useState<CustomSidebarItem[]>([]);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -40,7 +59,7 @@ export const SidebarLabelsProvider: React.FC<{ children: React.ReactNode }> = ({
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && typeof parsed === 'object') {
-            setLabels((prev) => ({ ...prev, ...parsed }));
+            setLabels(mergeSidebarLabelsWithLegacy(parsed));
           }
         }
       } catch (err) {
@@ -58,6 +77,24 @@ export const SidebarLabelsProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch (err) {
         console.error('Error al leer custom_sidebar_items de localStorage:', err);
       }
+
+      try {
+        const cachedOrder = localStorage.getItem(LOCAL_STORAGE_ORDER_KEY);
+        if (cachedOrder) {
+          setSidebarOrder(normalizeSidebarOrder(JSON.parse(cachedOrder)));
+        }
+      } catch (err) {
+        console.error('Error al leer sidebar_order de localStorage:', err);
+      }
+
+      try {
+        const cachedPlacements = localStorage.getItem(LOCAL_STORAGE_PLACEMENTS_KEY);
+        if (cachedPlacements) {
+          setSidebarPlacements(normalizeSidebarPlacements(JSON.parse(cachedPlacements)));
+        }
+      } catch (err) {
+        console.error('Error al leer sidebar_placements de localStorage:', err);
+      }
     }
   }, []);
 
@@ -70,7 +107,7 @@ export const SidebarLabelsProvider: React.FC<{ children: React.ReactNode }> = ({
         if (docSnap.exists()) {
           const data = docSnap.data();
           if (data && data.sidebarLabels && typeof data.sidebarLabels === 'object') {
-            const merged = { ...DEFAULT_SIDEBAR_LABELS, ...data.sidebarLabels };
+            const merged = mergeSidebarLabelsWithLegacy(data.sidebarLabels);
             setLabels(merged);
             if (typeof window !== 'undefined') {
               try {
@@ -88,6 +125,33 @@ export const SidebarLabelsProvider: React.FC<{ children: React.ReactNode }> = ({
                 localStorage.setItem(LOCAL_STORAGE_CUSTOM_ITEMS_KEY, JSON.stringify(data.customSidebarItems));
               } catch (e) {
                 console.error('Error al guardar customSidebarItems en localStorage:', e);
+              }
+            }
+          }
+
+          if (data && data.sidebarOrder !== undefined) {
+            const normalizedOrder = normalizeSidebarOrder(data.sidebarOrder);
+            setSidebarOrder(normalizedOrder);
+            if (typeof window !== 'undefined') {
+              try {
+                localStorage.setItem(LOCAL_STORAGE_ORDER_KEY, JSON.stringify(normalizedOrder));
+              } catch (e) {
+                console.error('Error al guardar sidebar_order en localStorage:', e);
+              }
+            }
+          }
+
+          if (data && data.sidebarPlacements !== undefined) {
+            const normalizedPlacements = normalizeSidebarPlacements(data.sidebarPlacements);
+            setSidebarPlacements(normalizedPlacements);
+            if (typeof window !== 'undefined') {
+              try {
+                localStorage.setItem(
+                  LOCAL_STORAGE_PLACEMENTS_KEY,
+                  JSON.stringify(normalizedPlacements)
+                );
+              } catch (e) {
+                console.error('Error al guardar sidebar_placements en localStorage:', e);
               }
             }
           }
@@ -211,6 +275,96 @@ function sanitizeForFirestore<T>(data: T): T {
       }
     },
     [labels]
+  );
+
+  // Actualizar orden de menús/submenús en Firestore (actualiza en tiempo real vía onSnapshot)
+  const updateSidebarOrder = useCallback(async (newOrder: SidebarOrderMap) => {
+    setIsSaving(true);
+    try {
+      const brandDocRef = doc(db, 'configuracion', 'branding');
+      const sanitized = sanitizeForFirestore(normalizeSidebarOrder(newOrder));
+      try {
+        await updateDoc(brandDocRef, {
+          sidebarOrder: sanitized,
+          ultimaActualizacion: new Date(),
+        });
+      } catch {
+        await setDoc(
+          brandDocRef,
+          {
+            sidebarOrder: sanitized,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+      }
+      setSidebarOrder(sanitized);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(LOCAL_STORAGE_ORDER_KEY, JSON.stringify(sanitized));
+      }
+    } catch (err) {
+      console.error('Error al actualizar sidebarOrder en Firestore:', err);
+      throw err;
+    } finally {
+      setIsSaving(false);
+    }
+  }, []);
+
+  const updateSidebarLayout = useCallback(
+    async (newOrder: SidebarOrderMap, newPlacements: SidebarPlacementsMap) => {
+      setIsSaving(true);
+      try {
+        const brandDocRef = doc(db, 'configuracion', 'branding');
+        const sanitizedOrder = sanitizeForFirestore(normalizeSidebarOrder(newOrder));
+        const sanitizedPlacements = sanitizeForFirestore(normalizeSidebarPlacements(newPlacements));
+        try {
+          await updateDoc(brandDocRef, {
+            sidebarOrder: sanitizedOrder,
+            sidebarPlacements: sanitizedPlacements,
+            ultimaActualizacion: new Date(),
+          });
+        } catch {
+          await setDoc(
+            brandDocRef,
+            {
+              sidebarOrder: sanitizedOrder,
+              sidebarPlacements: sanitizedPlacements,
+              ultimaActualizacion: new Date(),
+            },
+            { merge: true }
+          );
+        }
+        setSidebarOrder(sanitizedOrder);
+        setSidebarPlacements(sanitizedPlacements);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(LOCAL_STORAGE_ORDER_KEY, JSON.stringify(sanitizedOrder));
+          localStorage.setItem(LOCAL_STORAGE_PLACEMENTS_KEY, JSON.stringify(sanitizedPlacements));
+        }
+      } catch (err) {
+        console.error('Error al actualizar layout del sidebar en Firestore:', err);
+        throw err;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    []
+  );
+
+  const resetSidebarOrder = useCallback(
+    async (scopeKeys?: string[]) => {
+      const nextOrder: SidebarOrderMap = { ...sidebarOrder };
+      if (scopeKeys && scopeKeys.length > 0) {
+        scopeKeys.forEach((k) => {
+          delete nextOrder[k];
+        });
+      } else {
+        Object.keys(nextOrder).forEach((k) => {
+          delete nextOrder[k];
+        });
+      }
+      await updateSidebarOrder(nextOrder);
+    },
+    [sidebarOrder, updateSidebarOrder]
   );
 
   // === MÉTODOS CRUD PARA MENÚS Y SUBMENÚS PERSONALIZADOS ===
@@ -340,6 +494,11 @@ function sanitizeForFirestore<T>(data: T): T {
       getLabel,
       updateLabels,
       resetLabels,
+      sidebarOrder,
+      sidebarPlacements,
+      updateSidebarOrder,
+      updateSidebarLayout,
+      resetSidebarOrder,
       customItems,
       addCustomItem,
       updateCustomItem,
@@ -352,6 +511,11 @@ function sanitizeForFirestore<T>(data: T): T {
       getLabel,
       updateLabels,
       resetLabels,
+      sidebarOrder,
+      sidebarPlacements,
+      updateSidebarOrder,
+      updateSidebarLayout,
+      resetSidebarOrder,
       customItems,
       addCustomItem,
       updateCustomItem,
@@ -378,6 +542,11 @@ export const useSidebarLabels = (): SidebarLabelsContextType => {
         fallback !== undefined ? fallback : DEFAULT_SIDEBAR_LABELS[key] || '',
       updateLabels: async () => {},
       resetLabels: async () => {},
+      sidebarOrder: {},
+      sidebarPlacements: {},
+      updateSidebarOrder: async () => {},
+      updateSidebarLayout: async () => {},
+      resetSidebarOrder: async () => {},
       customItems: [],
       addCustomItem: async () => ({} as any),
       updateCustomItem: async () => {},

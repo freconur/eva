@@ -15,6 +15,7 @@ import ModalTipoGestion from '@/modals/ModalTipoGestion'
 import ModalConfigurarPerfilDirector, { isDirectorProfileIncomplete } from '@/modals/ModalConfigurarPerfilDirector'
 import ModalConfigurarSeguridad from '@/modals/ModalConfigurarSeguridad'
 import ModalConfigurarDistrito from '@/modals/ModalConfigurarDistrito'
+import DrepWhatsNewModal from '../common/DrepWhatsNewModal'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '@/firebase/firebase.config'
 import { RiArrowGoBackLine } from 'react-icons/ri'
@@ -290,6 +291,7 @@ const LayoutMenu = ({ children }: Props) => {
 
   const hasSidebar = Boolean(currentUserData.perfil?.rol && router.pathname !== '/login' && !router.pathname.startsWith('/descargar-ficha'));
   const isFullScreenPage = router.pathname === '/admin/pruebas' || router.pathname === '/login' || router.pathname.startsWith('/descargar-ficha');
+  const isDrepAdmin = Number(currentUserData.perfil?.rol ?? currentUserData.rol) === 4;
 
   return (
     <div className={`${styles.container} ${hasSidebar ? styles.withSidebar : ''} ${isSidebarCollapsed ? styles.collapsedSidebar : ''}`}>
@@ -338,6 +340,18 @@ const LayoutMenu = ({ children }: Props) => {
         isDirectorProfileIncomplete(currentUserData) &&
         router.pathname !== '/login' && (
           <ModalConfigurarPerfilDirector currentUserData={currentUserData} />
+      )}
+
+      {/* Modal informativo de novedades de versión para DREP */}
+      {!isAuditing &&
+        !isDemoActive &&
+        isDrepAdmin &&
+        router.pathname !== '/login' &&
+        !router.pathname.startsWith('/descargar-ficha') && (
+          <DrepWhatsNewModal
+            isDrepUser={true}
+            userDni={currentUserData.dni}
+          />
       )}
     </div>
   )

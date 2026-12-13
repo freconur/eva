@@ -6,6 +6,13 @@ import {
   CustomItemRole, 
   renderCustomSidebarIcon 
 } from '@/features/sidebar/customSidebarConfig';
+import {
+  SidebarConfigurableRole,
+  SidebarOrderMap,
+  SidebarPlacementsMap,
+  getResolvedItemsForScope,
+  sortItemsByOrder,
+} from '@/features/sidebar/sidebarOrderConfig';
 import { RiExternalLinkLine } from 'react-icons/ri';
 import { IoIosArrowDown } from 'react-icons/io';
 import styles from './sidebar.module.css';
@@ -16,6 +23,10 @@ interface Props {
   customItems: CustomSidebarItem[];
   isSubmenu?: boolean;
   asMenuItem?: boolean; // Si es true, renderiza como <li className={styles.menuItem}> para usar dentro de <ul className={styles.menuList}>
+  onlyItemId?: string; // Si se indica, renderiza únicamente ese ítem personalizado (para mezclar orden con menús nativos)
+  sidebarOrder?: SidebarOrderMap;
+  sidebarPlacements?: SidebarPlacementsMap;
+  renderSubmenuItems?: (parentId: string) => React.ReactNode;
 }
 
 export const CustomSidebarRenderer: React.FC<Props> = ({
@@ -24,6 +35,10 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
   customItems,
   isSubmenu = false,
   asMenuItem = true,
+  onlyItemId,
+  sidebarOrder,
+  sidebarPlacements,
+  renderSubmenuItems,
 }) => {
   const router = useRouter();
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({});
@@ -36,16 +51,39 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
   };
 
   // Filtrar items que correspondan al rol (o 'all') y al parentId especificado
-  const filtered = customItems
+  const baseFiltered = customItems
     .filter((item) => {
       const roleMatch = item.role === role || item.role === 'all';
       if (!roleMatch) return false;
+      // Cuando onlyItemId está definido, el llamador ya resolvió su ubicación efectiva
+      if (onlyItemId) {
+        return item.id === onlyItemId;
+      }
       if (parentId) {
         return item.parentId === parentId;
       }
       return !item.parentId; // nivel superior
     })
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  const hasChildrenForItem = (itemId: string): boolean => {
+    if (role !== 'all' && sidebarPlacements) {
+      return (
+        getResolvedItemsForScope(role as SidebarConfigurableRole, `sub:${itemId}`, {
+          customItems,
+          sidebarOrder,
+          sidebarPlacements,
+        }).length > 0
+      );
+    }
+    return customItems.some(
+      (c) => (c.role === role || c.role === 'all') && c.parentId === itemId
+    );
+  };
+
+  const filtered = parentId
+    ? sortItemsByOrder(baseFiltered, sidebarOrder?.[`sub:${parentId}`])
+    : baseFiltered;
 
   if (filtered.length === 0) return null;
 
@@ -110,10 +148,7 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
     return (
       <>
         {filtered.map((item) => {
-          const children = customItems.filter(
-            (c) => (c.role === role || c.role === 'all') && c.parentId === item.id
-          );
-          const hasChildren = children.length > 0;
+          const hasChildren = hasChildrenForItem(item.id);
           const isNoRoute = item.targetType === 'none' || !item.route || item.route.trim() === '' || item.route === '#';
           const isInternal = item.targetType === 'internal' && !isNoRoute;
           const isActive = isInternal && router.pathname === item.route;
@@ -140,12 +175,18 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
                 </div>
                 <ul className={`${styles.submenu} ${isOpen ? styles.show : ''}`}>
                   <li className={styles.flyoutHeader}>{item.label}</li>
-                  <CustomSidebarRenderer
-                    role={role}
-                    parentId={item.id}
-                    customItems={customItems}
-                    isSubmenu={true}
-                  />
+                  {renderSubmenuItems ? (
+                    renderSubmenuItems(item.id)
+                  ) : (
+                    <CustomSidebarRenderer
+                      role={role}
+                      parentId={item.id}
+                      customItems={customItems}
+                      isSubmenu={true}
+                      sidebarOrder={sidebarOrder}
+                      sidebarPlacements={sidebarPlacements}
+                    />
+                  )}
                 </ul>
               </li>
             );
@@ -203,10 +244,7 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
   return (
     <>
       {filtered.map((item) => {
-        const children = customItems.filter(
-          (c) => (c.role === role || c.role === 'all') && c.parentId === item.id
-        );
-        const hasChildren = children.length > 0;
+        const hasChildren = hasChildrenForItem(item.id);
         const isNoRoute = item.targetType === 'none' || !item.route || item.route.trim() === '' || item.route === '#';
         const isInternal = item.targetType === 'internal' && !isNoRoute;
         const isActive = isInternal && router.pathname === item.route;
@@ -233,12 +271,18 @@ export const CustomSidebarRenderer: React.FC<Props> = ({
               </div>
               <ul className={`${styles.submenu} ${isOpen ? styles.show : ''}`}>
                 <li className={styles.flyoutHeader}>{item.label}</li>
-                <CustomSidebarRenderer
-                  role={role}
-                  parentId={item.id}
-                  customItems={customItems}
-                  isSubmenu={true}
-                />
+                {renderSubmenuItems ? (
+                  renderSubmenuItems(item.id)
+                ) : (
+                  <CustomSidebarRenderer
+                    role={role}
+                    parentId={item.id}
+                    customItems={customItems}
+                    isSubmenu={true}
+                    sidebarOrder={sidebarOrder}
+                    sidebarPlacements={sidebarPlacements}
+                  />
+                )}
               </ul>
             </div>
           );

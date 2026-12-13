@@ -20,17 +20,24 @@ const Login = () => {
   const [showRecoverModal, setShowRecoverModal] = useState(false)
 
   useEffect(() => {
-    onAuthStateChanged(auth, (user) => {
-      if (user) {
-        if (currentUserData.perfil?.rol === 1) router.push('/mi-cuenta')
-        if (currentUserData.perfil?.rol === 2) router.push('/mi-cuenta')
-        if (currentUserData.perfil?.rol === 3) router.push('/mi-cuenta')
-        if (currentUserData.perfil?.rol === 4) router.push('/mi-cuenta')
-        if (currentUserData.perfil?.rol === 5) router.push('/mi-cuenta')
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user && currentUserData.perfil?.rol) {
+        const redirectParam = router.query.redirect;
+        const safeRedirect =
+          typeof redirectParam === 'string' &&
+          redirectParam.startsWith('/') &&
+          !redirectParam.startsWith('//')
+            ? redirectParam
+            : '/mi-cuenta';
+
+        if ([1, 2, 3, 4, 5].includes(currentUserData.perfil.rol)) {
+          router.push(safeRedirect);
+        }
       }
-    })
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUserData.perfil?.rol, loaderLogin, warningLogin])
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUserData.perfil?.rol, loaderLogin, warningLogin, router.query.redirect])
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()

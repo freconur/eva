@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
 import { db } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import { buildCampanasFromDoc, MatrizCampana } from '@/features/hooks/useMatrizResultados';
 import { DEFAULT_CAMPANA_ID } from '@/features/utils/matrizCampanasUtils';
 import { ROLES } from '@/features/utils/permissions';
+import {
+  useGlobalContext,
+  useGlobalContextDispatch,
+} from '@/features/context/GlolbalContext';
+import { AppAction } from '@/features/actions/appAction';
+import { Category } from '@/features/types/types';
+import {
+  CATEGORIAS_CACHE_KEY,
+  DEFAULT_CATALOG_TTL_MS,
+  readCatalogCache,
+  writeCatalogCache,
+} from '@/features/utils/evaluacionesCache';
 import {
   NivelEducativoId,
   MatrizNivelesConfig,
@@ -15,6 +27,20 @@ const CONFIG_COLLECTION = 'configuracion';
 const CONFIG_DOC_ID = 'gestionEstrategica';
 
 export type GestionEstrategicaRolKey = 'especialista' | 'director' | 'docente';
+
+export interface IndicadoresRol {
+  director: string;
+  docente: string;
+  especialista?: string;
+}
+
+export interface IndicadoresCampana {
+  director: string;
+  docente: string;
+  especialista?: string;
+  porCategoria?: Record<string, IndicadoresRol>;
+  porGradoCategoria?: Record<string, IndicadoresRol>;
+}
 
 export interface GestionEstrategicaAccesoConfig {
   enabled: boolean;
@@ -66,6 +92,7 @@ export const canUserAccessGestionEstrategica = (
   acceso: GestionEstrategicaAccesoConfig,
   userNiveles?: NivelEducativoId[] | null
 ): boolean => {
+  if (process.env.NODE_ENV === 'development') return true;
   const numericRol = Number(rol);
   if (numericRol === ROLES.ADMIN) return true;
   if (!acceso.enabled) return false;
@@ -90,16 +117,64 @@ export const canUserAccessGestionEstrategica = (
 };
 
 export const useGestionEstrategicaConfig = () => {
+  const { categorias } = useGlobalContext();
+  const dispatch = useGlobalContextDispatch();
   const [campanas, setCampanas] = useState<MatrizCampana[]>([]);
   const [campanasVisiblesDirector, setCampanasVisiblesDirector] = useState<string[]>([
+    DEFAULT_CAMPANA_ID,
+  ]);
+  const [campanasVisiblesEspecialista, setCampanasVisiblesEspecialista] = useState<string[]>([
+    DEFAULT_CAMPANA_ID,
+  ]);
+  const [campanasVisiblesDocente, setCampanasVisiblesDocente] = useState<string[]>([
     DEFAULT_CAMPANA_ID,
   ]);
   const [accesoConfig, setAccesoConfig] = useState<GestionEstrategicaAccesoConfig>(
     DEFAULT_GESTION_ESTRATEGICA_ACCESO
   );
+  const [indicadoresPorCampana, setIndicadoresPorCampana] = useState<
+    Record<string, IndicadoresCampana>
+  >({});
   const [loadingMatrizDoc, setLoadingMatrizDoc] = useState(true);
   const [loadingConfigDoc, setLoadingConfigDoc] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Asegurar que las categorías reales de Firestore estén cargadas en GlobalContext
+  // para no depender del arreglo estático de respaldo en Gestión Estratégica.
+  useEffect(() => {
+    if (typeof dispatch !== 'function') return;
+    if (Array.isArray(categorias) && categorias.length > 0) return;
+
+    const cached = readCatalogCache<Category[]>(
+      CATEGORIAS_CACHE_KEY,
+      DEFAULT_CATALOG_TTL_MS
+    );
+    if (Array.isArray(cached) && cached.length > 0) {
+      dispatch({ type: AppAction.CATEGORIAS, payload: cached });
+      return;
+    }
+
+    let cancelled = false;
+    getDocs(query(collection(db, 'categorias'), orderBy('id')))
+      .then((snap) => {
+        if (cancelled || snap.empty) return;
+        const categoriasList: Category[] = [];
+        snap.forEach((d) => {
+          categoriasList.push({ ...(d.data() as Category), docId: d.id });
+        });
+        if (categoriasList.length > 0) {
+          dispatch({ type: AppAction.CATEGORIAS, payload: categoriasList });
+          writeCatalogCache(CATEGORIAS_CACHE_KEY, categoriasList);
+        }
+      })
+      .catch((error) => {
+        console.warn('No se pudo cargar catálogo dinámico de categorías:', error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [categorias, dispatch]);
 
   useEffect(() => {
     const matrizRef = doc(db, 'configuraciones', 'matriz_resultados');
@@ -123,15 +198,71 @@ export const useGestionEstrategicaConfig = () => {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          if (Array.isArray(data.campanasVisiblesDirector)) {
-            setCampanasVisiblesDirector(data.campanasVisiblesDirector.map(String));
-          } else {
-            setCampanasVisiblesDirector([DEFAULT_CAMPANA_ID]);
-          }
+          const dirVisibles = Array.isArray(data.campanasVisiblesDirector)
+            ? data.campanasVisiblesDirector.map(String)
+            : [DEFAULT_CAMPANA_ID];
+          setCampanasVisiblesDirector(dirVisibles);
+          setCampanasVisiblesEspecialista(
+            Array.isArray(data.campanasVisiblesEspecialista)
+              ? data.campanasVisiblesEspecialista.map(String)
+              : dirVisibles
+          );
+          setCampanasVisiblesDocente(
+            Array.isArray(data.campanasVisiblesDocente)
+              ? data.campanasVisiblesDocente.map(String)
+              : dirVisibles
+          );
           setAccesoConfig(normalizeAccesoConfig(data.acceso));
+          const rawIndicadores = data.indicadoresPorCampana;
+          if (rawIndicadores && typeof rawIndicadores === 'object') {
+            const normalized: Record<string, IndicadoresCampana> = {};
+            Object.entries(rawIndicadores).forEach(([campId, val]: [string, any]) => {
+              if (val && typeof val === 'object') {
+                const porCategoria: Record<string, IndicadoresRol> = {};
+                if (val.porCategoria && typeof val.porCategoria === 'object') {
+                  Object.entries(val.porCategoria).forEach(([catId, catVal]: [string, any]) => {
+                    if (catVal && typeof catVal === 'object') {
+                      porCategoria[catId] = {
+                        director: typeof catVal.director === 'string' ? catVal.director : '',
+                        docente: typeof catVal.docente === 'string' ? catVal.docente : '',
+                        especialista:
+                          typeof catVal.especialista === 'string' ? catVal.especialista : '',
+                      };
+                    }
+                  });
+                }
+                const porGradoCategoria: Record<string, IndicadoresRol> = {};
+                if (val.porGradoCategoria && typeof val.porGradoCategoria === 'object') {
+                  Object.entries(val.porGradoCategoria).forEach(([gcKey, gcVal]: [string, any]) => {
+                    if (gcVal && typeof gcVal === 'object') {
+                      porGradoCategoria[gcKey] = {
+                        director: typeof gcVal.director === 'string' ? gcVal.director : '',
+                        docente: typeof gcVal.docente === 'string' ? gcVal.docente : '',
+                        especialista:
+                          typeof gcVal.especialista === 'string' ? gcVal.especialista : '',
+                      };
+                    }
+                  });
+                }
+                normalized[campId] = {
+                  director: typeof val.director === 'string' ? val.director : '',
+                  docente: typeof val.docente === 'string' ? val.docente : '',
+                  especialista: typeof val.especialista === 'string' ? val.especialista : '',
+                  porCategoria,
+                  porGradoCategoria,
+                };
+              }
+            });
+            setIndicadoresPorCampana(normalized);
+          } else {
+            setIndicadoresPorCampana({});
+          }
         } else {
           setCampanasVisiblesDirector([DEFAULT_CAMPANA_ID]);
+          setCampanasVisiblesEspecialista([DEFAULT_CAMPANA_ID]);
+          setCampanasVisiblesDocente([DEFAULT_CAMPANA_ID]);
           setAccesoConfig(DEFAULT_GESTION_ESTRATEGICA_ACCESO);
+          setIndicadoresPorCampana({});
         }
         setLoadingConfigDoc(false);
       },
@@ -152,9 +283,48 @@ export const useGestionEstrategicaConfig = () => {
     return campanas.filter((c) => allowedSet.has(c.id));
   }, [campanas, campanasVisiblesDirector]);
 
-  const toggleCampanaDirector = useCallback(
-    async (campanaId: string, enabled: boolean): Promise<boolean> => {
-      const prev = campanasVisiblesDirector;
+  const campanasHabilitadasParaEspecialista = useMemo(() => {
+    const allowedSet = new Set(campanasVisiblesEspecialista);
+    return campanas.filter((c) => allowedSet.has(c.id));
+  }, [campanas, campanasVisiblesEspecialista]);
+
+  const campanasHabilitadasParaDocente = useMemo(() => {
+    const allowedSet = new Set(campanasVisiblesDocente);
+    return campanas.filter((c) => allowedSet.has(c.id));
+  }, [campanas, campanasVisiblesDocente]);
+
+  const campanaVisibilityByRole = useMemo(
+    () => ({
+      director: {
+        field: 'campanasVisiblesDirector',
+        label: 'Director',
+        list: campanasVisiblesDirector,
+        setter: setCampanasVisiblesDirector,
+      },
+      especialista: {
+        field: 'campanasVisiblesEspecialista',
+        label: 'Especialista',
+        list: campanasVisiblesEspecialista,
+        setter: setCampanasVisiblesEspecialista,
+      },
+      docente: {
+        field: 'campanasVisiblesDocente',
+        label: 'Docente',
+        list: campanasVisiblesDocente,
+        setter: setCampanasVisiblesDocente,
+      },
+    }),
+    [campanasVisiblesDirector, campanasVisiblesEspecialista, campanasVisiblesDocente]
+  );
+
+  const toggleCampanaRol = useCallback(
+    async (
+      rolKey: GestionEstrategicaRolKey,
+      campanaId: string,
+      enabled: boolean
+    ): Promise<boolean> => {
+      const cfg = campanaVisibilityByRole[rolKey];
+      const prev = cfg.list;
       const nextSet = new Set(prev);
       if (enabled) {
         nextSet.add(campanaId);
@@ -163,33 +333,82 @@ export const useGestionEstrategicaConfig = () => {
       }
       const nextList = Array.from(nextSet);
 
-      setCampanasVisiblesDirector(nextList);
+      cfg.setter(nextList);
       setIsSaving(true);
       try {
         await setDoc(
           doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID),
           {
-            campanasVisiblesDirector: nextList,
+            [cfg.field]: nextList,
             ultimaActualizacion: new Date(),
           },
           { merge: true }
         );
         toast.success(
           enabled
-            ? 'Campaña habilitada para Gestión Estratégica del Director'
-            : 'Campaña ocultada para Gestión Estratégica del Director'
+            ? `Campaña habilitada para Gestión Estratégica del ${cfg.label}`
+            : `Campaña ocultada para Gestión Estratégica del ${cfg.label}`
         );
         return true;
       } catch (error) {
-        console.error('Error al guardar campañas visibles para director:', error);
-        setCampanasVisiblesDirector(prev);
+        console.error(`Error al guardar campañas visibles para ${rolKey}:`, error);
+        cfg.setter(prev);
         toast.error('No se pudo actualizar la configuración de campañas');
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [campanasVisiblesDirector]
+    [campanaVisibilityByRole]
+  );
+
+  const setCampanasVisiblesRolBulk = useCallback(
+    async (
+      rolKey: GestionEstrategicaRolKey,
+      nextIds: string[],
+      successMsg?: string
+    ): Promise<boolean> => {
+      const cfg = campanaVisibilityByRole[rolKey];
+      const prev = cfg.list;
+      const nextList = Array.from(new Set(nextIds));
+
+      cfg.setter(nextList);
+      setIsSaving(true);
+      try {
+        await setDoc(
+          doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID),
+          {
+            [cfg.field]: nextList,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+        toast.success(
+          successMsg || `Visibilidad de campañas para ${cfg.label} actualizada exitosamente`
+        );
+        return true;
+      } catch (error) {
+        console.error(`Error al actualizar campañas visibles en lote (${rolKey}):`, error);
+        cfg.setter(prev);
+        toast.error('No se pudo actualizar la visibilidad de las campañas');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [campanaVisibilityByRole]
+  );
+
+  const toggleCampanaDirector = useCallback(
+    async (campanaId: string, enabled: boolean): Promise<boolean> =>
+      toggleCampanaRol('director', campanaId, enabled),
+    [toggleCampanaRol]
+  );
+
+  const setCampanasVisiblesDirectorBulk = useCallback(
+    async (nextIds: string[], successMsg?: string): Promise<boolean> =>
+      setCampanasVisiblesRolBulk('director', nextIds, successMsg),
+    [setCampanasVisiblesRolBulk]
   );
 
   const persistAcceso = useCallback(
@@ -283,16 +502,84 @@ export const useGestionEstrategicaConfig = () => {
     [accesoConfig, persistAcceso]
   );
 
+  const saveIndicadoresCampana = useCallback(
+    async (campanaId: string, indicadores: IndicadoresCampana): Promise<boolean> => {
+      const prev = indicadoresPorCampana;
+      const cleanPorCategoria: Record<string, IndicadoresRol> = {};
+      if (indicadores.porCategoria && typeof indicadores.porCategoria === 'object') {
+        Object.entries(indicadores.porCategoria).forEach(([catId, catVal]) => {
+          cleanPorCategoria[catId] = {
+            director: (catVal?.director || '').trim(),
+            docente: (catVal?.docente || '').trim(),
+            especialista: (catVal?.especialista || '').trim(),
+          };
+        });
+      }
+      const cleanPorGradoCategoria: Record<string, IndicadoresRol> = {};
+      if (indicadores.porGradoCategoria && typeof indicadores.porGradoCategoria === 'object') {
+        Object.entries(indicadores.porGradoCategoria).forEach(([gcKey, gcVal]) => {
+          cleanPorGradoCategoria[gcKey] = {
+            director: (gcVal?.director || '').trim(),
+            docente: (gcVal?.docente || '').trim(),
+            especialista: (gcVal?.especialista || '').trim(),
+          };
+        });
+      }
+      const cleanIndicadores: IndicadoresCampana = {
+        director: (indicadores.director || '').trim(),
+        docente: (indicadores.docente || '').trim(),
+        especialista: (indicadores.especialista || '').trim(),
+        porCategoria: cleanPorCategoria,
+        porGradoCategoria: cleanPorGradoCategoria,
+      };
+      const next = {
+        ...prev,
+        [campanaId]: cleanIndicadores,
+      };
+      setIndicadoresPorCampana(next);
+      setIsSaving(true);
+      try {
+        await setDoc(
+          doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID),
+          {
+            indicadoresPorCampana: next,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+        toast.success('Indicadores de campaña guardados exitosamente');
+        return true;
+      } catch (error) {
+        console.error('Error al guardar indicadores por campaña:', error);
+        setIndicadoresPorCampana(prev);
+        toast.error('No se pudieron guardar los indicadores de la campaña');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [indicadoresPorCampana]
+  );
+
   return {
     campanas,
     campanasVisiblesDirector,
+    campanasVisiblesEspecialista,
+    campanasVisiblesDocente,
     campanasHabilitadasParaDirector,
+    campanasHabilitadasParaEspecialista,
+    campanasHabilitadasParaDocente,
     accesoConfig,
+    indicadoresPorCampana,
     loading: loadingMatrizDoc || loadingConfigDoc,
     isSaving,
     toggleCampanaDirector,
+    setCampanasVisiblesDirectorBulk,
+    toggleCampanaRol,
+    setCampanasVisiblesRolBulk,
     toggleGlobalEnabled,
     toggleRolAcceso,
     toggleRolNivelAcceso,
+    saveIndicadoresCampana,
   };
 };

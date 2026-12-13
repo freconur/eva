@@ -1117,13 +1117,39 @@ export const PanelVisualizacionesMatriz: React.FC<PanelVisualizacionesMatrizProp
       </div>
 
       {/* Área con scroll para el contenido de los gráficos y tablas */}
-      <div className={styles.vizScrollArea}>
+      <div className={styles.vizScrollArea} aria-busy={loading}>
         {loading ? (
-        <div className={styles.loadingBox}>
-          <RiLoader4Line className="animate-spin text-3xl" />
-          <span>Calculando visualizaciones pedagógicas...</span>
-        </div>
-      ) : data.length === 0 ? (
+          <div className="space-y-5 p-2 sm:p-4" aria-hidden="true">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 animate-pulse"
+                >
+                  <div className="h-3 w-24 rounded bg-slate-200" />
+                  <div className="h-7 w-16 rounded bg-slate-200" />
+                  <div className="h-2.5 w-32 rounded bg-slate-100" />
+                </div>
+              ))}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3.5 animate-pulse">
+              <div className="flex items-center justify-between">
+                <div className="h-4 w-48 rounded bg-slate-200" />
+                <div className="h-4 w-24 rounded bg-slate-100" />
+              </div>
+              {[0, 1, 2, 3, 4, 5].map((row) => (
+                <div key={row} className="flex items-center gap-3">
+                  <div className="h-3.5 w-28 rounded bg-slate-200 shrink-0" />
+                  <div className="h-6 flex-1 rounded-lg bg-slate-100 overflow-hidden flex gap-1">
+                    <div className="h-full w-1/3 bg-emerald-100/80" />
+                    <div className="h-full w-1/4 bg-amber-100/80" />
+                    <div className="h-full w-1/5 bg-rose-100/80" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : data.length === 0 ? (
         <div className="py-12 text-center text-slate-500 text-sm">
           No hay evaluaciones asignadas o resultados para este grado y categoría.
         </div>

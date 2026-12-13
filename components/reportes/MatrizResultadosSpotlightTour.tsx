@@ -1,7 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useMemo } from 'react';
 import {
-  MdClose,
   MdAutoAwesome,
   MdCampaign,
   MdAddCircleOutline,
@@ -11,11 +9,13 @@ import {
   MdFilterList,
   MdTableChart,
   MdCheckCircle,
-  MdChevronRight,
-  MdChevronLeft,
-  MdLightbulb,
-  MdTouchApp,
+  MdEdit,
+  MdSearch,
 } from 'react-icons/md';
+import {
+  FeatureTourSpotlight,
+  FeatureTourStep,
+} from '@/components/onboarding/FeatureTourSpotlight';
 
 export const MATRIZ_ONBOARDING_STORAGE_KEY = 'eva_onboarding_matriz_resultados_v1';
 
@@ -27,19 +27,6 @@ export interface MatrizResultadosSpotlightTourProps {
   setMainViewMode: (mode: 'configuracion' | 'tabla' | 'graficos') => void;
 }
 
-interface TourStep {
-  target?: string;
-  title: string;
-  badge: string;
-  badgeColor: string;
-  icon: React.ReactNode;
-  instruction: string;
-  whatItDoes: string;
-  pointerText?: string;
-  preferredPosition?: 'top' | 'bottom' | 'left' | 'right';
-  actionBefore?: () => void;
-}
-
 const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps> = ({
   isOpen,
   onClose,
@@ -47,25 +34,19 @@ const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps
   mainViewMode,
   setMainViewMode,
 }) => {
-  const [currentStep, setCurrentStep] = useState<number>(0);
-  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
-  const [mounted, setMounted] = useState<boolean>(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const tourSteps: TourStep[] = useMemo(() => {
-    const steps: TourStep[] = [
+  const tourSteps: FeatureTourStep[] = useMemo(() => {
+    const steps: FeatureTourStep[] = [
       {
+        id: 'bienvenida',
         title: 'Bienvenido a Matriz de Resultados',
-        badge: '✨ GUÍA RÁPIDA',
+        badge: 'GUÍA INTERACTIVA',
         badgeColor: '#4f46e5',
         icon: <MdAutoAwesome style={{ color: '#4f46e5' }} />,
+        actionHint: 'Recorrido paso a paso con cursor guía',
         instruction:
-          'Aquí puedes organizar campañas de evaluación, vincular pruebas a cada etapa longitudinal (EDI, EP1, EP2...) y comparar resultados entre etapas.',
+          'En este módulo comparas el progreso real de tus estudiantes etapa por etapa (EDI, EP1, EP2...) por grado, área y campaña.',
         whatItDoes:
-          'En los siguientes pasos te mostraremos para qué sirve el selector de Campaña, los demás dropdowns y cada botón principal.',
+          'El cursor te mostrará exactamente dónde hacer clic en cada herramienta para configurar campañas, buscar resultados y analizar gráficos.',
         actionBefore: () => {
           if (isAdminMatriz && mainViewMode !== 'configuracion') {
             setMainViewMode('configuracion');
@@ -73,20 +54,22 @@ const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps
         },
       },
       {
+        id: 'tabs',
         target: 'tour-matriz-tabs',
         title: 'Pestañas Principales de Vista',
-        badge: '📑 NAVEGACIÓN',
+        badge: 'NAVEGACIÓN',
         badgeColor: '#2563eb',
         icon: <MdTableChart style={{ color: '#2563eb' }} />,
-        pointerText: '👆 Alterna entre vistas aquí',
+        actionHint: 'Alterna entre preparar o analizar resultados',
+        pointerText: 'Cambia de vista aquí',
         instruction:
           isAdminMatriz
-            ? 'Usa estas pestañas para pasar de Configuración a la Tabla Comparativa o a los Gráficos y Visualizaciones.'
-            : 'Usa estas pestañas para alternar entre la Tabla Comparativa y los Gráficos y Visualizaciones.',
+            ? 'Usa estas pestañas para ir de Configuración a la Tabla Comparativa o a los Gráficos y Visualizaciones (7 vistas).'
+            : 'Usa estas pestañas para alternar entre la Tabla Comparativa por ítem y los Gráficos y Visualizaciones.',
         whatItDoes:
           isAdminMatriz
-            ? 'En Configuración defines qué evaluaciones integran cada campaña; en Tabla y Gráficos analizas el avance entre etapas.'
-            : 'Cada pestaña muestra los resultados longitudinales de la campaña, grado y área que elijas.',
+            ? 'En Configuración defines las evaluaciones por etapa; en Tabla y Gráficos consultas y comparas el desempeño.'
+            : 'Te permite pasar al instante del detalle por pregunta a los gráficos comparativos.',
         preferredPosition: 'bottom',
       },
     ];
@@ -94,80 +77,108 @@ const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps
     if (isAdminMatriz) {
       steps.push(
         {
+          id: 'titulo-editable',
+          target: 'tour-matriz-title',
+          title: 'Título Personalizable (DREP)',
+          badge: 'PERSONALIZACIÓN',
+          badgeColor: '#0284c7',
+          icon: <MdEdit style={{ color: '#0284c7' }} />,
+          actionHint: 'Haz clic en el lápiz para renombrar',
+          pointerText: 'Edita el título aquí',
+          instruction:
+            'El perfil DREP puede personalizar el título de este módulo con el ícono de lápiz y guardarlo en tiempo real.',
+          whatItDoes:
+            'Todos los usuarios (administradores y especialistas autorizados) verán el título institucional actualizado.',
+          preferredPosition: 'bottom',
+          actionBefore: () => {
+            if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
+          },
+        },
+        {
+          id: 'campana-select',
           target: 'tour-matriz-campana-select',
           title: 'Dropdown de Campaña Independiente',
-          badge: '📣 CAMPAÑA',
+          badge: 'CAMPAÑA',
           badgeColor: '#4f46e5',
           icon: <MdCampaign style={{ color: '#4f46e5' }} />,
-          pointerText: '👆 Selecciona la campaña',
+          actionHint: 'Elige qué campaña estás armando',
+          pointerText: 'Selecciona la campaña',
           instruction:
-            'Este dropdown te permite elegir qué campaña estás configurando (por ejemplo: Campaña Principal o campañas piloto/alternas).',
+            'Escoge aquí la campaña que vas a configurar (por ejemplo: Campaña Principal o campañas paralelas/piloto).',
           whatItDoes:
-            'Cada campaña guarda su propia configuración de grados, áreas y etapas sin mezclarse ni alterar las evaluaciones originales.',
+            'Cada campaña mantiene su propia asignación de pruebas por grado y área sin mezclar datos entre sí.',
           preferredPosition: 'bottom',
           actionBefore: () => {
             if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
           },
         },
         {
+          id: 'campana-actions',
           target: 'tour-matriz-campana-actions',
           title: 'Botones de Gestión de Campaña',
-          badge: '⚙️ CREAR / EDITAR',
+          badge: 'CREAR / EDITAR',
           badgeColor: '#7c3aed',
           icon: <MdAddCircleOutline style={{ color: '#7c3aed' }} />,
-          pointerText: '👆 Crea, renombra o elimina',
+          actionHint: 'Crea, renombra o elimina campañas',
+          pointerText: 'Gestiona tus campañas',
           instruction:
-            'Usa "Nueva Campaña" para crear un seguimiento paralelo, el ícono de lápiz para renombrarla y el tacho para eliminar campañas personalizadas.',
+            'Pulsa "Nueva Campaña" para abrir un seguimiento paralelo, el lápiz para renombrarla o el tacho para borrar campañas propias.',
           whatItDoes:
-            'La Campaña Principal está protegida (no se puede eliminar) para resguardar la configuración oficial.',
+            'La Campaña Principal queda protegida contra borrado accidental para resguardar la evaluación oficial.',
           preferredPosition: 'bottom',
           actionBefore: () => {
             if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
           },
         },
         {
+          id: 'grado-categoria',
           target: 'tour-matriz-grado-categoria',
           title: 'Dropdowns de Grado y Área / Categoría',
-          badge: '🎓 GRADO Y ÁREA',
+          badge: 'GRADO Y ÁREA',
           badgeColor: '#0284c7',
           icon: <MdSchool style={{ color: '#0284c7' }} />,
-          pointerText: '👆 Elige el grado y área',
+          actionHint: 'Filtra antes de asignar evaluaciones',
+          pointerText: 'Elige Grado y Área',
           instruction:
-            'Selecciona primero el Grado Escolar y el Área Curricular (con indicador ✓ si ya tiene etapas guardadas).',
+            'Selecciona primero el Grado Escolar y luego el Área Curricular (los que ya tienen configuración muestran el indicador ✓).',
           whatItDoes:
-            'Filtra la grilla inferior para asignar las pruebas específicas de ese grado y materia dentro de la campaña activa.',
+            'Carga debajo únicamente las evaluaciones y etapas correspondientes a ese grado y área específica.',
           preferredPosition: 'bottom',
           actionBefore: () => {
             if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
           },
         },
         {
+          id: 'etapas-grid',
           target: 'tour-matriz-etapas-grid',
           title: 'Asignación de Evaluaciones por Etapa',
-          badge: '📋 ETAPAS (EDI, EP1...)',
+          badge: 'ETAPAS (EDI, EP1...)',
           badgeColor: '#0d9488',
           icon: <MdAssignment style={{ color: '#0d9488' }} />,
-          pointerText: '👆 Asigna cada evaluación',
+          actionHint: 'Vincula cada prueba a su etapa',
+          pointerText: 'Asigna cada etapa aquí',
           instruction:
-            'En cada fila (EDI, EP1, EP2...) abre el dropdown para elegir la evaluación correspondiente o usa "Agregar otra Etapa" para sumar más.',
+            'En cada fila (EDI, EP1, EP2...) selecciona la evaluación correspondiente o pulsa "Agregar otra Etapa" para sumar más fases.',
           whatItDoes:
-            'Las pruebas del grado seleccionado se resaltan en azul, con insignia ACTIVO en verde o CERRADO en gris, y se bloquean duplicados entre etapas.',
+            'Evita duplicados entre etapas y muestra con insignia verde si una prueba está ACTIVA o en gris si está CERRADA.',
           preferredPosition: 'top',
           actionBefore: () => {
             if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
           },
         },
         {
+          id: 'save-btn',
           target: 'tour-matriz-save-btn',
           title: 'Guardar y Ver Tabla Comparativa',
-          badge: '💾 GUARDAR',
+          badge: 'GUARDAR',
           badgeColor: '#16a34a',
           icon: <MdSave style={{ color: '#16a34a' }} />,
-          pointerText: '👆 Guarda tus cambios aquí',
+          actionHint: 'Guarda los cambios de la campaña',
+          pointerText: 'Guarda tu configuración',
           instruction:
-            'Presiona "Guardar Configuración" para aplicar los cambios, o usa "Ver Tabla Comparativa" para ir directo a los resultados.',
+            'Presiona "Guardar Configuración" para aplicar los cambios o "Ver Tabla Comparativa" para pasar directo al análisis.',
           whatItDoes:
-            'Sincroniza la configuración de esta campaña con la Tabla Comparativa, los Gráficos y los reportes por UGEL/Directores.',
+            'Actualiza de inmediato la disponibilidad de etapas para Tabla Comparativa, Gráficos y Especialistas.',
           preferredPosition: 'top',
           actionBefore: () => {
             if (mainViewMode !== 'configuracion') setMainViewMode('configuracion');
@@ -178,30 +189,55 @@ const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps
 
     steps.push(
       {
+        id: 'toolbar-filtros',
         target: 'tour-matriz-toolbar',
         title: 'Filtros de Tabla Comparativa y Gráficos',
-        badge: '🔍 FILTROS DE ANÁLISIS',
+        badge: 'FILTROS DE ANÁLISIS',
         badgeColor: '#2563eb',
         icon: <MdFilterList style={{ color: '#2563eb' }} />,
-        pointerText: '👆 Filtra y recalcula aquí',
+        actionHint: 'Selecciona Campaña, Grado, Área y Año',
+        pointerText: 'Elige tus filtros aquí',
         instruction:
-          'En Tabla Comparativa y Gráficos aparece esta barra para elegir Campaña, Grado, Área y Año Escolar, además del botón "Actualizar".',
+          'Antes de consultar los resultados, elige aquí la Campaña, el Grado Escolar, el Área y el Año que deseas comparar.',
         whatItDoes:
-          'Permite cambiar rápidamente de campaña o grado para comparar el desempeño longitudinal sin volver a Configuración.',
+          'No descarga datos pesados automáticamente: primero eliges exactamente qué necesitas analizar.',
         preferredPosition: 'bottom',
         actionBefore: () => {
           if (mainViewMode === 'configuracion') setMainViewMode('tabla');
         },
       },
       {
+        id: 'boton-buscar',
+        target: 'tour-matriz-buscar-btn',
+        title: 'Consultar Resultados con el Botón Buscar',
+        badge: 'CARGA BAJO DEMANDA',
+        badgeColor: '#059669',
+        icon: <MdSearch style={{ color: '#059669' }} />,
+        actionHint: 'Haz clic para cargar Tabla y Gráficos',
+        pointerText: 'Pulsa Buscar para cargar',
+        instruction:
+          'Cuando tus filtros estén listos, presiona "Buscar" para traer y cruzar los resultados longitudinales desde el servidor.',
+        whatItDoes:
+          'Ahorra lecturas y tiempo de carga: mientras se procesa verás un skeleton limpio y luego podrás alternar entre Tabla y Gráficos.',
+        preferredPosition: 'bottom',
+        actionBefore: () => {
+          if (mainViewMode === 'configuracion') setMainViewMode('tabla');
+        },
+      },
+      {
+        id: 'final',
+        target: 'tour-matriz-guia-btn',
         title: '¡Listo! Ya dominas la Matriz',
-        badge: '🎉 GUÍA COMPLETADA',
+        badge: 'GUÍA COMPLETADA',
         badgeColor: '#10b981',
         icon: <MdCheckCircle style={{ color: '#10b981' }} />,
+        actionHint: 'Disponible siempre en la cabecera',
+        pointerText: 'Reabre la guía aquí',
         instruction:
-          'Ya conoces para qué sirve el dropdown de Campaña, los selectores de Grado/Área/Etapas y cada botón de acción.',
+          'Ya conoces cómo configurar campañas, asignar evaluaciones por etapa y consultar la tabla comparativa bajo demanda.',
         whatItDoes:
-          'Puedes volver a abrir este recorrido guiado cuando lo necesites desde el botón "Guía" en la parte superior.',
+          'Siempre que necesites repasar algún paso, haz clic en este botón "Guía" para volver a lanzar el cursor interactivo.',
+        preferredPosition: 'bottom',
         actionBefore: () => {
           if (isAdminMatriz && mainViewMode !== 'configuracion') {
             setMainViewMode('configuracion');
@@ -213,287 +249,16 @@ const MatrizResultadosSpotlightTour: React.FC<MatrizResultadosSpotlightTourProps
     return steps;
   }, [isAdminMatriz, mainViewMode, setMainViewMode]);
 
-  useEffect(() => {
-    if (isOpen) {
-      setCurrentStep(0);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      setTargetRect(null);
-      return;
-    }
-
-    const step = tourSteps[currentStep];
-    if (step?.actionBefore) {
-      step.actionBefore();
-    }
-
-    const updateRect = () => {
-      if (!step?.target) {
-        setTargetRect(null);
-        return;
-      }
-      const el = document.querySelector(`[data-tour="${step.target}"]`);
-      if (el) {
-        setTargetRect(el.getBoundingClientRect());
-      } else {
-        setTargetRect(null);
-      }
-    };
-
-    const timer = setTimeout(() => {
-      if (step?.target) {
-        const el = document.querySelector(`[data-tour="${step.target}"]`);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      }
-      updateRect();
-    }, 220);
-
-    window.addEventListener('resize', updateRect);
-    window.addEventListener('scroll', updateRect, { passive: true });
-
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('resize', updateRect);
-      window.removeEventListener('scroll', updateRect);
-    };
-  }, [currentStep, isOpen, tourSteps]);
-
-  const handleFinish = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(MATRIZ_ONBOARDING_STORAGE_KEY, 'true');
-      } catch {
-        // no-op
-      }
-    }
-    onClose();
-  }, [onClose]);
-
-  const handleNext = useCallback(() => {
-    if (currentStep < tourSteps.length - 1) {
-      setCurrentStep((prev) => prev + 1);
-    } else {
-      handleFinish();
-    }
-  }, [currentStep, tourSteps.length, handleFinish]);
-
-  const handlePrev = useCallback(() => {
-    if (currentStep > 0) {
-      setCurrentStep((prev) => prev - 1);
-    }
-  }, [currentStep]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleFinish();
-      } else if (e.key === 'ArrowRight') {
-        handleNext();
-      } else if (e.key === 'ArrowLeft') {
-        handlePrev();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleNext, handlePrev, handleFinish]);
-
-  if (!isOpen || !mounted) return null;
-
-  const currentStepData = tourSteps[currentStep] || tourSteps[0];
-  const isCenteredModal = !currentStepData.target || !targetRect;
-
-  const getTooltipStyle = (): React.CSSProperties => {
-    if (isCenteredModal || !targetRect) {
-      return {
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-      };
-    }
-
-    const cardWidth = 380;
-    const estimatedHeight = 270;
-    const margin = 16;
-    const position = currentStepData.preferredPosition || 'bottom';
-
-    let top = 0;
-    let left = 0;
-
-    if (position === 'bottom') {
-      top = targetRect.bottom + margin;
-      left = targetRect.left + (targetRect.width - cardWidth) / 2;
-      if (top + estimatedHeight > window.innerHeight - margin) {
-        top = Math.max(margin, targetRect.top - estimatedHeight - margin);
-      }
-    } else if (position === 'top') {
-      top = targetRect.top - estimatedHeight - margin;
-      left = targetRect.left + (targetRect.width - cardWidth) / 2;
-      if (top < margin) {
-        top = Math.min(window.innerHeight - estimatedHeight - margin, targetRect.bottom + margin);
-      }
-    } else if (position === 'right') {
-      left = targetRect.right + margin;
-      top = targetRect.top + (targetRect.height - estimatedHeight) / 2;
-      if (left + cardWidth > window.innerWidth - margin) {
-        left = targetRect.left - cardWidth - margin;
-      }
-    } else {
-      left = targetRect.left - cardWidth - margin;
-      top = targetRect.top + (targetRect.height - estimatedHeight) / 2;
-    }
-
-    left = Math.max(margin, Math.min(window.innerWidth - cardWidth - margin, left));
-    top = Math.max(margin, Math.min(window.innerHeight - estimatedHeight - margin, top));
-
-    return {
-      top: `${top}px`,
-      left: `${left}px`,
-      transform: 'none',
-    };
-  };
-
-  const tourContent = (
-    <div
-      className="fixed inset-0 z-[10000] overflow-hidden"
-      onClick={handleFinish}
-    >
-      {isCenteredModal && (
-        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-[10000]" />
-      )}
-
-      {!isCenteredModal && targetRect && (
-        <div
-          className="fixed rounded-xl border-[2.5px] pointer-events-none z-[10001] transition-all duration-300"
-          style={{
-            top: `${Math.max(0, targetRect.top - 6)}px`,
-            left: `${Math.max(0, targetRect.left - 6)}px`,
-            width: `${targetRect.width + 12}px`,
-            height: `${targetRect.height + 12}px`,
-            borderColor: currentStepData.badgeColor,
-            boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 24px rgba(99, 102, 241, 0.45)',
-          }}
-        >
-          {currentStepData.pointerText && (
-            <div className="absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-bold shadow-lg border border-white/15">
-              {currentStepData.pointerText}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div
-        className="fixed z-[10002] w-[380px] max-w-[calc(100vw-24px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
-        style={getTooltipStyle()}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="matriz-tour-title"
-      >
-        {/* Cabecera */}
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-slate-100 bg-slate-50/70">
-          <span
-            className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold tracking-wide border"
-            style={{
-              backgroundColor: `${currentStepData.badgeColor}15`,
-              color: currentStepData.badgeColor,
-              borderColor: `${currentStepData.badgeColor}35`,
-            }}
-          >
-            {currentStepData.badge}
-          </span>
-          <button
-            type="button"
-            onClick={handleFinish}
-            title="Cerrar guía"
-            aria-label="Cerrar guía"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
-          >
-            <MdClose className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Cuerpo */}
-        <div className="p-5 space-y-3.5">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"
-              style={{ backgroundColor: `${currentStepData.badgeColor}15` }}
-            >
-              {currentStepData.icon}
-            </div>
-            <h3
-              id="matriz-tour-title"
-              className="text-base font-extrabold text-slate-900 leading-snug"
-            >
-              {currentStepData.title}
-            </h3>
-          </div>
-
-          <div className="flex items-start gap-2.5 text-sm text-slate-700 leading-relaxed">
-            <MdTouchApp className="w-4 h-4 text-indigo-500 shrink-0 mt-1" />
-            <p>{currentStepData.instruction}</p>
-          </div>
-
-          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
-            <MdLightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-            <p>{currentStepData.whatItDoes}</p>
-          </div>
-        </div>
-
-        {/* Pie */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-t border-slate-100">
-          <div className="text-xs font-semibold text-slate-500">
-            Paso {currentStep + 1} de {tourSteps.length}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {currentStep > 0 ? (
-              <button
-                type="button"
-                onClick={handlePrev}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <MdChevronLeft className="w-4 h-4" />
-                <span>Atrás</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFinish}
-                className="px-3 py-1.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/50 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                Omitir guía
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleNext}
-              className="inline-flex items-center gap-1 px-4 py-1.5 rounded-xl text-white text-xs font-bold shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-              style={{ backgroundColor: currentStepData.badgeColor }}
-            >
-              <span>
-                {currentStep === tourSteps.length - 1 ? '¡Entendido!' : 'Siguiente'}
-              </span>
-              {currentStep < tourSteps.length - 1 ? (
-                <MdChevronRight className="w-4 h-4" />
-              ) : (
-                <MdCheckCircle className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+  return (
+    <FeatureTourSpotlight
+      isOpen={isOpen}
+      onClose={onClose}
+      steps={tourSteps}
+      storageKey={MATRIZ_ONBOARDING_STORAGE_KEY}
+      ariaLabelledBy="matriz-tour-title"
+      showCursor={true}
+    />
   );
-
-  return createPortal(tourContent, document.body);
 };
 
 export default MatrizResultadosSpotlightTour;

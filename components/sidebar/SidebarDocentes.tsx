@@ -5,7 +5,13 @@ import SidebarRegional from './SidebarRegional';
 import { useRolUsers } from '@/features/hooks/useRolUsers';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { useSidebarLabels } from '@/features/context/SidebarLabelsContext';
+import { SidebarLabelKey } from '@/features/sidebar/sidebarLabelsConfig';
 import CustomSidebarRenderer from './CustomSidebarRenderer';
+import SidebarShapeBackdrop from './SidebarShapeBackdrop';
+import {
+  ResolvedScopeItem,
+  getResolvedItemsForScope,
+} from '@/features/sidebar/sidebarOrderConfig';
 import { useSidebarFlyoutPosition } from '@/features/hooks/useSidebarFlyoutPosition';
 import { getUserInstitutionLevels } from '@/features/hooks/useMatrizAccesoConfig';
 import {
@@ -26,7 +32,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
   const router = useRouter();
   const { showSidebarValue, toggleSidebarCollapsed } = useRolUsers()
   const { isSidebarCollapsed, currentUserData } = useGlobalContext()
-  const { getLabel, customItems } = useSidebarLabels()
+  const { getLabel, customItems, sidebarOrder, sidebarPlacements } = useSidebarLabels()
   const { accesoConfig: accesoGe } = useGestionEstrategicaConfig()
   const userRol = currentUserData?.rol ?? currentUserData?.perfil?.rol ?? 3;
   const userNiveles = getUserInstitutionLevels(currentUserData);
@@ -39,12 +45,161 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
     setOpenDropdown(openDropdown === dropdownName ? null : dropdownName);
   };
 
-  const hasSubmenusSeguimiento = customItems.some(
-    (item) => (item.role === 'docente' || item.role === 'all') && item.parentId === 'docente_seguimiento'
-  );
-  const hasSubmenusEstudiantes = customItems.some(
-    (item) => (item.role === 'docente' || item.role === 'all') && item.parentId === 'docente_estudiantes'
-  );
+  interface DocenteItemDescriptor {
+    defaultLabel: string;
+    href: string;
+    visible: boolean;
+    isActive: boolean;
+    dropdownId?: string;
+    renderIcon: (className: string) => React.ReactNode;
+  }
+
+  const systemItems: Record<string, DocenteItemDescriptor> = {
+    docente_miCuenta: {
+      defaultLabel: 'Mi cuenta',
+      href: '/mi-cuenta',
+      visible: true,
+      isActive: router.pathname === '/mi-cuenta',
+      renderIcon: (cls) => <MdAccountCircle className={cls} />,
+    },
+    docente_gestionEstrategica: {
+      defaultLabel: 'Gestión Estratégica',
+      href: '/docentes/gestion-estrategica',
+      visible: canSeeGestionEstrategica,
+      isActive: router.pathname.includes('/docentes/gestion-estrategica'),
+      renderIcon: (cls) => <RiCompass3Line className={cls} />,
+    },
+    docente_seguimiento: {
+      defaultLabel: 'Seguimiento de aprendizajes',
+      href: '/docentes/evaluaciones',
+      visible: true,
+      isActive: router.pathname.includes('/docentes/evaluaciones'),
+      dropdownId: 'seguimiento',
+      renderIcon: (cls) => <FaUserGraduate className={cls} />,
+    },
+    docente_estudiantes: {
+      defaultLabel: 'Mis Estudiantes',
+      href: '/docentes/estudiantes',
+      visible: true,
+      isActive: router.pathname.includes('/docentes/estudiantes'),
+      dropdownId: 'estudiantes',
+      renderIcon: (cls) => <FaUsers className={cls} />,
+    },
+  };
+
+  const scopeOpts = { customItems, sidebarOrder, sidebarPlacements };
+
+  const renderSubmenuEntry = (entry: ResolvedScopeItem): React.ReactNode => {
+    if (entry.kind === 'custom') {
+      return (
+        <CustomSidebarRenderer
+          key={entry.id}
+          role="docente"
+          customItems={customItems}
+          isSubmenu={true}
+          onlyItemId={entry.id}
+          sidebarOrder={sidebarOrder}
+          sidebarPlacements={sidebarPlacements}
+        />
+      );
+    }
+
+    const desc = systemItems[entry.id];
+    if (!desc || !desc.visible) return null;
+    const label = getLabel(entry.id as SidebarLabelKey, desc.defaultLabel);
+
+    return (
+      <li key={entry.id}>
+        <Link
+          prefetch={false}
+          href={desc.href}
+          className={`${styles.submenuLink} ${desc.isActive ? styles.activeLink : ''}`}
+          title={label}
+        >
+          {label}
+        </Link>
+      </li>
+    );
+  };
+
+  const renderRootEntry = (entry: ResolvedScopeItem): React.ReactNode => {
+    if (entry.kind === 'custom') {
+      return (
+        <CustomSidebarRenderer
+          key={entry.id}
+          role="docente"
+          customItems={customItems}
+          isSubmenu={false}
+          asMenuItem={false}
+          onlyItemId={entry.id}
+          sidebarOrder={sidebarOrder}
+          sidebarPlacements={sidebarPlacements}
+          renderSubmenuItems={(parentId) =>
+            getResolvedItemsForScope('docente', `sub:${parentId}`, scopeOpts).map(
+              renderSubmenuEntry
+            )
+          }
+        />
+      );
+    }
+
+    const desc = systemItems[entry.id];
+    if (!desc || !desc.visible) return null;
+    const label = getLabel(entry.id as SidebarLabelKey, desc.defaultLabel);
+    const subItems = getResolvedItemsForScope('docente', `sub:${entry.id}`, scopeOpts);
+
+    if (subItems.length > 0) {
+      const dropdownKey = desc.dropdownId || entry.id;
+      const isOpen = openDropdown === dropdownKey;
+      return (
+        <div
+          key={entry.id}
+          className={`${styles.menuItem} ${isOpen ? styles.itemOpen : ''}`}
+        >
+          <div
+            className={styles.menuHeader}
+            onClick={() => toggleDropdown(dropdownKey)}
+            title={label}
+          >
+            {desc.renderIcon(styles.icon)}
+            <span className={styles.link}>{label}</span>
+            <IoIosArrowDown
+              className={`${styles.arrowIcon} ${isOpen ? styles.arrowRotate : ''}`}
+            />
+          </div>
+          <ul className={`${styles.submenu} ${isOpen ? styles.show : ''}`}>
+            <li>
+              <Link
+                prefetch={false}
+                href={desc.href}
+                className={`${styles.submenuLink} ${desc.isActive ? styles.activeLink : ''}`}
+                title={label}
+              >
+                <span className="truncate">{label}</span>
+              </Link>
+            </li>
+            {subItems.map(renderSubmenuEntry)}
+          </ul>
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        key={entry.id}
+        prefetch={false}
+        href={desc.href}
+        className={`${styles.dashboardMenuItem} ${desc.isActive ? styles.activeLink : ''}`}
+        title={label}
+      >
+        {desc.renderIcon(styles.dashboardIcon)}
+        <span className={styles.dashboardLink}>{label}</span>
+        <span className={styles.tooltip}>{label}</span>
+      </Link>
+    );
+  };
+
+  const principalItems = getResolvedItemsForScope('docente', 'docente_principal', scopeOpts);
 
   const isDevUser =
     currentUserData?.dni === '47163626' ||
@@ -80,135 +235,16 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
 
         <div onClick={() => showSidebarValue(showSidebar)} className={styles.closeButton}>x</div>
 
+        <SidebarShapeBackdrop />
+
         <div className={styles.sidebarContent}>
           <SidebarRegional />
 
           <div>
-            <div className={styles.sectionHeader}>{getLabel('sidebar_seccionPrincipal', 'Principal')}</div>
+            <div className={styles.sectionHeader}>{getLabel('docente_seccionPrincipal', 'Principal')}</div>
 
             <div className={styles.menuContainer}>
-              <Link
-                prefetch={false}
-                href="/mi-cuenta"
-                className={`${styles.dashboardMenuItem} ${router.pathname === '/mi-cuenta' ? styles.activeLink : ''}`}
-              >
-                <MdAccountCircle className={styles.dashboardIcon} />
-                <span className={styles.dashboardLink}>
-                  {getLabel('docente_miCuenta', 'Mi cuenta')}
-                </span>
-                <span className={styles.tooltip}>{getLabel('docente_miCuenta', 'Mi cuenta')}</span>
-              </Link>
-
-              {canSeeGestionEstrategica && (
-                <Link
-                  prefetch={false}
-                  href="/docentes/gestion-estrategica"
-                  className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/gestion-estrategica') ? styles.activeLink : ''}`}
-                  title={getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}
-                >
-                  <RiCompass3Line className={styles.dashboardIcon} />
-                  <span className={styles.dashboardLink}>
-                    {getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}
-                  </span>
-                  <span className={styles.tooltip}>{getLabel('docente_gestionEstrategica', 'Gestión Estratégica')}</span>
-                </Link>
-              )}
-
-              {/* Seguimiento de aprendizajes */}
-              {hasSubmenusSeguimiento ? (
-                <div className={`${styles.menuItem} ${openDropdown === 'seguimiento' ? styles.itemOpen : ''}`}>
-                  <div
-                    className={styles.menuHeader}
-                    onClick={() => toggleDropdown('seguimiento')}
-                  >
-                    <FaUserGraduate className={styles.icon} />
-                    <span className={styles.link}>
-                      {getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
-                    </span>
-                    <IoIosArrowDown
-                      className={`${styles.arrowIcon} ${
-                        openDropdown === 'seguimiento' ? styles.arrowRotate : ''
-                      }`}
-                    />
-                  </div>
-                  <ul className={`${styles.submenu} ${openDropdown === 'seguimiento' ? styles.show : ''}`}>
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/docentes/evaluaciones"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/docentes/evaluaciones') ? styles.activeLink : ''}`}
-                        title={getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
-                      >
-                        <span className="truncate">{getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}</span>
-                      </Link>
-                    </li>
-                    <CustomSidebarRenderer role="docente" parentId="docente_seguimiento" customItems={customItems} isSubmenu={true} />
-                  </ul>
-                </div>
-              ) : (
-                <Link
-                  prefetch={false}
-                  href="/docentes/evaluaciones"
-                  className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/evaluaciones') ? styles.activeLink : ''}`}
-                  title={getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
-                >
-                  <FaUserGraduate className={styles.dashboardIcon} />
-                  <span className={styles.dashboardLink}>
-                    {getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}
-                  </span>
-                  <span className={styles.tooltip}>{getLabel('docente_seguimiento', 'Seguimiento de aprendizajes')}</span>
-                </Link>
-              )}
-
-              {/* Mis Estudiantes */}
-              {hasSubmenusEstudiantes ? (
-                <div className={`${styles.menuItem} ${openDropdown === 'estudiantes' ? styles.itemOpen : ''}`}>
-                  <div
-                    className={styles.menuHeader}
-                    onClick={() => toggleDropdown('estudiantes')}
-                    title={getLabel('docente_estudiantes', 'Mis Estudiantes')}
-                  >
-                    <FaUsers className={styles.icon} />
-                    <span className={styles.link}>
-                      {getLabel('docente_estudiantes', 'Mis Estudiantes')}
-                    </span>
-                    <IoIosArrowDown
-                      className={`${styles.arrowIcon} ${
-                        openDropdown === 'estudiantes' ? styles.arrowRotate : ''
-                      }`}
-                    />
-                  </div>
-                  <ul className={`${styles.submenu} ${openDropdown === 'estudiantes' ? styles.show : ''}`}>
-                    <li>
-                      <Link
-                        prefetch={false}
-                        href="/docentes/estudiantes"
-                        className={`${styles.submenuLink} ${router.pathname.includes('/docentes/estudiantes') ? styles.activeLink : ''}`}
-                        title={getLabel('docente_estudiantes', 'Mis Estudiantes')}
-                      >
-                        <span className="truncate">{getLabel('docente_estudiantes', 'Mis Estudiantes')}</span>
-                      </Link>
-                    </li>
-                    <CustomSidebarRenderer role="docente" parentId="docente_estudiantes" customItems={customItems} isSubmenu={true} />
-                  </ul>
-                </div>
-              ) : (
-                <Link
-                  prefetch={false}
-                  href="/docentes/estudiantes"
-                  className={`${styles.dashboardMenuItem} ${router.pathname.includes('/docentes/estudiantes') ? styles.activeLink : ''}`}
-                  title={getLabel('docente_estudiantes', 'Mis Estudiantes')}
-                >
-                  <FaUsers className={styles.dashboardIcon} />
-                  <span className={styles.dashboardLink}>
-                    {getLabel('docente_estudiantes', 'Mis Estudiantes')}
-                  </span>
-                  <span className={styles.tooltip}>{getLabel('docente_estudiantes', 'Mis Estudiantes')}</span>
-                </Link>
-              )}
-
-              {/* Menús Personalizados para Docentes */}
-              <CustomSidebarRenderer role="docente" customItems={customItems} isSubmenu={false} asMenuItem={false} />
+              {principalItems.map(renderRootEntry)}
             </div>
           </div>
         </div>

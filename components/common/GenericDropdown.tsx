@@ -7,6 +7,7 @@ interface DropdownOption {
 }
 
 interface GenericDropdownProps {
+    id?: string;
     options: DropdownOption[];
     value: string | number;
     onChange: (value: string) => void;
@@ -14,9 +15,12 @@ interface GenericDropdownProps {
     icon?: React.ReactNode;
     allOptionsLabel?: string;
     className?: string;
+    buttonClassName?: string;
+    disabled?: boolean;
 }
 
 const GenericDropdown: React.FC<GenericDropdownProps> = ({
+    id,
     options,
     value,
     onChange,
@@ -24,6 +28,8 @@ const GenericDropdown: React.FC<GenericDropdownProps> = ({
     icon,
     allOptionsLabel,
     className = '',
+    buttonClassName = '',
+    disabled = false,
 }) => {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -31,15 +37,24 @@ const GenericDropdown: React.FC<GenericDropdownProps> = ({
     // Find the currently selected option name
     const selectedOption = options.find((opt) => String(opt.id) === String(value));
 
-    // Handle clicks outside of the dropdown to close it
+    // Handle clicks outside or Escape key to close the dropdown
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
             }
         };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setIsOpen(false);
+            }
+        };
         document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
     }, []);
 
     const handleSelect = (optionId: string) => {
@@ -51,11 +66,17 @@ const GenericDropdown: React.FC<GenericDropdownProps> = ({
         <div className={`relative ${isOpen ? 'z-[400]' : 'z-[310]'} ${className}`} ref={dropdownRef}>
             {/* Header Trigger */}
             <button
+                id={id}
                 type="button"
-                onClick={() => setIsOpen(!isOpen)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-sm transition-all hover:bg-gray-50 active:scale-[0.99] focus:border-colorTercero focus:ring-2 focus:ring-colorTercero focus:ring-opacity-20 outline-none ${
+                disabled={disabled}
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+                onClick={() => {
+                    if (!disabled) setIsOpen(!isOpen);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-sm transition-all hover:bg-gray-50 active:scale-[0.99] focus:border-colorTercero focus:ring-2 focus:ring-colorTercero focus:ring-opacity-20 outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
                     isOpen ? 'border-colorTercero ring-2 ring-colorTercero ring-opacity-20' : ''
-                }`}
+                } ${buttonClassName}`}
             >
                 <div className="flex items-center gap-2 truncate">
                     {icon && <span className="text-gray-400 flex-shrink-0">{icon}</span>}
@@ -72,12 +93,17 @@ const GenericDropdown: React.FC<GenericDropdownProps> = ({
 
             {/* Dropdown Options List */}
             {isOpen && (
-                <div className="absolute left-0 mt-2 z-[450] w-full min-w-[200px] origin-top-right rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl ring-1 ring-black ring-opacity-5 animate-in fade-in slide-in-from-top-2 duration-200">
+                <div
+                    role="listbox"
+                    className="absolute left-0 mt-2 z-[450] w-full min-w-[200px] origin-top-right rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl ring-1 ring-black ring-opacity-5 animate-dropdown"
+                >
                     <div className="max-h-60 overflow-y-auto custom-scrollbar">
                         {/* Option for "All" / Reset */}
                         {allOptionsLabel && (
                             <button
                                 type="button"
+                                role="option"
+                                aria-selected={value === ''}
                                 onClick={() => handleSelect('')}
                                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
                                     value === ''
@@ -96,6 +122,8 @@ const GenericDropdown: React.FC<GenericDropdownProps> = ({
                                 <button
                                     key={option.id}
                                     type="button"
+                                    role="option"
+                                    aria-selected={isSelected}
                                     onClick={() => handleSelect(String(option.id))}
                                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
                                         isSelected

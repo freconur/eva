@@ -308,8 +308,9 @@
 }
 
 .dashboardMenuItem.activeLink {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 40%, transparent);
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(4px);
+  border-color: color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 50%, rgba(255, 255, 255, 0.25));
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
@@ -399,8 +400,9 @@
 }
 
 .itemOpen > .menuHeader {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(4px);
+  border-color: rgba(255, 255, 255, 0.25);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
@@ -462,8 +464,8 @@
 .submenu {
   position: relative;
   list-style: none;
-  margin: 3px 8px 6px 24px;
-  padding: 0 0 0 12px;
+  margin: 2px 8px 6px 26px;
+  padding: 0 0 0 13px;
   max-height: 0;
   opacity: 0;
   overflow: hidden;
@@ -477,35 +479,61 @@
   opacity: 1;
 }
 
-/* The vertical tree guide line */
-.submenu::before {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 0;
-  bottom: 14px; /* stops at the branch connecting the last item */
-  width: 1.5px;
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 1px;
-}
-
 .submenu li {
   position: relative;
-  margin: 2px 0;
+  margin: 0;
+  padding: 2px 0;
 }
 
-/* Curved branch connector leading into the child item */
-.submenu li::before {
+/* Crisp 1px vertical trunk (unbroken, no translucent overlap) */
+.submenu li:not(.flyoutHeader):not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: -13px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+/* Crisp 1px horizontal branch starting adjacent to trunk */
+.submenu li:not(.flyoutHeader):not(:last-child)::after {
   content: "";
   position: absolute;
   left: -12px;
-  top: -6px;
-  width: 12px;
-  height: 22px;
-  border-left: 1.5px solid rgba(255, 255, 255, 0.16);
-  border-bottom: 1.5px solid rgba(255, 255, 255, 0.16);
-  border-bottom-left-radius: 7px;
+  top: calc(50% - 0.5px);
+  width: 8px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.18);
   pointer-events: none;
+  transition: background-color 0.2s ease;
+}
+
+/* Smooth rounded 1px elbow closing the last branch */
+.submenu li:not(.flyoutHeader):last-child::before {
+  content: "";
+  position: absolute;
+  left: -13px;
+  top: 0;
+  width: 9px;
+  height: 50%;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom-left-radius: 6px;
+  box-sizing: border-box;
+  pointer-events: none;
+  transition: border-color 0.2s ease;
+}
+
+.submenu li:not(.flyoutHeader):hover::after,
+.submenu li:not(.flyoutHeader):has(.activeLink)::after {
+  background: color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 65%, rgba(255, 255, 255, 0.35));
+}
+
+.submenu li:not(.flyoutHeader):last-child:hover::before,
+.submenu li:not(.flyoutHeader):last-child:has(.activeLink)::before {
+  border-bottom-color: color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 65%, rgba(255, 255, 255, 0.35));
 }
 
 /* Link inside tree submenu */
@@ -543,7 +571,9 @@
 
 .submenuLink.activeLink {
   color: #ffffff;
-  background: color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 18%, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(4px);
+  border: 1px solid color-mix(in srgb, var(--color-sidebar-accent, #f5c518) 50%, rgba(255, 255, 255, 0.25));
   font-weight: 600;
   transform: translateX(2px);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
@@ -718,7 +748,8 @@
 
   /* Hide tree branch lines when collapsed into the flyout card */
   .collapsed .submenu::before,
-  .collapsed .submenu li::before {
+  .collapsed .submenu li::before,
+  .collapsed .submenu li::after {
     display: none !important;
   }
 
@@ -886,5 +917,35 @@
   50% {
     transform: scale(1.25);
     box-shadow: 0 0 12px rgba(239, 68, 68, 0.9);
+  }
+}
+
+/* ── Decorative Static SVG Backdrop ─────────────────────────── */
+.sidebarShapeBackdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+  user-select: none;
+}
+
+.sidebarShapeInner {
+  position: absolute;
+  right: -64px;
+  bottom: -28px;
+  width: 260px;
+  height: 260px;
+  opacity: 0.16;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.25));
+}
+
+@media (min-width: 1024px) {
+  .collapsed .sidebarShapeInner {
+    right: -52px;
+    bottom: -16px;
+    width: 140px;
+    height: 140px;
+    opacity: 0.14;
   }
 }
