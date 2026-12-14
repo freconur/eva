@@ -118,6 +118,7 @@ const InspectorCambioPropuestoDock = dynamic(
 import {
   applyFodaFieldChanges,
   buildCompactedRowsForSave,
+  buildHitoColumnsWithVirtualMonths,
   computeFodaFieldDiffs,
   filterEffectiveGradosEntries,
   FODA_COLLECTION,
@@ -130,7 +131,9 @@ import {
   getFodaDocScopeId,
   getValueAtPath,
   HISTORIAL_SUBCOLLECTION,
+  HitoColumnBase,
   PROPUESTAS_COLLECTION,
+  resolveHitoDisplayMeta,
   resolveUgelName,
   stripEmptyFodaRows,
   summarizeChanges,
@@ -166,47 +169,7 @@ interface FodaEntry {
   matrizCame?: MatrizCameData;
 }
 
-interface HitoColumn {
-  index: number;
-  nombre: string;
-  codigo?: string;
-  mesLabel?: string;
-}
-
-const resolveHitoTheadDisplay = (
-  hito: HitoColumn,
-  hitoIdx: number,
-  totalHitos: number
-): { acronym: string; fullTitle: string } => {
-  const baseNombre = (hito.nombre || '').trim();
-  if (totalHitos > 1 && hitoIdx === totalHitos - 1) {
-    return {
-      acronym: 'EDC',
-      fullTitle: baseNombre
-        ? `Evaluación Diagnóstica de Cierre (${baseNombre})`
-        : 'Evaluación Diagnóstica de Cierre',
-    };
-  }
-
-  const rawCode = (hito.codigo || '').trim();
-  if (rawCode) {
-    return {
-      acronym: rawCode.toUpperCase(),
-      fullTitle: baseNombre || rawCode.toUpperCase(),
-    };
-  }
-
-  if (/evaluaci[oó]n\s+diagn[oó]stica/i.test(baseNombre)) {
-    return { acronym: 'EDI', fullTitle: baseNombre };
-  }
-
-  const epMatch = baseNombre.match(/evaluaci[oó]n\s+progresiva\s*(\d+)/i);
-  if (epMatch) {
-    return { acronym: `EP${epMatch[1]}`, fullTitle: baseNombre };
-  }
-
-  return { acronym: baseNombre || 'Hito', fullTitle: baseNombre || 'Hito' };
-};
+type HitoColumn = HitoColumnBase;
 
 interface HitoStat {
   puntaje: number;
@@ -813,6 +776,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     campanasHabilitadasParaEspecialista,
     campanasHabilitadasParaDocente,
     indicadoresPorCampana,
+    mesesVirtualesPorCampana = {},
     loading: loadingConfig,
   } = useGestionEstrategicaConfig();
 
@@ -914,6 +878,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const [especialistaRawStages, setEspecialistaRawStages] = useState<CompactEspecialistaStage[]>([]);
   const especialistaRawStagesRef = useRef<CompactEspecialistaStage[]>([]);
   const hitoColumnsRef = useRef<HitoColumn[]>([]);
+  const realHitosRef = useRef<HitoColumn[]>([]);
   const [caracteristicaCatalog, setCaracteristicaCatalog] = useState<
     Array<{ id: string; name: string }>
   >([]);
@@ -1022,6 +987,23 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     [campanasHabilitadasParaRol, selectedCampanaId]
   );
 
+  const selectedCampanaVirtualMonths = useMemo(
+    () => (selectedCampana?.id ? mesesVirtualesPorCampana[selectedCampana.id] || [] : []),
+    [selectedCampana?.id, mesesVirtualesPorCampana]
+  );
+  const selectedCampanaVirtualMonthsRef = useRef<number[]>([]);
+  selectedCampanaVirtualMonthsRef.current = selectedCampanaVirtualMonths;
+
+  useEffect(() => {
+    if (realHitosRef.current.length === 0) return;
+    const updated = buildHitoColumnsWithVirtualMonths(
+      realHitosRef.current,
+      selectedCampanaVirtualMonths
+    );
+    hitoColumnsRef.current = updated;
+    setHitoColumns(updated);
+  }, [selectedCampanaVirtualMonths]);
+
   const effectiveYear = campaignYear ?? selectedYear;
 
   const getIndicadorForRow = useCallback(
@@ -1098,6 +1080,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     if (!selectedCampana || !currentUserData?.dni) {
       setRows([]);
       setEspecialistaRawStages([]);
+      realHitosRef.current = [];
       return;
     }
 
@@ -1108,6 +1091,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       especialistaRawStagesRef.current = [];
       setHitoColumns([]);
       hitoColumnsRef.current = [];
+      realHitosRef.current = [];
       pendingProyeccionStagesRef.current = [];
       setHasPendingProyeccionStages(false);
       return;
@@ -1145,7 +1129,12 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         (allRegionalCacheKey ? campaignCacheRef.current.get(allRegionalCacheKey) : undefined);
       if (cachedCampaign) {
         allBuilt = cachedCampaign.rows;
-        orderedHitos = cachedCampaign.hitoColumns;
+        const cachedReal = cachedCampaign.hitoColumns.filter((h) => !h.isVirtual);
+        realHitosRef.current = cachedReal;
+        orderedHitos = buildHitoColumnsWithVirtualMonths(
+          cachedReal,
+          selectedCampanaVirtualMonthsRef.current
+        );
         resolvedCampaignYear = cachedCampaign.resolvedCampaignYear;
         nextEspecialistaRaw = cachedCampaign.especialistaRawStages || [];
         nextPendingProyStages = cachedCampaign.pendingProyeccionStages || [];
@@ -1611,8 +1600,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         return a.seccion.localeCompare(b.seccion, 'es');
       });
 
-      orderedHitos = Array.from(globalHitosMap.values()).sort(
-        (a, b) => a.index - b.index
+      const realHitos = Array.from(globalHitosMap.values())
+        .filter((h) => !h.isVirtual)
+        .sort((a, b) => a.index - b.index);
+      realHitosRef.current = realHitos;
+      orderedHitos = buildHitoColumnsWithVirtualMonths(
+        realHitos,
+        selectedCampanaVirtualMonthsRef.current
       );
       resolvedCampaignYear =
         detectedYears.length > 0 ? Math.max(...detectedYears) : null;
@@ -1623,7 +1617,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         rows: allBuilt,
         especialistaRawStages: nextEspecialistaRaw,
         pendingProyeccionStages: nextPendingProyStages,
-        hitoColumns: orderedHitos,
+        hitoColumns: realHitos,
         resolvedCampaignYear,
       });
       }
@@ -1977,8 +1971,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           return a.gradoOrder - b.gradoOrder;
         });
 
-        const nextHitoCols = Array.from(nextHitoMap.values()).sort(
-          (a, b) => a.index - b.index
+        const nextRealHitos = Array.from(nextHitoMap.values())
+          .filter((h) => !h.isVirtual)
+          .sort((a, b) => a.index - b.index);
+        realHitosRef.current = nextRealHitos;
+        const nextHitoCols = buildHitoColumnsWithVirtualMonths(
+          nextRealHitos,
+          selectedCampanaVirtualMonthsRef.current
         );
 
         hitoColumnsRef.current = nextHitoCols;
@@ -1994,7 +1993,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           rows: rebuiltRows,
           especialistaRawStages: mergedRawStages,
           pendingProyeccionStages: [],
-          hitoColumns: nextHitoCols,
+          hitoColumns: nextRealHitos,
           resolvedCampaignYear: prevCached?.resolvedCampaignYear ?? null,
         });
 
@@ -2488,7 +2487,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       territorioLabel: territorioShortLabel,
       tabLabels,
       palette,
-      hitoColumns: sourceHitos,
+      hitoColumns: sourceHitos.map((h, idx) => ({
+        ...h,
+        nombre: resolveHitoDisplayMeta(h, sourceHitos, idx).acronym,
+      })),
       rows: sourceRows.map((row) => {
         const entry = fodaValues[row.rowKey] || EMPTY_FODA;
         const rawLevels =
@@ -4880,10 +4882,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                             {(useDocenteProy || useDirectorProy) &&
                               (hitoColumns.length > 0 ? (
                                 hitoColumns.map((hito, hitoIdx) => {
-                                  const { acronym, fullTitle } = resolveHitoTheadDisplay(
+                                  const { acronym, fullTitle } = resolveHitoDisplayMeta(
                                     hito,
-                                    hitoIdx,
-                                    hitoColumns.length
+                                    hitoColumns,
+                                    hitoIdx
                                   );
                                   return (
                                     <th
@@ -5028,10 +5030,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                   matchedIdx >= 0
                                     ? matchedIdx
                                     : Math.max(0, hitoColumns.length - 1);
-                                const { acronym, fullTitle } = resolveHitoTheadDisplay(
+                                const { acronym, fullTitle } = resolveHitoDisplayMeta(
                                   matchedHito,
-                                  effectiveIdx,
-                                  hitoColumns.length
+                                  hitoColumns,
+                                  effectiveIdx
                                 );
                                 return (
                                   <span
@@ -5492,7 +5494,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                     <div className="py-2 px-1.5 text-center text-xs font-extrabold text-slate-800 flex items-center justify-center">
                                                       {stat ? (
                                                         stat.satisfactorioCount ?? 0
-                                                      ) : loadingProyeccionStages ? (
+                                                      ) : !hito.isVirtual && loadingProyeccionStages ? (
                                                         <span
                                                           aria-hidden="true"
                                                           className="inline-block h-3.5 w-8 rounded bg-slate-200/90 animate-pulse"
@@ -5504,7 +5506,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                     <div className="py-2 px-1.5 text-center text-xs font-bold text-slate-700 flex items-center justify-center">
                                                       {stat ? (
                                                         `${stat.satisfactorioPct ?? 0}%`
-                                                      ) : loadingProyeccionStages ? (
+                                                      ) : !hito.isVirtual && loadingProyeccionStages ? (
                                                         <span
                                                           aria-hidden="true"
                                                           className="inline-block h-3.5 w-9 rounded bg-slate-200/90 animate-pulse"
@@ -5615,7 +5617,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                   <div className="py-2 px-1.5 text-center text-xs font-extrabold text-slate-900 flex items-center justify-center">
                                                     {stat ? (
                                                       stat.satisfactorioCount ?? 0
-                                                    ) : loadingProyeccionStages ? (
+                                                    ) : !hito.isVirtual && loadingProyeccionStages ? (
                                                       <span
                                                         aria-hidden="true"
                                                         className="inline-block h-3.5 w-8 rounded bg-slate-200/90 animate-pulse"
@@ -5627,7 +5629,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                   <div className="py-2 px-1.5 text-center text-xs font-extrabold text-slate-800 flex items-center justify-center">
                                                     {stat ? (
                                                       `${stat.satisfactorioPct ?? 0}%`
-                                                    ) : loadingProyeccionStages ? (
+                                                    ) : !hito.isVirtual && loadingProyeccionStages ? (
                                                       <span
                                                         aria-hidden="true"
                                                         className="inline-block h-3.5 w-9 rounded bg-slate-200/90 animate-pulse"

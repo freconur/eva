@@ -250,6 +250,13 @@ export const PLATFORM_ROUTES_CATALOG: CatalogRouteOption[] = [
 
   // === GENERAL ===
   {
+    route: '/inicio',
+    label: 'Inicio',
+    category: 'General',
+    description: 'Página de bienvenida institucional por rol y UGEL',
+    suggestedIcon: 'MdDashboard',
+  },
+  {
     route: '/mi-cuenta',
     label: 'Mi Cuenta',
     category: 'General',

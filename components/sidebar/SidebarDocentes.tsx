@@ -19,7 +19,7 @@ import {
   canUserAccessGestionEstrategica,
 } from '@/features/hooks/useGestionEstrategicaConfig';
 import styles from './sidebar.module.css';
-import { MdAccountCircle } from 'react-icons/md';
+import { MdAccountCircle, MdHome } from 'react-icons/md';
 import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUsers } from 'react-icons/fa';
 import { IoIosArrowForward, IoIosArrowBack, IoIosArrowDown } from 'react-icons/io';
@@ -55,6 +55,13 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
   }
 
   const systemItems: Record<string, DocenteItemDescriptor> = {
+    docente_inicio: {
+      defaultLabel: 'Inicio',
+      href: '/inicio',
+      visible: true,
+      isActive: router.pathname === '/inicio',
+      renderIcon: (cls) => <MdHome className={cls} />,
+    },
     docente_miCuenta: {
       defaultLabel: 'Mi cuenta',
       href: '/mi-cuenta',
@@ -200,6 +207,7 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
   };
 
   const principalItems = getResolvedItemsForScope('docente', 'docente_principal', scopeOpts);
+  const gestionItems = getResolvedItemsForScope('docente', 'docente_gestion', scopeOpts);
 
   const isDevUser =
     currentUserData?.dni === '47163626' ||
@@ -245,6 +253,12 @@ const SidebarDocentes = ({ showSidebar }: Props) => {
 
             <div className={styles.menuContainer}>
               {principalItems.map(renderRootEntry)}
+            </div>
+
+            <div className={styles.sectionHeader}>{getLabel('docente_seccionGestion', 'Gestión')}</div>
+
+            <div className={styles.menuContainer}>
+              {gestionItems.map(renderRootEntry)}
             </div>
           </div>
         </div>

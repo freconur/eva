@@ -2,6 +2,7 @@ import { createContext, useContext, useReducer, useEffect, ReactNode, Dispatch }
 import { AppReducerValues, AppActions } from "../types/types";
 import { appReducer } from "../reducer/appReducer"
 import { AppAction } from "../actions/appAction";
+import { preloadAndCacheUserPhoto } from "../utils/userPhotoCache";
 interface Props {
   children: ReactNode
 }
@@ -115,9 +116,28 @@ export const GlobalContextProvider = ({ children }: Props) => {
             payload: stored === 'true'
           });
         }
+
+        if (window.location.pathname !== '/login') {
+          const auditedStr = sessionStorage.getItem('audited_user');
+          const cachedStr = localStorage.getItem('eva_cached_user_profile');
+          const rawProfile = auditedStr || cachedStr;
+          if (rawProfile) {
+            const parsed = JSON.parse(rawProfile);
+            if (parsed && typeof parsed === 'object' && (parsed.dni || parsed.id)) {
+              dispatch({
+                type: AppAction.CURRENT_USER_DATA,
+                payload: parsed,
+              });
+              const photo = parsed.foto || parsed.photoURL || parsed.avatar;
+              if (typeof photo === 'string' && photo.trim() !== '') {
+                void preloadAndCacheUserPhoto(photo);
+              }
+            }
+          }
+        }
       }
     } catch (e) {
-      console.warn("No se pudo leer eva_sidebar_collapsed de localStorage", e);
+      console.warn("No se pudo hidratar estado inicial desde almacenamiento local", e);
     }
   }, []);
 

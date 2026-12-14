@@ -21,7 +21,7 @@ import {
 } from '@/features/hooks/useMatrizAccesoConfig';
 
 import styles from './sidebar.module.css'
-import { MdAccountBalance, MdAccountCircle, MdDashboard, MdPeople, MdSettings, MdAssignment, MdAttachMoney } from 'react-icons/md';
+import { MdAccountBalance, MdAccountCircle, MdDashboard, MdHome, MdPeople, MdSettings, MdAssignment, MdAttachMoney } from 'react-icons/md';
 import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUserNinja, FaUserTie, FaGlobeAmericas, FaChalkboardTeacher } from 'react-icons/fa';
 import { IoIosArrowDown } from "react-icons/io";
@@ -148,6 +148,13 @@ const SidebarAdmin = ({ showSidebar }: Props) => {
   }
 
   const systemItems: Record<string, AdminItemDescriptor> = {
+    admin_inicio: {
+      defaultLabel: 'Inicio',
+      href: '/inicio',
+      visible: true,
+      isActive: router.pathname === '/inicio',
+      renderIcon: (cls) => <MdHome className={cls} />,
+    },
     admin_miCuenta: {
       defaultLabel: 'Mi cuenta',
       href: '/mi-cuenta',

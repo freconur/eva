@@ -88,7 +88,13 @@ export interface ExportMatricesPayload {
   tabLabels: Record<GestionEstrategicaTabKey, string>;
   palette: GestionEstrategicaPalette;
   rows: ExportMatrizRowData[];
-  hitoColumns: Array<{ index: number; nombre: string; mesLabel?: string }>;
+  hitoColumns: Array<{
+    index: number;
+    nombre: string;
+    codigo?: string;
+    mesLabel?: string;
+    isVirtual?: boolean;
+  }>;
 }
 
 const TAILWIND_HEX: Record<string, Record<string, string>> = {
@@ -348,7 +354,13 @@ interface DirectorSubrowSpec {
 
 function buildDirectorSectionSubrows(
   row: ExportMatrizRowData,
-  hitos: Array<{ index: number; nombre: string; mesLabel?: string }>,
+  hitos: Array<{
+    index: number;
+    nombre: string;
+    codigo?: string;
+    mesLabel?: string;
+    isVirtual?: boolean;
+  }>,
   year: number,
   isEspecialista = false,
   territorioLabel = 'UGEL'

@@ -96,6 +96,8 @@ const mockIndicadoresPorCampana = {
   },
 };
 
+let mockMesesVirtualesPorCampana: Record<string, number[]> = {};
+
 jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
   useGestionEstrategicaConfig: () => ({
     loading: false,
@@ -104,6 +106,7 @@ jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
     campanasHabilitadasParaEspecialista: mockCampanasEspecialista,
     campanasHabilitadasParaDocente: mockCampanasDocente,
     indicadoresPorCampana: mockIndicadoresPorCampana,
+    mesesVirtualesPorCampana: mockMesesVirtualesPorCampana,
   }),
 }));
 
@@ -1878,6 +1881,213 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       mockCampanasDirector = mockCampanas;
       mockCampanasEspecialista = mockCampanas;
       mockCampanasDocente = mockCampanas;
+    }
+  });
+
+  it('muestra columnas extra configuradas por campaña con continuidad EDI -> EP1 -> EP2 -> EDC para los 4 roles sin cruzar índices', async () => {
+    const origEtapas = mockCampanas[0].grados['4_1'].etapas;
+    (mockCampanas[0].grados['4_1'] as any).etapas = [
+      { id: 'edi', codigo: 'EDI', nombre: 'Inicio', evaluacionId: 'eval_0' },
+      { id: 'ep1', codigo: 'EP1', nombre: 'Progresiva 1', evaluacionId: 'eval_p1' },
+      { id: 'ep2', codigo: 'EP2', nombre: 'Cierre', evaluacionId: 'eval_1' },
+    ];
+    mockMesesVirtualesPorCampana = { camp_1: [4] }; // Mayo configurado para camp_1
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (
+        ref.path === 'evaluaciones/eval_0' ||
+        ref.path === 'evaluaciones/eval_p1' ||
+        ref.path === 'evaluaciones/eval_1'
+      ) {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación prueba',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: ref.path.endsWith('eval_0') ? 2 : ref.path.endsWith('eval_p1') ? 6 : 11,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'caracteristica-curricular') {
+        return {
+          docs: [{ id: '1', data: () => ({ id: 1, name: 'Polidocente' }) }],
+        };
+      }
+      return {
+        empty: false,
+        docs: [{ id: 'est_1', data: () => ({ seccion: 'A', puntaje: 18 }) }],
+      };
+    });
+
+    mockHttpsCallable.mockImplementation((_fns: any, fnName: string) => {
+      if (fnName === 'getResumenDirectorMatriz') {
+        return async (payload: any) => {
+          const results: Record<string, any> = {};
+          (payload?.items || []).forEach((it: any) => {
+            results[it.key] = {
+              key: it.key,
+              idEvaluacion: it.idEvaluacion,
+              year: it.year,
+              month: it.month,
+              success: true,
+              buckets: [
+                {
+                  seccion: 'A',
+                  count: 1,
+                  sumPuntaje: 18,
+                  satCount: 1,
+                  nivelCounts: { Satisfactorio: 1 },
+                },
+              ],
+            };
+          });
+          return { data: { success: true, results } };
+        };
+      }
+      return callableSpy;
+    });
+
+    try {
+      // 1. Docente: Mayo toma EP1, Julio pasa a ser EP2, Diciembre queda como EDC, y se guarda en índice 105
+      (mockCurrentUserData as any).rol = 3;
+      const { unmount: unmountDoc } = render(<DirectorMatrizFoda role="docente" />);
+      expect(await screen.findByText('May')).toBeInTheDocument();
+      expect(screen.getByText('EDI')).toBeInTheDocument();
+      expect(screen.getByText('EP1')).toBeInTheDocument();
+      expect(screen.getByText('EP2')).toBeInTheDocument();
+      expect(screen.getAllByText('EDC').length).toBeGreaterThanOrEqual(2);
+
+      fireEvent.change(screen.getByLabelText(/meta n° 2027 evaluación progresiva \(mayo\)/i), {
+        target: { value: '19' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            rows: expect.objectContaining({
+              '4_1__A': expect.objectContaining({
+                metasProximoAnio: {
+                  105: { cantidad: '19' },
+                },
+              }),
+            }),
+          }),
+          { merge: true }
+        );
+      });
+      unmountDoc();
+
+      // 2. Director: edita y guarda meta de Mayo en sección A bajo índice 105
+      (mockCurrentUserData as any).rol = 2;
+      delete (mockCurrentUserData as any).region;
+      mockSetDoc.mockClear();
+      const { unmount: unmountDir } = render(<DirectorMatrizFoda role="director" />);
+      expect(await screen.findByText('May')).toBeInTheDocument();
+      expect(screen.getByText('EP1')).toBeInTheDocument();
+      expect(screen.getByText('EP2')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/meta n° 2027 4° a evaluación progresiva \(mayo\)/i), {
+        target: { value: '14' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'gestion-estrategica-foda/87654321_camp_1_2026',
+          }),
+          expect.objectContaining({
+            rows: expect.objectContaining({
+              '4_1__PROMEDIO_GRADO': expect.objectContaining({
+                metasDirectorPorSeccion: {
+                  A: { 105: { cantidad: '14' } },
+                },
+              }),
+            }),
+          }),
+          { merge: true }
+        );
+      });
+      unmountDir();
+
+      // 3. Especialista: edita Mayo y envía propuesta etiquetada como Mayo (MAY) al DREP
+      (mockCurrentUserData as any).region = 1;
+      (mockCurrentUserData as any).rol = 1;
+      mockSetDoc.mockClear();
+      const { unmount: unmountEsp } = render(<DirectorMatrizFoda role="especialista" />);
+      expect(await screen.findByText('May')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/meta n° 2027 4° a evaluación progresiva \(mayo\)/i), {
+        target: { value: '16' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /enviar cambios a revisión \(drep\)/i }));
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\//),
+          }),
+          expect.objectContaining({
+            autorRol: 'especialista',
+            changes: [
+              expect.objectContaining({
+                path: ['metasDirectorPorSeccion', 'A', '105', 'cantidad'],
+                fieldLabel: 'Metas Sección A · Mayo (MAY) (N°)',
+                afterText: '16',
+              }),
+            ],
+          })
+        );
+      });
+      unmountEsp();
+
+      // 4. DREP (admin): tras elegir Área y UGEL San Román (que tiene sección B en mock), edita Mayo y guarda directo en índice 105
+      (mockCurrentUserData as any).rol = 4;
+      delete (mockCurrentUserData as any).region;
+      mockSetDoc.mockClear();
+      const { unmount: unmountAdmin } = render(<DirectorMatrizFoda role="admin" />);
+      fireEvent.click(await screen.findByRole('button', { name: /área: selecciona un área/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+      fireEvent.click(await screen.findByRole('button', { name: /ugel: selecciona ugel o regional/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
+      expect(await screen.findByText('May')).toBeInTheDocument();
+      expect(screen.getByText('EP1')).toBeInTheDocument();
+      expect(screen.getByText('EP2')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b evaluación progresiva \(mayo\)/i), {
+        target: { value: '22' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'gestion-estrategica-foda/ugel_2_camp_1_2026',
+          }),
+          expect.objectContaining({
+            rol: 'admin',
+            rows: expect.objectContaining({
+              '4_1__PROMEDIO_GRADO': expect.objectContaining({
+                metasDirectorPorSeccion: {
+                  B: { 105: { cantidad: '22' } },
+                },
+              }),
+            }),
+          }),
+          { merge: true }
+        );
+      });
+      unmountAdmin();
+    } finally {
+      mockCampanas[0].grados['4_1'].etapas = origEtapas;
+      mockMesesVirtualesPorCampana = {};
+      (mockCurrentUserData as any).rol = 3;
+      delete (mockCurrentUserData as any).region;
     }
   });
 });

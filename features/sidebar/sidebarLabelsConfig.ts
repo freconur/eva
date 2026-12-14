@@ -12,6 +12,7 @@ export interface SidebarLabels {
 
   // === ADMINISTRADOR ===
   admin_seccionPrincipal?: string;
+  admin_inicio?: string;
   admin_miCuenta?: string;
   admin_gestionUsuarios?: string;
   admin_configuracion?: string;
@@ -50,6 +51,7 @@ export interface SidebarLabels {
   // === DIRECTORES ===
   director_seccionPrincipal?: string;
   director_seccionGestion?: string;
+  director_inicio?: string;
   director_miCuenta?: string;
   director_estudiantes?: string;
   director_estudiantes_nomina?: string;
@@ -64,6 +66,8 @@ export interface SidebarLabels {
 
   // === DOCENTES ===
   docente_seccionPrincipal?: string;
+  docente_seccionGestion?: string;
+  docente_inicio?: string;
   docente_miCuenta?: string;
   docente_seguimiento?: string;
   docente_estudiantes?: string;
@@ -73,6 +77,7 @@ export interface SidebarLabels {
   // === ESPECIALISTAS ===
   especialista_seccionPrincipal?: string;
   especialista_seccionGestion?: string;
+  especialista_inicio?: string;
   especialista_miCuenta?: string;
   especialista_directivos?: string;
   especialista_directivos_seguimiento?: string;
@@ -98,6 +103,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
 
   // Administrador
   admin_seccionPrincipal: 'Principal',
+  admin_inicio: 'Inicio',
   admin_miCuenta: 'Mi cuenta',
   admin_gestionUsuarios: 'Gestión de Usuarios',
   admin_configuracion: 'Configuración',
@@ -131,6 +137,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   // Directores
   director_seccionPrincipal: 'Principal',
   director_seccionGestion: 'Gestión',
+  director_inicio: 'Inicio',
   director_miCuenta: 'Mi cuenta',
   director_estudiantes: 'Estudiantes',
   director_estudiantes_nomina: 'Padrón de estudiantes',
@@ -145,6 +152,8 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
 
   // Docentes
   docente_seccionPrincipal: 'Principal',
+  docente_seccionGestion: 'Gestión',
+  docente_inicio: 'Inicio',
   docente_miCuenta: 'Mi cuenta',
   docente_seguimiento: 'Seguimiento de aprendizajes',
   docente_estudiantes: 'Mis Estudiantes',
@@ -154,6 +163,7 @@ export const DEFAULT_SIDEBAR_LABELS: Record<SidebarLabelKey, string> = {
   // Especialistas
   especialista_seccionPrincipal: 'Principal',
   especialista_seccionGestion: 'Gestión',
+  especialista_inicio: 'Inicio',
   especialista_miCuenta: 'Mi cuenta',
   especialista_directivos: 'Directivos',
   especialista_directivos_seguimiento: 'Seguimiento y retroalimentación',
@@ -209,6 +219,9 @@ export function mergeSidebarLabelsWithLegacy(
     if (rawLabels.especialista_seccionGestion === undefined) {
       merged.especialista_seccionGestion = legacyGestion;
     }
+    if (rawLabels.docente_seccionGestion === undefined) {
+      merged.docente_seccionGestion = legacyGestion;
+    }
   }
 
   return merged;
@@ -249,6 +262,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
         categoryTitle: 'Accesos Principales',
         items: [
           { key: 'admin_seccionPrincipal', labelOriginal: 'Principal', description: 'Título de la primera sección en Administrador', isHeader: true },
+          { key: 'admin_inicio', labelOriginal: 'Inicio', description: 'Página de bienvenida e inicio', route: '/inicio' },
           { key: 'admin_miCuenta', labelOriginal: 'Mi cuenta', description: 'Acceso al perfil y datos personales', route: '/mi-cuenta' },
           { key: 'admin_gestionUsuarios', labelOriginal: 'Gestión de Usuarios', description: 'Administración de usuarios y solicitudes', route: '/admin/gestion-usuarios' },
           { key: 'admin_configuracion', labelOriginal: 'Configuración', description: 'Branding, temas y personalización', route: '/admin/configuracion' },
@@ -323,6 +337,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
         categoryTitle: 'Menú del Director',
         items: [
           { key: 'director_seccionPrincipal', labelOriginal: 'Principal', description: 'Título de la primera sección en Directores', isHeader: true },
+          { key: 'director_inicio', labelOriginal: 'Inicio', description: 'Página de bienvenida e inicio', route: '/inicio' },
           { key: 'director_miCuenta', labelOriginal: 'Mi cuenta', description: 'Perfil del director', route: '/mi-cuenta' },
           { key: 'director_seccionGestion', labelOriginal: 'Gestión', description: 'Título de la segunda sección en Directores', isHeader: true },
           { key: 'director_estudiantes', labelOriginal: 'Estudiantes', description: 'Título del grupo de estudiantes' },
@@ -350,11 +365,13 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
         categoryTitle: 'Menú del Docente',
         items: [
           { key: 'docente_seccionPrincipal', labelOriginal: 'Principal', description: 'Título de la sección principal en Docentes', isHeader: true },
+          { key: 'docente_inicio', labelOriginal: 'Inicio', description: 'Página de bienvenida e inicio', route: '/inicio' },
           { key: 'docente_miCuenta', labelOriginal: 'Mi cuenta', description: 'Perfil del docente', route: '/mi-cuenta' },
+          { key: 'docente_seccionGestion', labelOriginal: 'Gestión', description: 'Título de la segunda sección en Docentes', isHeader: true },
+          { key: 'docente_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico de aula y desempeño docente', route: '/docentes/gestion-estrategica' },
           { key: 'docente_seguimiento', labelOriginal: 'Seguimiento de aprendizajes', description: 'Pruebas y notas de sus aulas', route: '/docentes/evaluaciones' },
           { key: 'docente_estudiantes', labelOriginal: 'Mis Estudiantes', description: 'Padrón de estudiantes asignados', route: '/docentes/estudiantes' },
           { key: 'docente_autorreporte', labelOriginal: 'Autorreporte', description: 'Autorreporte de conocimientos pedagógicos', route: '/admin/conocimientos-pedagogicos?rol=3' },
-          { key: 'docente_gestionEstrategica', labelOriginal: 'Gestión Estratégica', description: 'Tablero estratégico de aula y desempeño docente', route: '/docentes/gestion-estrategica' },
         ],
       },
     ],
@@ -370,6 +387,7 @@ export const SIDEBAR_ROLES_METADATA: SidebarRoleMeta[] = [
         categoryTitle: 'Menú de Especialista UGEL',
         items: [
           { key: 'especialista_seccionPrincipal', labelOriginal: 'Principal', description: 'Título de la primera sección en Especialistas', isHeader: true },
+          { key: 'especialista_inicio', labelOriginal: 'Inicio', description: 'Página de bienvenida e inicio', route: '/inicio' },
           { key: 'especialista_miCuenta', labelOriginal: 'Mi cuenta', description: 'Perfil del especialista', route: '/mi-cuenta' },
           { key: 'especialista_seccionGestion', labelOriginal: 'Gestión', description: 'Título de la segunda sección en Especialistas', isHeader: true },
           { key: 'especialista_directivos', labelOriginal: 'Directivos', description: 'Título del grupo de directivos' },

@@ -1,0 +1,155 @@
+@keyframes bannerReveal {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fadeSlideDown {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ugelSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.bannerReveal {
+  animation: bannerReveal 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.fadeDown {
+  animation: fadeSlideDown 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.fadeUp {
+  animation: fadeSlideUp 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ugelLine {
+  animation: ugelSlideIn 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.delay80 {
+  animation-delay: 80ms;
+}
+
+.delay140 {
+  animation-delay: 140ms;
+}
+
+.delay160 {
+  animation-delay: 160ms;
+}
+
+.delay240 {
+  animation-delay: 240ms;
+}
+
+.delay320 {
+  animation-delay: 320ms;
+}
+
+.delay380 {
+  animation-delay: 380ms;
+}
+
+.delay460 {
+  animation-delay: 460ms;
+}
+
+.delay540 {
+  animation-delay: 540ms;
+}
+
+.pillarCard {
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease,
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pillarCard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at 88% 10%,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.04) 45%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 5;
+}
+
+.pillarCard:hover::after,
+.pillarCard:focus-visible::after {
+  opacity: 1;
+}
+
+.welcomeDialog {
+  margin: auto;
+  max-height: calc(100vh - 2rem);
+}
+
+.welcomeDialog:modal {
+  overscroll-behavior: contain;
+}
+
+.welcomeDialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bannerReveal,
+  .fadeDown,
+  .fadeUp,
+  .ugelLine {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .pillarCard,
+  .pillarCard::after {
+    transition: none !important;
+  }
+
+  .pillarCard::after {
+    display: none;
+  }
+}

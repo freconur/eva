@@ -1,6 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/firebase/firebase.config';
+import { getEtapasFromConfig } from '@/components/modals/ConfigurarMatrizModal';
 import {
   GestionEstrategicaRolKey,
   IndicadoresCampana,
@@ -18,7 +21,15 @@ import {
   GestionEstrategicaSpotlightTour,
   getGestionEstrategicaTourStorageKey,
 } from '@/components/gestion-estrategica/GestionEstrategicaSpotlightTour';
-import { filterEffectiveGradosEntries } from '@/components/gestion-estrategica/ugelGovernanceUtils';
+import {
+  buildHitoColumnsWithVirtualMonths,
+  filterEffectiveGradosEntries,
+  getMesOrderIndex,
+  HitoColumnBase,
+  MESES_PROYECCION_CATALOGO,
+  normalizeEvalMonthToIndex,
+  resolveHitoDisplayMeta,
+} from '@/components/gestion-estrategica/ugelGovernanceUtils';
 import { MdHelpOutline } from 'react-icons/md';
 import {
   RiCompass3Line,
@@ -29,6 +40,7 @@ import {
   RiListCheck2,
   RiSearchLine,
   RiArrowDownSLine,
+  RiCalendarLine,
   RiCheckLine,
   RiSettings3Line,
   RiTableLine,
@@ -36,6 +48,7 @@ import {
   RiEyeLine,
   RiEyeOffLine,
   RiFileCopyLine,
+  RiLockLine,
   RiStackLine,
 } from 'react-icons/ri';
 import { toast } from 'react-toastify';
@@ -139,6 +152,7 @@ export const AdminGestionEstrategica: React.FC = () => {
     campanasVisiblesEspecialista,
     campanasVisiblesDocente,
     indicadoresPorCampana,
+    mesesVirtualesPorCampana = {},
     loading,
     isSaving,
     toggleCampanaDirector,
@@ -146,6 +160,7 @@ export const AdminGestionEstrategica: React.FC = () => {
     toggleCampanaRol,
     setCampanasVisiblesRolBulk,
     saveIndicadoresCampana,
+    saveMesesVirtualesCampana,
   } = useGestionEstrategicaConfig();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'matriz' | 'configuracion'>('matriz');
@@ -193,6 +208,12 @@ export const AdminGestionEstrategica: React.FC = () => {
   const [searchIndicador, setSearchIndicador] = useState<string>('');
   const [filterEstado, setFilterEstado] = useState<'todas' | 'configuradas' | 'pendientes'>('todas');
   const [expandedCampanas, setExpandedCampanas] = useState<Record<string, boolean>>({});
+  const [expandedMesesCampanas, setExpandedMesesCampanas] = useState<Record<string, boolean>>({});
+  const [loadingCampMonths, setLoadingCampMonths] = useState<Record<string, boolean>>({});
+  const [campRealStagesCache, setCampRealStagesCache] = useState<
+    Record<string, HitoColumnBase[]>
+  >({});
+  const evalMonthCacheRef = useRef<Map<string, number | null>>(new Map());
   const [campanaAreaFilter, setCampanaAreaFilter] = useState<Record<string, string>>({});
   const [campanaRoleView, setCampanaRoleView] = useState<
     Record<string, 'todos' | IndicadorRoleKey>
@@ -234,6 +255,97 @@ export const AdminGestionEstrategica: React.FC = () => {
   const toggleExpandCampana = (campId: string) => {
     setExpandedCampanas((prev) => ({ ...prev, [campId]: !prev[campId] }));
   };
+
+  const handleToggleMesesPanel = useCallback(
+    async (camp: (typeof campanas)[number]) => {
+      const nextOpen = !expandedMesesCampanas[camp.id];
+      setExpandedMesesCampanas((prev) => ({ ...prev, [camp.id]: nextOpen }));
+      if (!nextOpen || campRealStagesCache[camp.id]) return;
+
+      setLoadingCampMonths((prev) => ({ ...prev, [camp.id]: true }));
+      try {
+        const entries = filterEffectiveGradosEntries(camp.grados as Record<string, any>);
+        const stageEvalIdsByIdx = new Map<number, { nombre: string; codigo: string; evalIds: string[] }>();
+
+        entries.forEach(([, asgn]) => {
+          const etapas = getEtapasFromConfig(asgn as any);
+          etapas.forEach((etapa, originalIdx) => {
+            const evalId = (etapa.evaluacionId || '').trim();
+            if (!evalId) return;
+            const prevStage = stageEvalIdsByIdx.get(originalIdx) || {
+              nombre: etapa.nombre || `Hito ${originalIdx + 1}`,
+              codigo: etapa.codigo || '',
+              evalIds: [],
+            };
+            if (!prevStage.evalIds.includes(evalId)) {
+              prevStage.evalIds.push(evalId);
+            }
+            stageEvalIdsByIdx.set(originalIdx, prevStage);
+          });
+        });
+
+        const uniqueEvalIds = Array.from(
+          new Set(
+            Array.from(stageEvalIdsByIdx.values()).flatMap((s) => s.evalIds)
+          )
+        );
+
+        await Promise.all(
+          uniqueEvalIds.map(async (evalId) => {
+            if (evalMonthCacheRef.current.has(evalId)) return;
+            try {
+              const snap = await getDoc(doc(db, 'evaluaciones', evalId));
+              const data = snap.exists() ? (snap.data() as Record<string, any>) : null;
+              const mesIdx = data ? normalizeEvalMonthToIndex(data.mesDelExamen) : null;
+              evalMonthCacheRef.current.set(evalId, mesIdx);
+            } catch {
+              evalMonthCacheRef.current.set(evalId, null);
+            }
+          })
+        );
+
+        const resolvedStages: HitoColumnBase[] = Array.from(stageEvalIdsByIdx.entries())
+          .sort(([a], [b]) => a - b)
+          .map(([idx, info]) => {
+            let resolvedMesLabel = '';
+            for (const eid of info.evalIds) {
+              const mIdx = evalMonthCacheRef.current.get(eid);
+              if (mIdx !== null && mIdx !== undefined && MESES_PROYECCION_CATALOGO[mIdx]) {
+                resolvedMesLabel = MESES_PROYECCION_CATALOGO[mIdx].corto;
+                break;
+              }
+            }
+            return {
+              index: idx,
+              nombre: info.nombre,
+              codigo: info.codigo,
+              mesLabel: resolvedMesLabel,
+            };
+          });
+
+        setCampRealStagesCache((prev) => ({
+          ...prev,
+          [camp.id]: resolvedStages,
+        }));
+      } finally {
+        setLoadingCampMonths((prev) => ({ ...prev, [camp.id]: false }));
+      }
+    },
+    [campRealStagesCache, expandedMesesCampanas]
+  );
+
+  const handleToggleVirtualMonthForCampana = useCallback(
+    async (campanaId: string, mesIndex: number) => {
+      if (typeof saveMesesVirtualesCampana !== 'function') return;
+      const current = mesesVirtualesPorCampana[campanaId] || [];
+      const exists = current.includes(mesIndex);
+      const next = exists
+        ? current.filter((m) => m !== mesIndex)
+        : [...current, mesIndex];
+      await saveMesesVirtualesCampana(campanaId, next);
+    },
+    [mesesVirtualesPorCampana, saveMesesVirtualesCampana]
+  );
 
   const resolveCategoryName = useCallback(
     (catId: string): string => {
@@ -1046,15 +1158,33 @@ export const AdminGestionEstrategica: React.FC = () => {
                           uniqueAreas.length - displayedAreas.length
                         );
 
+                        const virtualMonths = mesesVirtualesPorCampana[camp.id] || [];
+                        const isMesesExpanded = Boolean(expandedMesesCampanas[camp.id]);
+                        const isLoadingCampMonths = Boolean(loadingCampMonths[camp.id]);
+                        const cachedRealStages = campRealStagesCache[camp.id] || [];
+                        const occupiedMesMap = new Map<number, string>();
+                        cachedRealStages.forEach((st, idx) => {
+                          const mIdx = getMesOrderIndex(st.mesLabel);
+                          if (mIdx !== null) {
+                            const meta = resolveHitoDisplayMeta(st, cachedRealStages, idx);
+                            occupiedMesMap.set(mIdx, meta.acronym);
+                          }
+                        });
+                        const previewColumns = buildHitoColumnsWithVirtualMonths(
+                          cachedRealStages,
+                          virtualMonths
+                        );
+
                         return (
                           <div
                             key={camp.id}
-                            className={`px-4 py-3 flex flex-col md:grid md:grid-cols-12 md:items-center gap-3 transition-colors ${
+                            className={`px-4 py-3 transition-colors ${
                               anyEnabled
                                 ? 'bg-teal-50/25 hover:bg-teal-50/45'
                                 : 'bg-white hover:bg-slate-50/80'
                             }`}
                           >
+                            <div className="flex flex-col md:grid md:grid-cols-12 md:items-center gap-3">
                             {/* Nombre y metadatos */}
                             <div className="md:col-span-4 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -1067,11 +1197,33 @@ export const AdminGestionEstrategica: React.FC = () => {
                                   </span>
                                 )}
                               </div>
-                              {dateLabel && (
-                                <p className="text-xs text-slate-400 mt-0.5">
-                                  Actualizada: {dateLabel}
-                                </p>
-                              )}
+                              <div className="flex flex-wrap items-center gap-2 mt-1">
+                                {dateLabel && (
+                                  <span className="text-xs text-slate-400">
+                                    Actualizada: {dateLabel}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-expanded={isMesesExpanded}
+                                  onClick={() => handleToggleMesesPanel(camp)}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+                                    virtualMonths.length > 0 || isMesesExpanded
+                                      ? 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100/80'
+                                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
+                                  }`}
+                                >
+                                  <RiCalendarLine aria-hidden="true" className="text-xs shrink-0" />
+                                  <span>
+                                    {virtualMonths.length > 0
+                                      ? `Meses extra (${virtualMonths.length}): ${virtualMonths
+                                          .map((m) => MESES_PROYECCION_CATALOGO[m]?.corto)
+                                          .filter(Boolean)
+                                          .join(', ')}`
+                                      : 'Meses extra proyección'}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
 
                             {/* Cobertura: grados y áreas */}
@@ -1173,6 +1325,127 @@ export const AdminGestionEstrategica: React.FC = () => {
                                 );
                               })}
                             </div>
+                            </div>
+
+                            {/* Panel desplegable de Meses Extra de Proyección */}
+                            {isMesesExpanded && (
+                              <div className="mt-3 pt-3 border-t border-slate-200/80 bg-slate-50/70 rounded-2xl p-3.5 space-y-3">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                                      Columnas adicionales de proyección — {camp.nombre}
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                      Activa meses adicionales para proyectar metas aunque no exista evaluación. Los meses que ya tienen evaluación en la campaña permanecen bloqueados.
+                                    </p>
+                                  </div>
+                                  {isLoadingCampMonths && (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700">
+                                      <RiLoader4Line className="animate-spin" />
+                                      <span>Verificando evaluaciones...</span>
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div
+                                  role="group"
+                                  aria-label={`Meses adicionales de proyección para ${camp.nombre}`}
+                                  className="grid grid-cols-3 xsm:grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-2"
+                                >
+                                  {MESES_PROYECCION_CATALOGO.map((mes) => {
+                                    const occupiedAcronym = occupiedMesMap.get(mes.mesIndex);
+                                    const isOccupied = Boolean(occupiedAcronym);
+                                    const isSelected = virtualMonths.includes(mes.mesIndex);
+
+                                    return (
+                                      <button
+                                        key={`${camp.id}-mes-${mes.mesIndex}`}
+                                        type="button"
+                                        disabled={isOccupied || isSaving || isLoadingCampMonths}
+                                        aria-pressed={!isOccupied ? isSelected : undefined}
+                                        aria-label={
+                                          isOccupied
+                                            ? `${mes.largo} bloqueado (ya tiene evaluación ${occupiedAcronym} en esta campaña)`
+                                            : `${isSelected ? 'Quitar' : 'Agregar'} mes ${mes.largo} a ${camp.nombre}`
+                                        }
+                                        title={
+                                          isOccupied
+                                            ? `${mes.largo} ya tiene evaluación (${occupiedAcronym}) en esta campaña`
+                                            : isSelected
+                                              ? `Quitar columna ${mes.largo}`
+                                              : `Agregar columna ${mes.largo}`
+                                        }
+                                        onClick={() =>
+                                          handleToggleVirtualMonthForCampana(camp.id, mes.mesIndex)
+                                        }
+                                        className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 ${
+                                          isOccupied
+                                            ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                            : isSelected
+                                              ? 'bg-teal-600 text-white border-teal-700 shadow-xs cursor-pointer hover:bg-teal-700'
+                                              : 'bg-white text-slate-700 border-slate-200 hover:bg-teal-50 hover:border-teal-300 cursor-pointer'
+                                        } disabled:opacity-75`}
+                                      >
+                                        <span>{mes.corto}</span>
+                                        {isOccupied ? (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-400">
+                                            <RiLockLine aria-hidden="true" className="w-2.5 h-2.5" />
+                                            <span>{occupiedAcronym}</span>
+                                          </span>
+                                        ) : isSelected ? (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-50">
+                                            <RiCheckLine aria-hidden="true" className="w-2.5 h-2.5" />
+                                            <span>Activo</span>
+                                          </span>
+                                        ) : (
+                                          <span className="text-[10px] font-medium text-slate-400">
+                                            Libre
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {previewColumns.length > 0 && (
+                                  <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span className="font-bold text-slate-600 mr-1">
+                                      Secuencia en matrices:
+                                    </span>
+                                    {previewColumns.map((col, idx) => {
+                                      const meta = resolveHitoDisplayMeta(
+                                        col,
+                                        previewColumns,
+                                        idx
+                                      );
+                                      return (
+                                        <React.Fragment key={`prev-${camp.id}-${col.index}`}>
+                                          {idx > 0 && (
+                                            <span aria-hidden="true" className="text-slate-400">
+                                              →
+                                            </span>
+                                          )}
+                                          <span
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-bold ${
+                                              col.isVirtual
+                                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                : 'bg-white text-slate-700 border-slate-200'
+                                            }`}
+                                          >
+                                            <span>{meta.acronym}</span>
+                                            {col.mesLabel && (
+                                              <span className="text-[10px] font-semibold opacity-75">
+                                                ({col.mesLabel})
+                                              </span>
+                                            )}
+                                          </span>
+                                        </React.Fragment>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       }

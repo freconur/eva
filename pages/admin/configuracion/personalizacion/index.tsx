@@ -21,6 +21,11 @@ import {
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
+import {
+  deriveNavbarTheme,
+  NAVBAR_PALETTES,
+  normalizeHexColor,
+} from '@/features/utils/navbarTheme';
 
 const DEFAULT_COLORS = {
   colorPrincipal: '#163297',
@@ -276,19 +281,60 @@ const PersonalizacionMarcaPage = () => {
                 <h3 className="text-sm font-bold text-slate-700 mb-4">Colores del Portal</h3>
                 
                 {/* Color de Navbar */}
-                <div className="mb-5">
+                <div className="mb-6">
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                    Color de Navbar (Cabeceras y Menús)
+                    Color de Navbar y Menú de Usuario (Paleta de 10 tonos)
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Paleta de 10 colores para Navbar"
+                    className="grid grid-cols-5 gap-2 mb-3"
+                  >
+                    {NAVBAR_PALETTES.map((preset) => {
+                      const isSelected =
+                        normalizeHexColor(colorPrincipal).toLowerCase() ===
+                        preset.hex.toLowerCase();
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={preset.name}
+                          title={`${preset.name} (${preset.hex})`}
+                          onClick={() => setColorPrincipal(preset.hex)}
+                          className={`group relative flex flex-col items-center justify-center gap-1 rounded-xl border p-2 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+                            isSelected
+                              ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900 shadow-xs'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className="h-6 w-full rounded-lg border border-black/10 shadow-2xs transition-transform group-hover:scale-[1.03]"
+                            style={{ backgroundColor: preset.hex }}
+                          />
+                          <span className="w-full truncate text-center text-[10px] font-semibold text-slate-600">
+                            {preset.name.split(' ')[0]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1.5">
+                    O elige un color personalizado manualmente:
                   </label>
                   <div className="flex gap-2">
-                    <input 
-                      type="color" 
-                      value={colorPrincipal}
+                    <input
+                      type="color"
+                      aria-label="Selector manual de color del Navbar"
+                      value={normalizeHexColor(colorPrincipal)}
                       onChange={(e) => setColorPrincipal(e.target.value)}
                       className="w-12 h-12 border border-slate-200 rounded-xl cursor-pointer p-1 bg-white"
                     />
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
+                      aria-label="Código hexadecimal del Navbar"
                       value={colorPrincipal}
                       onChange={(e) => setColorPrincipal(e.target.value)}
                       maxLength={7}
@@ -719,22 +765,40 @@ const PersonalizacionMarcaPage = () => {
                       : '#f8fafc',
             }}
           >
-            {activeSection === 'general' && (
+            {activeSection === 'general' && (() => {
+              const navbarPreviewTheme = deriveNavbarTheme(colorPrincipal);
+              return (
               /* VISTA 1: PANEL ADMIN GENERAL */
               <>
-                {/* Header simulado */}
-                <div 
-                  className="px-6 py-4 flex items-center justify-between border-b border-white/10"
-                  style={{ backgroundColor: colorPrincipal }}
+                {/* Header simulado sincronizado con Navbar y dropdown de usuario */}
+                <div
+                  className="px-6 py-4 flex items-center justify-between border-b border-white/10 transition-colors"
+                  style={{
+                    backgroundColor: navbarPreviewTheme.barHex,
+                    backgroundImage: `linear-gradient(115deg, ${navbarPreviewTheme.barHex} 0%, ${navbarPreviewTheme.barGradientEndHex} 100%)`,
+                    color: navbarPreviewTheme.barContrastHex,
+                  }}
                 >
-                  <div className="flex items-center gap-2 text-white">
-                    <div className="w-8 h-8 rounded bg-white/20 flex items-center justify-center font-bold">L</div>
-                    <span className="font-extrabold text-sm tracking-wide uppercase">LOGO INSTITUCIÓN</span>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-white border border-white/20"
+                      style={{ backgroundColor: navbarPreviewTheme.deepHex }}
+                    >
+                      L
+                    </div>
+                    <span className="font-extrabold text-sm tracking-wide uppercase">
+                      LOGO INSTITUCIÓN
+                    </span>
                   </div>
-                  <div className="flex gap-3 text-white/80 text-xs">
-                    <span>Inicio</span>
-                    <span>Reportes</span>
-                    <span className="underline font-semibold text-white">Configuración</span>
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="opacity-85">Inicio</span>
+                    <span className="opacity-85">Reportes</span>
+                    <span
+                      className="px-2.5 py-1 rounded-xl font-bold text-white shadow-2xs"
+                      style={{ backgroundColor: navbarPreviewTheme.deepHex }}
+                    >
+                      Usuario
+                    </span>
                   </div>
                 </div>
 
@@ -808,7 +872,8 @@ const PersonalizacionMarcaPage = () => {
                   </div>
                 </div>
               </>
-            )}
+              );
+            })()}
 
 
             {activeSection === 'sidebar' && (

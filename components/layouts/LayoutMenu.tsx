@@ -19,6 +19,7 @@ import DrepWhatsNewModal from '../common/DrepWhatsNewModal'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '@/firebase/firebase.config'
 import { RiArrowGoBackLine } from 'react-icons/ri'
+import { applyNavbarThemeToRoot, DEFAULT_NAVBAR_COLOR } from '@/features/utils/navbarTheme'
 
 const getContrastColor = (hexcolor: string): string => {
   if (!hexcolor) return '#ffffff';
@@ -71,6 +72,7 @@ const LayoutMenu = ({ children }: Props) => {
   useEffect(() => {
     const applyBrandingColors = (data: any) => {
       const root = document.documentElement;
+      applyNavbarThemeToRoot(root, data.colorPrincipal || DEFAULT_NAVBAR_COLOR);
       if (data.colorPrincipal) {
         root.style.setProperty('--color-principal', data.colorPrincipal);
         const contrastColor = getContrastColor(data.colorPrincipal);
@@ -290,7 +292,7 @@ const LayoutMenu = ({ children }: Props) => {
   }
 
   const hasSidebar = Boolean(currentUserData.perfil?.rol && router.pathname !== '/login' && !router.pathname.startsWith('/descargar-ficha'));
-  const isFullScreenPage = router.pathname === '/admin/pruebas' || router.pathname === '/login' || router.pathname.startsWith('/descargar-ficha');
+  const isFullScreenPage = router.pathname === '/admin/pruebas' || router.pathname === '/login' || router.pathname === '/inicio' || router.pathname.startsWith('/descargar-ficha');
   const isDrepAdmin = Number(currentUserData.perfil?.rol ?? currentUserData.rol) === 4;
 
   return (
@@ -299,7 +301,7 @@ const LayoutMenu = ({ children }: Props) => {
         siderbarSegunPerfil()
       }
       <div className={styles.contentWrapper}>
-        {currentUserData.perfil?.rol && router.pathname !== '/login' && router.pathname !== '/admin/pruebas' && (
+        {currentUserData.perfil?.rol && router.pathname !== '/login' && router.pathname !== '/admin/pruebas' && router.pathname !== '/inicio' && (
           <Navbar />
         )}
         <main className={`${styles.mainContent} ${isFullScreenPage ? styles.noPadding : ''}`}>

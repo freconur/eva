@@ -12,6 +12,7 @@ export type SidebarOrderScopeKey =
   | 'director_principal'
   | 'director_gestion'
   | 'docente_principal'
+  | 'docente_gestion'
   | 'especialista_principal'
   | 'especialista_gestion'
   | `sub:${string}`;
@@ -22,6 +23,7 @@ export type SidebarPlacementsMap = Record<string, string>;
 export const DEFAULT_SIDEBAR_ORDER: Record<string, string[]> = {
   // === ADMINISTRADOR ===
   admin_principal: [
+    'admin_inicio',
     'admin_miCuenta',
     'admin_gestionEstrategica',
     'admin_gestionUsuarios',
@@ -59,7 +61,7 @@ export const DEFAULT_SIDEBAR_ORDER: Record<string, string[]> = {
   'sub:admin_estudiantes': ['admin_estudiantes_seguimiento', 'admin_estudiantes_matriz'],
 
   // === DIRECTORES ===
-  director_principal: ['director_miCuenta', 'director_gestionEstrategica'],
+  director_principal: ['director_inicio', 'director_miCuenta', 'director_gestionEstrategica'],
   director_gestion: ['director_estudiantes', 'director_docentes'],
   'sub:director_estudiantes': [
     'director_estudiantes_nomina',
@@ -73,15 +75,15 @@ export const DEFAULT_SIDEBAR_ORDER: Record<string, string[]> = {
   ],
 
   // === DOCENTES ===
-  docente_principal: [
-    'docente_miCuenta',
+  docente_principal: ['docente_inicio', 'docente_miCuenta'],
+  docente_gestion: [
     'docente_gestionEstrategica',
     'docente_seguimiento',
     'docente_estudiantes',
   ],
 
   // === ESPECIALISTAS ===
-  especialista_principal: ['especialista_miCuenta', 'especialista_gestionEstrategica'],
+  especialista_principal: ['especialista_inicio', 'especialista_miCuenta', 'especialista_gestionEstrategica'],
   especialista_gestion: [
     'especialista_directivos',
     'especialista_docentes',
@@ -183,6 +185,7 @@ export const SIDEBAR_SECTIONS_BY_ROLE: Record<SidebarConfigurableRole, SidebarSe
       sectionLabelKey: 'admin_seccionPrincipal',
       sectionDefaultLabel: 'Principal',
       items: [
+        { key: 'admin_inicio' },
         { key: 'admin_miCuenta' },
         { key: 'admin_gestionEstrategica' },
         { key: 'admin_gestionUsuarios' },
@@ -243,7 +246,11 @@ export const SIDEBAR_SECTIONS_BY_ROLE: Record<SidebarConfigurableRole, SidebarSe
       scopeKey: 'director_principal',
       sectionLabelKey: 'director_seccionPrincipal',
       sectionDefaultLabel: 'Principal',
-      items: [{ key: 'director_miCuenta' }, { key: 'director_gestionEstrategica' }],
+      items: [
+        { key: 'director_inicio' },
+        { key: 'director_miCuenta' },
+        { key: 'director_gestionEstrategica' },
+      ],
     },
     {
       scopeKey: 'director_gestion',
@@ -272,9 +279,14 @@ export const SIDEBAR_SECTIONS_BY_ROLE: Record<SidebarConfigurableRole, SidebarSe
       scopeKey: 'docente_principal',
       sectionLabelKey: 'docente_seccionPrincipal',
       sectionDefaultLabel: 'Principal',
+      items: [{ key: 'docente_inicio' }, { key: 'docente_miCuenta' }],
+    },
+    {
+      scopeKey: 'docente_gestion',
+      sectionLabelKey: 'docente_seccionGestion',
+      sectionDefaultLabel: 'Gestión',
       includeCustomRoot: true,
       items: [
-        { key: 'docente_miCuenta' },
         { key: 'docente_gestionEstrategica' },
         { key: 'docente_seguimiento', childrenKeys: [] },
         { key: 'docente_estudiantes', childrenKeys: [] },
@@ -286,7 +298,11 @@ export const SIDEBAR_SECTIONS_BY_ROLE: Record<SidebarConfigurableRole, SidebarSe
       scopeKey: 'especialista_principal',
       sectionLabelKey: 'especialista_seccionPrincipal',
       sectionDefaultLabel: 'Principal',
-      items: [{ key: 'especialista_miCuenta' }, { key: 'especialista_gestionEstrategica' }],
+      items: [
+        { key: 'especialista_inicio' },
+        { key: 'especialista_miCuenta' },
+        { key: 'especialista_gestionEstrategica' },
+      ],
     },
     {
       scopeKey: 'especialista_gestion',
@@ -484,11 +500,32 @@ export function getResolvedItemsForScope(
     }
   }
 
-  return sortItemsByOrder(
+  const sorted = sortItemsByOrder(
     candidates,
     sidebarOrder[scopeKey],
     DEFAULT_SIDEBAR_ORDER[scopeKey]
   );
+
+  // Garantiza que el acceso "Inicio" siempre quede inmediatamente arriba de "Mi cuenta"
+  // incluso cuando Firestore o localStorage tengan un sidebarOrder previo sin este ítem.
+  const inicioId = `${role}_inicio`;
+  const miCuentaId = `${role}_miCuenta`;
+  const inicioIdx = sorted.findIndex((i) => i.id === inicioId);
+  if (inicioIdx !== -1) {
+    const miCuentaIdx = sorted.findIndex((i) => i.id === miCuentaId);
+    if (miCuentaIdx !== -1) {
+      if (inicioIdx !== miCuentaIdx - 1) {
+        const [inicioItem] = sorted.splice(inicioIdx, 1);
+        const nextMiCuentaIdx = sorted.findIndex((i) => i.id === miCuentaId);
+        sorted.splice(nextMiCuentaIdx, 0, inicioItem);
+      }
+    } else if (inicioIdx !== 0) {
+      const [inicioItem] = sorted.splice(inicioIdx, 1);
+      sorted.unshift(inicioItem);
+    }
+  }
+
+  return sorted;
 }
 
 /**

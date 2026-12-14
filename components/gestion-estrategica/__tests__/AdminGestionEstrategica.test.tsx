@@ -7,6 +7,21 @@ const mockSetCampanasVisiblesDirectorBulk = jest.fn();
 const mockToggleCampanaRol = jest.fn();
 const mockSetCampanasVisiblesRolBulk = jest.fn();
 const mockSaveIndicadoresCampana = jest.fn();
+const mockSaveMesesVirtualesCampana = jest.fn();
+const mockGetDoc = jest.fn();
+
+jest.mock('@/firebase/firebase.config', () => ({
+  db: {},
+}));
+
+jest.mock('firebase/firestore', () => ({
+  doc: jest.fn((_db, col, id) => ({ path: `${col}/${id}` })),
+  getDoc: (...args: any[]) => mockGetDoc(...args),
+}));
+
+jest.mock('@/components/modals/ConfigurarMatrizModal', () => ({
+  getEtapasFromConfig: (asgn: any) => asgn?.etapas || [],
+}));
 
 const mockCampanas = [
   {
@@ -16,7 +31,13 @@ const mockCampanas = [
     updatedAt: '2026-12-10T10:00:00.000Z',
     grados: {
       '1': { ep1Id: 'legacy_eval' },
-      '1_1': { etapas: [] },
+      '1_1': {
+        etapas: [
+          { id: 'edi', codigo: 'EDI', nombre: 'Inicio', evaluacionId: 'eval_mar' },
+          { id: 'ep1', codigo: 'EP1', nombre: 'Progresiva 1', evaluacionId: 'eval_jul' },
+          { id: 'ep2', codigo: 'EP2', nombre: 'Cierre', evaluacionId: 'eval_dic' },
+        ],
+      },
       '1_2': { etapas: [] },
     },
   },
@@ -41,6 +62,7 @@ let mockVisibles = ['default'];
 let mockVisiblesEspecialista = ['default'];
 let mockVisiblesDocente = ['default'];
 const mockIndicadoresPorCampana = {};
+let mockMesesVirtualesPorCampana: Record<string, number[]> = {};
 
 jest.mock('next/head', () => ({
   __esModule: true,
@@ -77,6 +99,7 @@ jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
     campanasVisiblesEspecialista: mockVisiblesEspecialista,
     campanasVisiblesDocente: mockVisiblesDocente,
     indicadoresPorCampana: mockIndicadoresPorCampana,
+    mesesVirtualesPorCampana: mockMesesVirtualesPorCampana,
     loading: false,
     isSaving: false,
     toggleCampanaDirector: mockToggleCampanaDirector,
@@ -84,6 +107,7 @@ jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
     toggleCampanaRol: mockToggleCampanaRol,
     setCampanasVisiblesRolBulk: mockSetCampanasVisiblesRolBulk,
     saveIndicadoresCampana: mockSaveIndicadoresCampana,
+    saveMesesVirtualesCampana: mockSaveMesesVirtualesCampana,
   }),
 }));
 
@@ -95,10 +119,24 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     mockVisibles = ['default'];
     mockVisiblesEspecialista = ['default'];
     mockVisiblesDocente = ['default'];
+    mockMesesVirtualesPorCampana = {};
     mockToggleCampanaDirector.mockResolvedValue(true);
     mockSetCampanasVisiblesDirectorBulk.mockResolvedValue(true);
     mockToggleCampanaRol.mockResolvedValue(true);
     mockSetCampanasVisiblesRolBulk.mockResolvedValue(true);
+    mockSaveMesesVirtualesCampana.mockResolvedValue(true);
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_mar') {
+        return { exists: () => true, data: () => ({ mesDelExamen: 2 }) };
+      }
+      if (ref.path === 'evaluaciones/eval_jul') {
+        return { exists: () => true, data: () => ({ mesDelExamen: 6 }) };
+      }
+      if (ref.path === 'evaluaciones/eval_dic') {
+        return { exists: () => true, data: () => ({ mesDelExamen: 11 }) };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
   });
 
   const openConfigTab = () => {
@@ -327,5 +365,43 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
       await screen.findByText('Continuar a Configuración de Campañas')
     ).toBeInTheDocument();
     expect(screen.getByTestId('director-matriz-foda-mock')).toBeInTheDocument();
+  });
+
+  it('permite configurar meses extra por campaña bloqueando meses que ya tienen evaluación real', async () => {
+    window.localStorage.setItem(
+      'eva_onboarding_gestion_estrategica_v1_admin_continuo',
+      'true'
+    );
+    openConfigTab();
+
+    const extraBtns = screen.getAllByRole('button', { name: /meses extra proyección/i });
+    fireEvent.click(extraBtns[0]); // Campaña Principal 2026
+
+    // Marzo (EDI), Julio (EP1) y Diciembre (EDC) deben quedar bloqueados porque ya tienen evaluación
+    const marBtn = await screen.findByRole('button', {
+      name: /marzo bloqueado \(ya tiene evaluación EDI en esta campaña\)/i,
+    });
+    expect(marBtn).toBeDisabled();
+
+    const julBtn = screen.getByRole('button', {
+      name: /julio bloqueado \(ya tiene evaluación EP1 en esta campaña\)/i,
+    });
+    expect(julBtn).toBeDisabled();
+
+    const dicBtn = screen.getByRole('button', {
+      name: /diciembre bloqueado \(ya tiene evaluación EDC en esta campaña\)/i,
+    });
+    expect(dicBtn).toBeDisabled();
+
+    // Mayo debe estar habilitado; al hacer clic guarda [4] para 'default'
+    const mayBtn = screen.getByRole('button', {
+      name: /agregar mes mayo a campaña principal 2026/i,
+    });
+    expect(mayBtn).not.toBeDisabled();
+    fireEvent.click(mayBtn);
+
+    await waitFor(() => {
+      expect(mockSaveMesesVirtualesCampana).toHaveBeenCalledWith('default', [4]);
+    });
   });
 });

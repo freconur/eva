@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import useUsuario from '@/features/hooks/useUsuario'
 import { getAuth, onAuthStateChanged } from 'firebase/auth'
-import { useGlobalContext } from '@/features/context/GlolbalContext'
+import { useGlobalContext, useGlobalContextDispatch } from '@/features/context/GlolbalContext'
+import { AppAction } from '@/features/actions/appAction'
 import { app } from '@/firebase/firebase.config'
 import { RiLoader4Line } from 'react-icons/ri'
 import Image from 'next/image'
@@ -16,6 +17,7 @@ const Login = () => {
   const router = useRouter()
   const { signIn } = useUsuario()
   const { currentUserData, loaderLogin, warningLogin } = useGlobalContext()
+  const dispatch = useGlobalContextDispatch()
   const [loginValues, setLoginValues] = useState(initialValue)
   const [showRecoverModal, setShowRecoverModal] = useState(false)
 
@@ -28,9 +30,17 @@ const Login = () => {
           redirectParam.startsWith('/') &&
           !redirectParam.startsWith('//')
             ? redirectParam
-            : '/mi-cuenta';
+            : '/inicio';
 
         if ([1, 2, 3, 4, 5].includes(currentUserData.perfil.rol)) {
+          try {
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('eva_sidebar_collapsed', 'true');
+            }
+          } catch {
+            // Ignorar error de almacenamiento
+          }
+          dispatch({ type: AppAction.TOGGLE_SIDEBAR_COLLAPSED, payload: true });
           router.push(safeRedirect);
         }
       }

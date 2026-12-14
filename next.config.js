@@ -18,8 +18,8 @@ const nextConfig = {
   async headers() {
     return [
       {
-        // Fondo de login versionado en WebP: cache inmutable de 1 año en navegador y CDN
-        source: '/login-bg.webp',
+        // Fondos estáticos versionados en WebP: cache inmutable de 1 año en navegador y CDN (App Hosting)
+        source: '/:file(login-bg\\.webp|picture-welcome\\.webp)',
         headers: [
           {
             key: 'Cache-Control',

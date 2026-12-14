@@ -135,6 +135,9 @@ export const useGestionEstrategicaConfig = () => {
   const [indicadoresPorCampana, setIndicadoresPorCampana] = useState<
     Record<string, IndicadoresCampana>
   >({});
+  const [mesesVirtualesPorCampana, setMesesVirtualesPorCampana] = useState<
+    Record<string, number[]>
+  >({});
   const [loadingMatrizDoc, setLoadingMatrizDoc] = useState(true);
   const [loadingConfigDoc, setLoadingConfigDoc] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -257,12 +260,35 @@ export const useGestionEstrategicaConfig = () => {
           } else {
             setIndicadoresPorCampana({});
           }
+
+          const rawMesesVirtuales = data.mesesVirtualesPorCampana;
+          if (rawMesesVirtuales && typeof rawMesesVirtuales === 'object') {
+            const normalizedMeses: Record<string, number[]> = {};
+            Object.entries(rawMesesVirtuales).forEach(([campId, list]: [string, any]) => {
+              if (Array.isArray(list)) {
+                const clean = Array.from(
+                  new Set(
+                    list
+                      .map((m) => Number(m))
+                      .filter((m) => Number.isInteger(m) && m >= 0 && m <= 11)
+                  )
+                ).sort((a, b) => a - b);
+                if (clean.length > 0) {
+                  normalizedMeses[campId] = clean;
+                }
+              }
+            });
+            setMesesVirtualesPorCampana(normalizedMeses);
+          } else {
+            setMesesVirtualesPorCampana({});
+          }
         } else {
           setCampanasVisiblesDirector([DEFAULT_CAMPANA_ID]);
           setCampanasVisiblesEspecialista([DEFAULT_CAMPANA_ID]);
           setCampanasVisiblesDocente([DEFAULT_CAMPANA_ID]);
           setAccesoConfig(DEFAULT_GESTION_ESTRATEGICA_ACCESO);
           setIndicadoresPorCampana({});
+          setMesesVirtualesPorCampana({});
         }
         setLoadingConfigDoc(false);
       },
@@ -561,6 +587,49 @@ export const useGestionEstrategicaConfig = () => {
     [indicadoresPorCampana]
   );
 
+  const saveMesesVirtualesCampana = useCallback(
+    async (campanaId: string, meses: number[]): Promise<boolean> => {
+      const prev = mesesVirtualesPorCampana;
+      const cleanMeses = Array.from(
+        new Set(
+          (meses || [])
+            .map((m) => Number(m))
+            .filter((m) => Number.isInteger(m) && m >= 0 && m <= 11)
+        )
+      ).sort((a, b) => a - b);
+
+      const next: Record<string, number[]> = { ...prev };
+      if (cleanMeses.length > 0) {
+        next[campanaId] = cleanMeses;
+      } else {
+        delete next[campanaId];
+      }
+
+      setMesesVirtualesPorCampana(next);
+      setIsSaving(true);
+      try {
+        await setDoc(
+          doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID),
+          {
+            mesesVirtualesPorCampana: next,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+        toast.success('Columnas adicionales de proyección actualizadas');
+        return true;
+      } catch (error) {
+        console.error('Error al guardar meses virtuales por campaña:', error);
+        setMesesVirtualesPorCampana(prev);
+        toast.error('No se pudieron actualizar las columnas adicionales de proyección');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [mesesVirtualesPorCampana]
+  );
+
   return {
     campanas,
     campanasVisiblesDirector,
@@ -571,6 +640,7 @@ export const useGestionEstrategicaConfig = () => {
     campanasHabilitadasParaDocente,
     accesoConfig,
     indicadoresPorCampana,
+    mesesVirtualesPorCampana,
     loading: loadingMatrizDoc || loadingConfigDoc,
     isSaving,
     toggleCampanaDirector,
@@ -581,5 +651,6 @@ export const useGestionEstrategicaConfig = () => {
     toggleRolAcceso,
     toggleRolNivelAcceso,
     saveIndicadoresCampana,
+    saveMesesVirtualesCampana,
   };
 };

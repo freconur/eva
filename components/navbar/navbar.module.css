@@ -1,173 +1,122 @@
 .navbar {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  height: 58px;
-  background-color: var(--color-principal, #ffffff);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  z-index: 1200;
   position: relative;
-  transition: background-color 0.3s ease;
-}
-
-.navbarContainer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  z-index: 40;
   width: 100%;
-  height: 100%;
-  padding: 0 1.25rem;
+  background-color: var(--color-navbar-bg, var(--color-principal, #163297));
+  background-image: linear-gradient(
+    115deg,
+    var(--color-navbar-bg, var(--color-principal, #163297)) 0%,
+    var(--color-navbar-end, #0f2164) 100%
+  );
+  color: var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff));
+  border-bottom: 1px solid
+    color-mix(
+      in srgb,
+      var(--color-navbar-bg, var(--color-principal, #163297)) 78%,
+      var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 22%
+    );
+  box-shadow: 0 6px 24px -14px rgba(15, 23, 42, 0.24);
+  transition: background-color 300ms ease, border-color 300ms ease, color 300ms ease;
 }
 
-.leftSection {
-  display: flex;
-  align-items: center;
-  flex: 1;
+.navbar:has([data-testid='navbar-user-dropdown']),
+.navbarElevated {
+  z-index: 700;
 }
 
-.rightSection {
-  display: flex;
-  align-items: center;
+.navbarAtmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.nivelBadge {
-  display: flex;
-  align-items: center;
-  background: transparent;
-  border: none;
-  padding: 0;
-  gap: 0.5rem;
+.mobileMenuBtn {
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 12%,
+    transparent
+  );
+  border-color: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 22%,
+    transparent
+  );
+  color: var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff));
 }
 
-.nivelLabel {
-  font-size: 0.75rem;
-  color: var(--color-principal-contrast, #64748b);
-  opacity: 0.8;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.mobileMenuBtn:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 22%,
+    transparent
+  );
 }
 
-.nivelValue {
-  font-size: 0.9rem;
-  color: var(--color-principal-contrast, #0369a1);
-  font-weight: 600;
+.breadcrumbHomeBtn {
+  color: var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff));
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 12%,
+    transparent
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 18%,
+      transparent
+    );
 }
 
-.menuButton {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background-color 0.2s ease;
-  background-color: transparent;
+.breadcrumbHomeBtn:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 22%,
+    transparent
+  );
 }
 
-@media (min-width: 1024px) {
-  .menuButton {
-    display: none;
-  }
+.breadcrumbLink {
+  color: var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff));
+  opacity: 0.78;
 }
 
-.menuButton:hover {
-  background-color: var(--color-navbar-hover, #f3f4f6);
-}
-
-.menuIcon {
-  color: var(--color-principal-contrast, #4b5563);
-  font-size: 1.5rem;
-  transition: color 0.2s ease, transform 0.2s ease;
-}
-
-.menuButton:hover .menuIcon {
-  color: var(--color-principal-contrast, var(--color-principal));
-  transform: scale(1.05);
-  opacity: 0.9;
-}
-
-/* ── Breadcrumbs ───────────────────────────────────────── */
-.breadcrumbNav {
-  display: flex;
-  align-items: center;
-  margin-left: 20px;
-}
-
-.activeUsersWrapper {
-  display: flex;
-  align-items: center;
-  margin-left: 0.85rem;
-  flex-shrink: 0;
-}
-
-.breadcrumbList {
-  display: flex;
-  align-items: center;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.breadcrumbItem {
-  display: flex;
-  align-items: center;
-}
-
-.breadcrumbSeparator {
-  display: flex;
-  align-items: center;
-  color: var(--color-principal-contrast, #94a3b8);
-  opacity: 0.7;
-  margin: 0 8px;
-  font-size: 0.85rem;
-}
-
-.homeIcon {
-  color: var(--color-principal-contrast, #64748b);
-  font-size: 1.2rem;
-  transition: color 0.2s ease, transform 0.2s ease;
-}
-
-.homeIcon:hover {
-  color: #38bdf8;
-  transform: scale(1.1);
-}
-
-.breadcrumbLinkText {
-  color: var(--color-principal-contrast, #64748b);
-  text-decoration: none;
-  font-size: 0.9rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  transition: color 0.2s ease;
-}
-
-.breadcrumbLinkText:hover {
-  color: #38bdf8;
-}
-
-.breadcrumbLinkTextDisabled {
-  color: var(--color-principal-contrast, #94a3b8);
-  opacity: 0.7;
-  font-size: 0.9rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  cursor: default;
+.breadcrumbLink:hover {
+  opacity: 1;
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 12%,
+    transparent
+  );
 }
 
 .breadcrumbCurrent {
-  color: var(--color-principal-contrast, #0f172a);
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  color: var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff));
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 16%,
+    transparent
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 22%,
+      transparent
+    );
 }
 
-@media (max-width: 768px) {
-  .breadcrumbNav {
-    display: none;
-    /* Hide breadcrumbs on small screens to save space */
+.navDivider {
+  width: 1px;
+  height: 18px;
+  background: color-mix(
+    in srgb,
+    var(--color-navbar-contrast, var(--color-principal-contrast, #ffffff)) 25%,
+    transparent
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar {
+    transition: none;
   }
 }

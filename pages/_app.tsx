@@ -1,7 +1,7 @@
 import LayoutMenu from '@/components/layouts/LayoutMenu'
 import { GlobalContextProvider } from '@/features/context/GlolbalContext'
 import { SidebarLabelsProvider } from '@/features/context/SidebarLabelsContext'
-import { ToastContainer } from 'react-toastify'
+import { AppToastContainer } from '@/components/common/AppToastContainer'
 import { ConsolidadoNotificationWatcher } from '@/features/utils/consolidadoNotifications'
 import 'react-toastify/dist/ReactToastify.css'
 import '@/styles/globals.css'
@@ -52,7 +52,7 @@ export default function App({ Component, pageProps }: any) {
         <Auth>
           <LayoutMenu>
             <Component {...pageProps} />
-            <ToastContainer />
+            <AppToastContainer />
             <ConsolidadoNotificationWatcher />
           </LayoutMenu>
         </Auth>

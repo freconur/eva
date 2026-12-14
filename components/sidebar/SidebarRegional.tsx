@@ -1,5 +1,5 @@
 import { useGlobalContext } from '@/features/context/GlolbalContext'
-import { regionTexto } from '@/fuctions/regiones'
+import { resolveTerritorialIdentity } from '@/features/utils/territorialIdentity'
 import Image from 'next/image'
 import React from 'react'
 import logo from '@/assets/cl-logo.webp'
@@ -9,6 +9,8 @@ import { useSidebarLabels } from '@/features/context/SidebarLabelsContext'
 const SidebarRegional = () => {
   const { currentUserData, isSidebarCollapsed } = useGlobalContext()
   const { getLabel } = useSidebarLabels()
+  const ugelPrefix = getLabel('sidebar_subtituloPrefix', 'ugel')
+  const territorialIdentity = resolveTerritorialIdentity(currentUserData, ugelPrefix)
 
   return (
     <div className='relative z-[10] border-b border-[rgba(255,255,255,0.08)] pb-2.5 flex flex-col items-center justify-center w-full'>
@@ -27,8 +29,8 @@ const SidebarRegional = () => {
         />
       </div>
       {!isSidebarCollapsed && (
-        <p className='capitalize text-sm text-center p-2 text-white text-md animate-fade-in'>
-          {getLabel('sidebar_subtituloPrefix', 'ugel')} {regionTexto(`${currentUserData.region}`)}
+        <p className='text-sm text-center p-2 text-white text-md animate-fade-in'>
+          {territorialIdentity.displayLabel}
         </p>
       )}
     </div>

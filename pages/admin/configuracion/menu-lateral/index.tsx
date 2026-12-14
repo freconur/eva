@@ -28,6 +28,7 @@ import {
 import {
   MdAccountBalance,
   MdAccountCircle,
+  MdHome,
   MdPeople,
   MdSettings,
   MdAssignment,
@@ -145,6 +146,7 @@ const MenuLateralConfigPage = () => {
   };
 
   const PREVIEW_SYSTEM_ICONS: Record<string, React.ReactNode> = {
+    admin_inicio: <MdHome />,
     admin_miCuenta: <MdAccountCircle />,
     admin_gestionEstrategica: <RiCompass3Line />,
     admin_gestionUsuarios: <MdPeople />,
@@ -156,14 +158,17 @@ const MenuLateralConfigPage = () => {
     admin_directores: <MdAccountBalance />,
     admin_docentes: <FaUserTie />,
     admin_estudiantes: <FaUserGraduate />,
+    director_inicio: <MdHome />,
     director_miCuenta: <MdAccountCircle />,
     director_gestionEstrategica: <RiCompass3Line />,
     director_estudiantes: <FaUserGraduate />,
     director_docentes: <FaUserTie />,
+    docente_inicio: <MdHome />,
     docente_miCuenta: <MdAccountCircle />,
     docente_gestionEstrategica: <RiCompass3Line />,
     docente_seguimiento: <MdAssignment />,
     docente_estudiantes: <FaUserGraduate />,
+    especialista_inicio: <MdHome />,
     especialista_miCuenta: <MdAccountCircle />,
     especialista_gestionEstrategica: <RiCompass3Line />,
     especialista_directivos: <FaUsers />,

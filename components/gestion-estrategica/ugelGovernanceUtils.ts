@@ -10,6 +10,242 @@ import {
 } from '@/components/gestion-estrategica/MatrizCameCell';
 import { regiones, regionTexto } from '@/fuctions/regiones';
 
+export const VIRTUAL_HITO_INDEX_OFFSET = 101;
+export const MAYO_VIRTUAL_HITO_INDEX = VIRTUAL_HITO_INDEX_OFFSET + 4; // 105
+
+export interface HitoColumnBase {
+  index: number;
+  nombre: string;
+  codigo?: string;
+  mesLabel?: string;
+  isVirtual?: boolean;
+}
+
+export interface MesProyeccionInfo {
+  mesIndex: number; // 0..11 (Ene..Dic)
+  corto: string;
+  largo: string;
+  virtualIndex: number; // 101..112
+}
+
+export const MESES_PROYECCION_CATALOGO: MesProyeccionInfo[] = [
+  { mesIndex: 0, corto: 'Ene', largo: 'Enero', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 0 },
+  { mesIndex: 1, corto: 'Feb', largo: 'Febrero', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 1 },
+  { mesIndex: 2, corto: 'Mar', largo: 'Marzo', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 2 },
+  { mesIndex: 3, corto: 'Abr', largo: 'Abril', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 3 },
+  { mesIndex: 4, corto: 'May', largo: 'Mayo', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 4 },
+  { mesIndex: 5, corto: 'Jun', largo: 'Junio', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 5 },
+  { mesIndex: 6, corto: 'Jul', largo: 'Julio', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 6 },
+  { mesIndex: 7, corto: 'Ago', largo: 'Agosto', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 7 },
+  { mesIndex: 8, corto: 'Set', largo: 'Setiembre', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 8 },
+  { mesIndex: 9, corto: 'Oct', largo: 'Octubre', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 9 },
+  { mesIndex: 10, corto: 'Nov', largo: 'Noviembre', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 10 },
+  { mesIndex: 11, corto: 'Dic', largo: 'Diciembre', virtualIndex: VIRTUAL_HITO_INDEX_OFFSET + 11 },
+];
+
+export const getVirtualHitoIndexForMonth = (mesIndex: number): number =>
+  VIRTUAL_HITO_INDEX_OFFSET + mesIndex;
+
+const MES_ORDER_MAP: Record<string, number> = {
+  ene: 0,
+  feb: 1,
+  mar: 2,
+  abr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  ago: 7,
+  set: 8,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dic: 11,
+};
+
+export const getMesOrderIndex = (mesLabel?: string): number | null => {
+  if (!mesLabel) return null;
+  const key = mesLabel.trim().toLowerCase().slice(0, 3);
+  return Object.prototype.hasOwnProperty.call(MES_ORDER_MAP, key)
+    ? MES_ORDER_MAP[key]
+    : null;
+};
+
+/**
+ * Normaliza mesDelExamen (0-11 o 12 legado) a índice 0..11 o null si es inválido.
+ */
+export const normalizeEvalMonthToIndex = (rawMes: unknown): number | null => {
+  if (rawMes === undefined || rawMes === null || String(rawMes).trim() === '') return null;
+  const m = Number(rawMes);
+  if (!Number.isFinite(m)) return null;
+  const truncated = Math.trunc(m);
+  if (truncated >= 0 && truncated <= 11) return truncated;
+  if (truncated === 12) return 11;
+  return null;
+};
+
+const isEdiStage = (hito: HitoColumnBase): boolean => {
+  if (hito.isVirtual) return false;
+  const rawCode = (hito.codigo || '').trim().toUpperCase();
+  if (rawCode === 'EDI') return true;
+  const baseNombre = (hito.nombre || '').trim();
+  return /evaluaci[oó]n\s+diagn[oó]stica/i.test(baseNombre);
+};
+
+const isProgressiveStage = (
+  hito: HitoColumnBase,
+  allHitos: HitoColumnBase[],
+  posIdx: number
+): boolean => {
+  if (hito.isVirtual) return true;
+  const realHitos = allHitos.filter((h) => !h.isVirtual);
+  const lastRealHito = realHitos.length > 1 ? realHitos[realHitos.length - 1] : null;
+  if (lastRealHito && hito.index === lastRealHito.index) return false;
+  if (isEdiStage(hito)) return false;
+  const rawCode = (hito.codigo || '').trim();
+  const baseNombre = (hito.nombre || '').trim();
+  if (/^ep\d*$/i.test(rawCode) || /evaluaci[oó]n\s+progresiva/i.test(baseNombre)) {
+    return true;
+  }
+  return posIdx > 0;
+};
+
+/**
+ * Inserta de forma determinística los meses virtuales configurados para la campaña
+ * (sin reenumerar los índices reales 0, 1, 2...) en orden cronológico,
+ * omitiendo cualquier mes que ya exista en las etapas reales de la campaña.
+ */
+export const buildHitoColumnsWithVirtualMonths = <T extends HitoColumnBase>(
+  realHitos: T[],
+  virtualMonths: number[] = []
+): Array<T | HitoColumnBase> => {
+  const cleanReal = realHitos
+    .filter((h) => !h.isVirtual)
+    .sort((a, b) => a.index - b.index);
+
+  if (cleanReal.length === 0) return [];
+
+  const realMonthsSet = new Set<number>();
+  cleanReal.forEach((h) => {
+    const mIdx = getMesOrderIndex(h.mesLabel);
+    if (mIdx !== null) realMonthsSet.add(mIdx);
+  });
+
+  const cleanVirtualMonths = Array.from(
+    new Set(
+      (virtualMonths || [])
+        .map((m) => Number(m))
+        .filter((m) => Number.isInteger(m) && m >= 0 && m <= 11 && !realMonthsSet.has(m))
+    )
+  ).sort((a, b) => a - b);
+
+  if (cleanVirtualMonths.length === 0) return cleanReal;
+
+  const result: Array<T | HitoColumnBase> = [...cleanReal];
+
+  cleanVirtualMonths.forEach((vMesIdx) => {
+    const mesMeta = MESES_PROYECCION_CATALOGO[vMesIdx];
+    const virtualHito: HitoColumnBase = {
+      index: mesMeta.virtualIndex,
+      nombre: `Evaluación Progresiva (${mesMeta.largo})`,
+      mesLabel: mesMeta.corto,
+      isVirtual: true,
+    };
+
+    let insertAt = result.length;
+    for (let i = 0; i < result.length; i++) {
+      const mIdx = getMesOrderIndex(result[i].mesLabel);
+      if (mIdx !== null && mIdx > vMesIdx) {
+        insertAt = i;
+        break;
+      }
+      // Si las etapas intermedias aún están cargando en Fase 1 (mesLabel vacío tras EDI),
+      // posiciona meses <= Nov después del primer hito real (EDI) para evitar saltos visuales.
+      if (i > 0 && mIdx === null && !result[i].isVirtual) {
+        insertAt = i;
+        break;
+      }
+    }
+
+    result.splice(insertAt, 0, virtualHito);
+  });
+
+  return result;
+};
+
+/**
+ * Alias de compatibilidad hacia atrás: agrega Mayo si se invoca directamente.
+ */
+export const buildHitoColumnsWithVirtualMayo = <T extends HitoColumnBase>(
+  realHitos: T[]
+): Array<T | HitoColumnBase> => buildHitoColumnsWithVirtualMonths(realHitos, [4]);
+
+/**
+ * Resuelve acrónimo y título completo manteniendo continuidad secuencial
+ * (EDI → EP1 → EP2 → EP3 → ... → EDC) entre hitos reales y virtuales.
+ */
+export const resolveHitoDisplayMeta = (
+  hito: HitoColumnBase,
+  allHitos: HitoColumnBase[],
+  fallbackIndex = 0
+): { acronym: string; fullTitle: string } => {
+  const baseNombre = (hito.nombre || '').trim();
+  const realHitos = allHitos.filter((h) => !h.isVirtual);
+  const lastRealHito = realHitos.length > 1 ? realHitos[realHitos.length - 1] : null;
+
+  if (lastRealHito && !hito.isVirtual && hito.index === lastRealHito.index) {
+    return {
+      acronym: 'EDC',
+      fullTitle: baseNombre
+        ? `Evaluación Diagnóstica de Cierre (${baseNombre})`
+        : 'Evaluación Diagnóstica de Cierre',
+    };
+  }
+
+  if (isEdiStage(hito)) {
+    return { acronym: 'EDI', fullTitle: baseNombre || 'Evaluación Diagnóstica / de Inicio' };
+  }
+
+  const posIdx = allHitos.findIndex((h) => h.index === hito.index);
+  const effectivePos = posIdx >= 0 ? posIdx : fallbackIndex;
+
+  if (isProgressiveStage(hito, allHitos, effectivePos)) {
+    let progressiveRank = 0;
+    for (let i = 0; i <= effectivePos && i < allHitos.length; i++) {
+      if (isProgressiveStage(allHitos[i], allHitos, i)) {
+        progressiveRank++;
+      }
+    }
+    const rank = Math.max(1, progressiveRank);
+    const acronym = `EP${rank}`;
+    if (hito.isVirtual) {
+      const mIdx = getMesOrderIndex(hito.mesLabel);
+      const mesLargo =
+        mIdx !== null ? MESES_PROYECCION_CATALOGO[mIdx].largo : hito.mesLabel || 'Proyección';
+      return {
+        acronym,
+        fullTitle: `Evaluación Progresiva ${rank} (${mesLargo})`,
+      };
+    }
+    return {
+      acronym,
+      fullTitle: baseNombre || `Evaluación Progresiva ${rank}`,
+    };
+  }
+
+  const rawCode = (hito.codigo || '').trim();
+  if (rawCode) {
+    return {
+      acronym: rawCode.toUpperCase(),
+      fullTitle: baseNombre || rawCode.toUpperCase(),
+    };
+  }
+
+  return {
+    acronym: baseNombre || `Hito ${fallbackIndex + 1}`,
+    fullTitle: baseNombre || `Hito ${fallbackIndex + 1}`,
+  };
+};
+
 export interface FodaEntryLike {
   objetivo?: string;
   fortalezas: string;
@@ -435,19 +671,30 @@ const FIELD_LABELS: Record<string, string> = {
   'matrizCame.explotar.accion': 'Matriz CAME → Explotar (Acción)',
 };
 
+const formatHitoLabelNumber = (rawIdx: string): string => {
+  const num = Number(rawIdx);
+  if (num >= VIRTUAL_HITO_INDEX_OFFSET && num < VIRTUAL_HITO_INDEX_OFFSET + 12) {
+    const mesMeta = MESES_PROYECCION_CATALOGO[num - VIRTUAL_HITO_INDEX_OFFSET];
+    if (mesMeta) {
+      return `${mesMeta.largo} (${mesMeta.corto.toUpperCase()})`;
+    }
+  }
+  return `Hito ${num + 1}`;
+};
+
 const formatPathLabel = (path: string[]): string => {
   const joined = path.join('.');
   if (FIELD_LABELS[joined]) return FIELD_LABELS[joined];
   if (path[0] === 'proyeccionesPorHito' && path.length === 2) {
-    return `Proyección Hito ${Number(path[1]) + 1}`;
+    return `Proyección ${formatHitoLabelNumber(path[1])}`;
   }
   if (path[0] === 'metasProximoAnio' && path.length === 3) {
     const metric = path[2] === 'cantidad' ? 'N°' : '%';
-    return `Metas Próximo Año Hito ${Number(path[1]) + 1} (${metric})`;
+    return `Metas Próximo Año ${formatHitoLabelNumber(path[1])} (${metric})`;
   }
   if (path[0] === 'metasDirectorPorSeccion' && path.length === 4) {
     const metric = path[3] === 'cantidad' ? 'N°' : '%';
-    return `Metas Sección ${path[1]} · Hito ${Number(path[2]) + 1} (${metric})`;
+    return `Metas Sección ${path[1]} · ${formatHitoLabelNumber(path[2])} (${metric})`;
   }
   return joined;
 };

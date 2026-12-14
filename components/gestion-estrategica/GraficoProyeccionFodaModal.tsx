@@ -25,6 +25,10 @@ import {
 } from 'react-icons/md';
 import { RiLineChartLine } from 'react-icons/ri';
 import GenericDropdown from '@/components/common/GenericDropdown';
+import {
+  HitoColumnBase,
+  resolveHitoDisplayMeta,
+} from '@/components/gestion-estrategica/ugelGovernanceUtils';
 
 ChartJS.register(
   CategoryScale,
@@ -37,12 +41,7 @@ ChartJS.register(
   Filler
 );
 
-export interface HitoColumnChart {
-  index: number;
-  nombre: string;
-  codigo?: string;
-  mesLabel?: string;
-}
+export type HitoColumnChart = HitoColumnBase;
 
 export interface StageStatChart {
   puntaje: number;
@@ -116,35 +115,10 @@ interface StageAnalyticsPoint {
 const resolveEtapaDisplay = (
   etapa: HitoColumnChart,
   posIdx: number,
-  totalEtapas: number
+  allEtapas: HitoColumnChart[]
 ): { acronym: string; fullName: string } => {
-  const baseNombre = (etapa.nombre || '').trim();
-  if (totalEtapas > 1 && posIdx === totalEtapas - 1) {
-    return {
-      acronym: 'EDC',
-      fullName: baseNombre
-        ? `Evaluación Diagnóstica de Cierre (${baseNombre})`
-        : 'Evaluación Diagnóstica de Cierre',
-    };
-  }
-  const rawCode = (etapa.codigo || '').trim();
-  if (rawCode) {
-    return {
-      acronym: rawCode.toUpperCase(),
-      fullName: baseNombre || rawCode.toUpperCase(),
-    };
-  }
-  if (/evaluaci[oó]n\s+diagn[oó]stica/i.test(baseNombre)) {
-    return { acronym: 'EDI', fullName: baseNombre };
-  }
-  const epMatch = baseNombre.match(/evaluaci[oó]n\s+progresiva\s*(\d+)/i);
-  if (epMatch) {
-    return { acronym: `EP${epMatch[1]}`, fullName: baseNombre };
-  }
-  return {
-    acronym: baseNombre || `Etapa ${posIdx + 1}`,
-    fullName: baseNombre || `Etapa ${posIdx + 1}`,
-  };
+  const { acronym, fullTitle } = resolveHitoDisplayMeta(etapa, allEtapas, posIdx);
+  return { acronym, fullName: fullTitle };
 };
 
 const parseNumericInput = (val: unknown): number | null => {
@@ -352,7 +326,7 @@ export const GraficoProyeccionFodaModal: React.FC<Props> = ({
     let prevRealPuntaje: number | null = null;
 
     return hitoColumns.map((etapa, posIdx) => {
-      const { acronym, fullName } = resolveEtapaDisplay(etapa, posIdx, hitoColumns.length);
+      const { acronym, fullName } = resolveEtapaDisplay(etapa, posIdx, hitoColumns);
       const stat = activeStatsByStage[etapa.index];
       const realPct =
         stat && typeof stat.satisfactorioPct === 'number' ? stat.satisfactorioPct : null;

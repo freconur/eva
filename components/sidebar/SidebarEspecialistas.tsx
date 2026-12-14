@@ -22,7 +22,7 @@ import {
   canUserAccessGestionEstrategica,
 } from '@/features/hooks/useGestionEstrategicaConfig';
 import styles from './sidebar.module.css'
-import { MdAccountBalance, MdAccountCircle, MdAssignment } from 'react-icons/md';
+import { MdAccountBalance, MdAccountCircle, MdAssignment, MdHome } from 'react-icons/md';
 import { RiCompass3Line } from 'react-icons/ri';
 import { FaUserGraduate, FaUserTie } from 'react-icons/fa';
 import { IoIosArrowDown, IoIosArrowForward, IoIosArrowBack } from "react-icons/io";
@@ -121,6 +121,13 @@ const SidebarEspecialistas = ({ showSidebar }: Props) => {
   }
 
   const systemItems: Record<string, EspecialistaItemDescriptor> = {
+    especialista_inicio: {
+      defaultLabel: 'Inicio',
+      href: '/inicio',
+      visible: true,
+      isActive: router.pathname === '/inicio',
+      renderIcon: (cls) => <MdHome className={cls} />,
+    },
     especialista_miCuenta: {
       defaultLabel: 'Mi cuenta',
       href: '/mi-cuenta',

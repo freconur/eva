@@ -35,6 +35,7 @@ import {
   arrayRemove,
 } from 'firebase/firestore';
 import { currentYear } from '@/fuctions/dates';
+import { preloadAndCacheUserPhoto } from '../utils/userPhotoCache';
 const useUsuario = () => {
   const URL_API = 'https://api-ugel-production.up.railway.app/';
   /* const URL_API = "http://localhost:3001/" */
@@ -158,9 +159,21 @@ const useUsuario = () => {
         secciones: userData?.secciones || [],
       };
 
-      // Si está en modo auditoría, sincronizar el sessionStorage con los datos frescos de Firestore
-      if (auditedUserStr && typeof window !== 'undefined') {
-        sessionStorage.setItem('audited_user', JSON.stringify(userPayload));
+      // Si está en modo auditoría, sincronizar sessionStorage; si es sesión normal, persistir caché local para render inmediato
+      if (typeof window !== 'undefined') {
+        if (auditedUserStr) {
+          sessionStorage.setItem('audited_user', JSON.stringify(userPayload));
+        } else {
+          try {
+            localStorage.setItem('eva_cached_user_profile', JSON.stringify(userPayload));
+          } catch {
+            // Ignorar si localStorage excede cuota
+          }
+        }
+      }
+
+      if (userPayload.foto) {
+        void preloadAndCacheUserPhoto(userPayload.foto);
       }
 
       dispatch({ type: AppAction.LOADER_LOGIN, payload: false });
@@ -212,6 +225,16 @@ const useUsuario = () => {
             console.warn('Error al refrescar token:', error);
           }
 
+          // Al iniciar sesión, el sidebar inicia plegado por defecto
+          try {
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('eva_sidebar_collapsed', 'true');
+            }
+          } catch {
+            // Ignorar error de almacenamiento
+          }
+          dispatch({ type: AppAction.TOGGLE_SIDEBAR_COLLAPSED, payload: true });
+
           getUser(response.user.uid);
         });
       // .catch(Error) {
@@ -230,8 +253,14 @@ const useUsuario = () => {
   };
   const logout = () => {
     signOut(auth);
-    // AsyncStorage.setItem(TOKEN_KEY, JSON.stringify({}))
-    // dispatch({ type: AttendanceRegister.USER_TOKEN, payload: { token: "", isAuthenticated: false } })
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem('eva_cached_user_profile');
+        sessionStorage.removeItem('audited_user');
+      } catch {
+        // ignore
+      }
+    }
     dispatch({
       type: AppAction.CURRENT_USER_DATA,
       payload: {},

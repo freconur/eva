@@ -272,6 +272,15 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
 
     render(<MiCuenta />)
 
+    expect(screen.getByTestId('mi-cuenta-photo-tint')).toBeInTheDocument()
+
+    // Al inicio no debe mostrarse directamente el botón eliminar ni el botón de agregar nueva foto
+    expect(screen.queryByRole('button', { name: /eliminar foto de perfil/i })).not.toBeInTheDocument()
+
+    const editPhotoBtn = screen.getByRole('button', { name: /editar foto de perfil/i })
+    fireEvent.click(editPhotoBtn)
+
+    expect(screen.getByRole('button', { name: /agregar nueva foto/i })).toBeInTheDocument()
     const removeBtn = screen.getByRole('button', { name: /eliminar foto de perfil/i })
     expect(removeBtn).toBeInTheDocument()
 
@@ -292,5 +301,69 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
         })
       )
     })
+  })
+
+  it('aplica el patrón visual y paleta dinámica de /inicio en el hero de Mi Cuenta sin texto ni botones redundantes', () => {
+    window.localStorage.setItem('eva_inicio_palette_id', 'teal-territorial')
+
+    render(<MiCuenta />)
+
+    expect(screen.getByTestId('mi-cuenta-backdrop')).toHaveStyle({
+      backgroundColor: '#eefcf9',
+    })
+    const topBanner = screen.getByTestId('mi-cuenta-top-banner-bg')
+    expect(topBanner.querySelector('img')).toHaveAttribute('src', '/picture-welcome.webp')
+    expect(screen.getByTestId('mi-cuenta-role-badge')).toHaveStyle({
+      backgroundColor: '#0f766e',
+    })
+    expect(screen.getByTestId('mi-cuenta-ugel-badge')).toHaveTextContent('UGELPuno')
+    expect(screen.getByTestId('mi-cuenta-bottom-right-chevrons')).toBeInTheDocument()
+    expect(screen.getByTestId('mi-cuenta-bento-rings')).toBeInTheDocument()
+    expect(screen.queryByText(/identidad digital y credenciales vinculadas/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /actualizar foto|subir foto/i })).not.toBeInTheDocument()
+
+    window.localStorage.removeItem('eva_inicio_palette_id')
+  })
+
+  it('aplica parallax a la imagen de fondo y sube/completa la flecha al hacer scroll hacia abajo y la revierte al subir', () => {
+    const origCss = (global as any).CSS
+    const origRaf = window.requestAnimationFrame
+    ;(global as any).CSS = { supports: jest.fn(() => false) }
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    }
+
+    const scrollContainer = document.createElement('div')
+    scrollContainer.style.overflowY = 'auto'
+    Object.defineProperty(scrollContainer, 'scrollHeight', { value: 1400, configurable: true })
+    Object.defineProperty(scrollContainer, 'clientHeight', { value: 600, configurable: true })
+    Object.defineProperty(scrollContainer, 'scrollTop', { value: 0, writable: true, configurable: true })
+    document.body.appendChild(scrollContainer)
+
+    render(<MiCuenta />, { container: scrollContainer })
+
+    const bannerImg = screen.getByTestId('mi-cuenta-top-banner-bg').querySelector('img') as HTMLImageElement
+    const chevrons = screen.getByTestId('mi-cuenta-bottom-right-chevrons') as unknown as SVGSVGElement
+
+    // En scrollTop = 0: la imagen empieza en 0% y la flecha abajo (62%) con scale(0.860)
+    expect(bannerImg.style.transform).toContain('translate3d(0, 0%, 0) scale(1.160)')
+    expect(chevrons.style.transform).toBe('translate3d(0, 62%, 0) scale(0.860)')
+
+    // Scroll hacia abajo (100% del recorrido): parallax sube -24% y la flecha crece suavemente a scale(1.020)
+    scrollContainer.scrollTop = 800
+    fireEvent.scroll(scrollContainer)
+    expect(bannerImg.style.transform).toContain('translate3d(0, -24%, 0) scale(1.060)')
+    expect(chevrons.style.transform).toBe('translate3d(0, 0%, 0) scale(1.020)')
+
+    // Scroll hacia arriba de regreso a 0
+    scrollContainer.scrollTop = 0
+    fireEvent.scroll(scrollContainer)
+    expect(bannerImg.style.transform).toContain('translate3d(0, 0%, 0) scale(1.160)')
+    expect(chevrons.style.transform).toBe('translate3d(0, 62%, 0) scale(0.860)')
+
+    document.body.removeChild(scrollContainer)
+    ;(global as any).CSS = origCss
+    window.requestAnimationFrame = origRaf
   })
 })

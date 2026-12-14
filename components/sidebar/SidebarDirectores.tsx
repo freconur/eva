@@ -4,7 +4,7 @@ import { useRolUsers } from '@/features/hooks/useRolUsers';
 import SidebarRegional from './SidebarRegional';
 import styles from './sidebar.module.css'
 import { FaUserGraduate, FaUserTie } from 'react-icons/fa';
-import { MdAccountCircle } from 'react-icons/md';
+import { MdAccountCircle, MdAssignment, MdHome } from 'react-icons/md';
 import { RiCompass3Line } from 'react-icons/ri';
 import { IoIosArrowDown, IoIosArrowForward, IoIosArrowBack } from "react-icons/io";
 import { useGlobalContext } from '@/features/context/GlolbalContext';
@@ -25,7 +25,6 @@ import {
   useGestionEstrategicaConfig,
   canUserAccessGestionEstrategica,
 } from '@/features/hooks/useGestionEstrategicaConfig';
-import { MdAssignment } from 'react-icons/md';
 
 interface Props {
   showSidebar: boolean
@@ -113,6 +112,13 @@ const SidebarDirectores = ({ showSidebar }: Props) => {
   }
 
   const systemItems: Record<string, DirectorItemDescriptor> = {
+    director_inicio: {
+      defaultLabel: 'Inicio',
+      href: '/inicio',
+      visible: true,
+      isActive: router.pathname === '/inicio',
+      renderIcon: (cls) => <MdHome className={cls} />,
+    },
     director_miCuenta: {
       defaultLabel: 'Mi cuenta',
       href: '/mi-cuenta',

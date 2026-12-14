@@ -15,6 +15,7 @@ import {
 } from '../sidebarLabelsConfig';
 import { SidebarLabelsProvider, useSidebarLabels } from '@/features/context/SidebarLabelsContext';
 import SidebarEspecialistas from '@/components/sidebar/SidebarEspecialistas';
+import SidebarDocentes from '@/components/sidebar/SidebarDocentes';
 
 let snapshotCallback: ((snap: any) => void) | null = null;
 const mockUnsubscribe = jest.fn();
@@ -130,6 +131,7 @@ describe('Sidebar ordenamiento, secciones editables y tiempo real', () => {
     expect(getItems('director').find((i) => i.key === 'director_seccionPrincipal')?.isHeader).toBe(true);
     expect(getItems('director').find((i) => i.key === 'director_seccionGestion')?.isHeader).toBe(true);
     expect(getItems('docente').find((i) => i.key === 'docente_seccionPrincipal')?.isHeader).toBe(true);
+    expect(getItems('docente').find((i) => i.key === 'docente_seccionGestion')?.isHeader).toBe(true);
     expect(
       getItems('especialista').find((i) => i.key === 'especialista_seccionPrincipal')?.isHeader
     ).toBe(true);
@@ -147,6 +149,7 @@ describe('Sidebar ordenamiento, secciones editables y tiempo real', () => {
     ]);
     expect(SIDEBAR_SECTIONS_BY_ROLE.docente.map((s) => s.sectionLabelKey)).toEqual([
       'docente_seccionPrincipal',
+      'docente_seccionGestion',
     ]);
     expect(SIDEBAR_SECTIONS_BY_ROLE.especialista.map((s) => s.sectionLabelKey)).toEqual([
       'especialista_seccionPrincipal',
@@ -167,6 +170,7 @@ describe('Sidebar ordenamiento, secciones editables y tiempo real', () => {
     expect(merged.especialista_seccionPrincipal).toBe('Inicio UGEL');
     expect(merged.director_seccionGestion).toBe('Gestión Legacy');
     expect(merged.especialista_seccionGestion).toBe('Gestión Legacy');
+    expect(merged.docente_seccionGestion).toBe('Gestión Legacy');
   });
 
   it('actualiza en tiempo real las secciones independientes del rol y el orden de menús y submenús al recibir snapshot de Firestore', () => {
@@ -368,5 +372,158 @@ describe('Sidebar ordenamiento, secciones editables y tiempo real', () => {
     );
     expect(estSubTexts).toEqual(['Autorreporte', 'Seguimiento de aprendizaje']);
     expect(window.localStorage.getItem('sidebar_placements')).toContain('especialista_autorreporte');
+  });
+
+  it('renderiza en SidebarDocentes la sección Gestión con Gestión Estratégica, Seguimiento, Mis Estudiantes y menús personalizados', () => {
+    const { container } = render(
+      <SidebarLabelsProvider>
+        <SidebarDocentes showSidebar={true} />
+      </SidebarLabelsProvider>
+    );
+
+    act(() => {
+      snapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          customSidebarItems: [
+            {
+              id: 'custom_planificacion',
+              label: 'Planificación curricular',
+              role: 'docente',
+              targetType: 'none',
+              route: '',
+              order: 1,
+            },
+            {
+              id: 'custom_planificacion_child',
+              label: 'Sesiones',
+              role: 'docente',
+              parentId: 'custom_planificacion',
+              targetType: 'internal',
+              route: '/docentes/evaluaciones',
+            },
+            {
+              id: 'custom_mediacion',
+              label: 'Mediación Didactica',
+              role: 'docente',
+              targetType: 'none',
+              route: '',
+              order: 2,
+            },
+            {
+              id: 'custom_mediacion_child',
+              label: 'Fichas',
+              role: 'docente',
+              parentId: 'custom_mediacion',
+              targetType: 'internal',
+              route: '/docentes/estudiantes',
+            },
+          ],
+        }),
+      });
+    });
+
+    const sectionHeaders = Array.from(container.querySelectorAll('.sectionHeader'));
+    expect(sectionHeaders.map((el) => el.textContent)).toEqual(['Principal', 'Gestión']);
+
+    const principalContainer = sectionHeaders[0].nextElementSibling;
+    const gestionContainer = sectionHeaders[1].nextElementSibling;
+
+    expect(principalContainer?.textContent).toContain('Mi cuenta');
+    expect(principalContainer?.textContent).not.toContain('Gestión Estratégica');
+
+    expect(gestionContainer?.textContent).toContain('Gestión Estratégica');
+    expect(gestionContainer?.textContent).toContain('Seguimiento de aprendizajes');
+    expect(gestionContainer?.textContent).toContain('Mis Estudiantes');
+    expect(gestionContainer?.textContent).toContain('Planificación curricular');
+    expect(gestionContainer?.textContent).toContain('Mediación Didactica');
+
+    // También debe permitir renombrar la nueva sección docente_seccionGestion en tiempo real
+    act(() => {
+      snapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          sidebarLabels: {
+            docente_seccionGestion: 'Gestión Pedagógica',
+          },
+        }),
+      });
+    });
+
+    const updatedHeaders = Array.from(container.querySelectorAll('.sectionHeader')).map(
+      (el) => el.textContent
+    );
+    expect(updatedHeaders).toEqual(['Principal', 'Gestión Pedagógica']);
+  });
+
+  it('coloca Inicio (/inicio) primero antes que Mi cuenta en todos los roles', () => {
+    expect(DEFAULT_SIDEBAR_ORDER.admin_principal[0]).toBe('admin_inicio');
+    expect(DEFAULT_SIDEBAR_ORDER.admin_principal[1]).toBe('admin_miCuenta');
+    expect(DEFAULT_SIDEBAR_ORDER.director_principal[0]).toBe('director_inicio');
+    expect(DEFAULT_SIDEBAR_ORDER.director_principal[1]).toBe('director_miCuenta');
+    expect(DEFAULT_SIDEBAR_ORDER.docente_principal[0]).toBe('docente_inicio');
+    expect(DEFAULT_SIDEBAR_ORDER.docente_principal[1]).toBe('docente_miCuenta');
+    expect(DEFAULT_SIDEBAR_ORDER.especialista_principal[0]).toBe('especialista_inicio');
+    expect(DEFAULT_SIDEBAR_ORDER.especialista_principal[1]).toBe('especialista_miCuenta');
+
+    const { container } = render(
+      <SidebarLabelsProvider>
+        <SidebarDocentes showSidebar={true} />
+      </SidebarLabelsProvider>
+    );
+
+    const principalLinks = Array.from(
+      container.querySelector('.sectionHeader')?.nextElementSibling?.querySelectorAll('a') || []
+    ).map((a) => ({
+      text: a.querySelector('.dashboardLink')?.textContent,
+      href: a.getAttribute('href'),
+    }));
+
+    expect(principalLinks).toEqual([
+      { text: 'Inicio', href: '/inicio' },
+      { text: 'Mi cuenta', href: '/mi-cuenta' },
+    ]);
+  });
+
+  it('mantiene Inicio inmediatamente arriba de Mi cuenta incluso si Firestore tiene un sidebarOrder antiguo sin *_inicio', () => {
+    for (const role of ['admin', 'director', 'docente', 'especialista'] as const) {
+      const scopeKey = `${role}_principal`;
+      const legacyOrder = (DEFAULT_SIDEBAR_ORDER[scopeKey] || []).filter(
+        (id) => id !== `${role}_inicio`
+      );
+
+      const resolved = getResolvedItemsForScope(role, scopeKey, {
+        sidebarOrder: { [scopeKey]: legacyOrder },
+      });
+      const ids = resolved.map((i) => i.id);
+
+      const inicioIdx = ids.indexOf(`${role}_inicio`);
+      const miCuentaIdx = ids.indexOf(`${role}_miCuenta`);
+      expect(inicioIdx).toBeGreaterThanOrEqual(0);
+      expect(miCuentaIdx).toBeGreaterThanOrEqual(0);
+      expect(inicioIdx).toBe(miCuentaIdx - 1);
+    }
+
+    // También si alguien guardó Inicio después de Mi cuenta, lo reubica arriba de Mi cuenta
+    const reordered = getResolvedItemsForScope('admin', 'admin_principal', {
+      sidebarOrder: {
+        admin_principal: [
+          'admin_pizarra',
+          'admin_miCuenta',
+          'admin_configuracion',
+          'admin_inicio',
+        ],
+      },
+    }).map((i) => i.id);
+
+    expect(reordered).toEqual([
+      'admin_pizarra',
+      'admin_inicio',
+      'admin_miCuenta',
+      'admin_configuracion',
+      'admin_gestionEstrategica',
+      'admin_gestionUsuarios',
+      'admin_costos',
+    ]);
   });
 });

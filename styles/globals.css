@@ -87,9 +87,49 @@ img {
   padding-right: 8px;
 }
 
-/* Asegurar que las notificaciones Toast de react-toastify aparezcan sobre los modales con Portal */
+/* Estilos modernos y accesibles para notificaciones Toast de react-toastify */
+:root {
+  --toastify-toast-width: 372px;
+  --toastify-toast-min-height: 58px;
+  --toastify-toast-padding: 12px 14px;
+  --toastify-toast-bd-radius: 0px;
+  --toastify-font-family: inherit;
+  --toastify-text-color-light: #1e293b;
+  --toastify-color-progress-success: #10b981;
+  --toastify-color-progress-error: #e11d48;
+  --toastify-color-progress-warning: #f59e0b;
+  --toastify-color-progress-info: #0284c7;
+  --toastify-color-progress-bgo: 0.12;
+}
+
 .Toastify__toast-container {
   z-index: 1000000 !important;
+  max-width: calc(100vw - 1.5rem);
+}
+
+.Toastify__toast {
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 0px !important;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06) !important;
+  color: #1e293b !important;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  gap: 10px;
+  margin-bottom: 10px !important;
+  overflow: hidden;
+}
+
+.Toastify__toast-icon {
+  width: auto !important;
+  margin-inline-end: 2px !important;
+}
+
+.Toastify__progress-bar {
+  height: 3px !important;
 }
 
 /* --- CONFIGURACIÓN DINÁMICA DE BOTONES ACCIÓN/PRIMARIOS --- */

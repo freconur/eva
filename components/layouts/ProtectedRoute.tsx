@@ -47,6 +47,13 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles 
           }
         } else {
           hasFetchedUserRef.current = false;
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.removeItem('eva_cached_user_profile');
+            } catch {
+              // ignore
+            }
+          }
           if (router.pathname !== '/login') {
             console.warn('[ProtectedRoute] Redirigiendo a /login: sin sesión activa en Firebase Auth.');
             const targetUrl =
