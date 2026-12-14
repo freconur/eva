@@ -32,10 +32,16 @@ describe('EvaluacionesTable', () => {
     { grado: 2, nombre: '2° Grado de Primaria', nivel: 1 },
   ];
 
-  test('renderiza estado de carga cuando isLoading es true', () => {
-    render(<EvaluacionesTable evaluaciones={[]} isLoading={true} loadingMessage="Sincronizando evaluaciones..." />);
+  test('renderiza skeleton de tabla sin spinner cuando isLoading es true', () => {
+    render(<EvaluacionesTable evaluaciones={[]} isLoading={true} loadingMessage="Sincronizando evaluaciones..." skeletonRows={4} />);
 
+    const skeleton = screen.getByTestId('evaluaciones-table-skeleton');
+    expect(skeleton).toBeInTheDocument();
+    expect(skeleton).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText('Sincronizando evaluaciones...')).toBeInTheDocument();
+    expect(screen.getAllByTestId('evaluaciones-skeleton-row')).toHaveLength(4);
+    expect(screen.getByText('Nombre de Evaluación')).toBeInTheDocument();
+    expect(skeleton.querySelector('.animate-spin')).not.toBeInTheDocument();
   });
 
   test('renderiza estado vacío cuando evaluaciones está vacío', () => {

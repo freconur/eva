@@ -36,14 +36,18 @@ export const DirectorBannerModeSwitch: React.FC<DirectorBannerModeSwitchProps> =
             ? 'bg-white text-slate-900 shadow-xs'
             : isGlass
             ? 'text-white/80 hover:text-white hover:bg-white/10'
-            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50/50'
+            : 'text-slate-500 hover:text-[var(--eva-700,#1d4ed8)] hover:bg-[rgba(var(--eva-50-rgb,239,246,255),0.7)]'
         }`}
         title="Modo tradicional compacto"
         aria-pressed={mode === 'compacto'}
       >
         <RiLayoutTopLine
           className={`w-3.5 h-3.5 shrink-0 ${
-            mode === 'compacto' ? 'text-blue-600' : isGlass ? 'text-blue-200' : 'text-slate-500'
+            mode === 'compacto'
+              ? 'text-[var(--eva-600,#2563eb)]'
+              : isGlass
+              ? 'text-[var(--eva-200,#bfdbfe)]'
+              : 'text-slate-500'
           }`}
         />
         <span>Simple</span>
@@ -57,7 +61,7 @@ export const DirectorBannerModeSwitch: React.FC<DirectorBannerModeSwitchProps> =
             ? 'bg-white text-slate-900 shadow-xs'
             : isGlass
             ? 'text-white/80 hover:text-white hover:bg-white/10'
-            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50/50'
+            : 'text-slate-500 hover:text-[var(--eva-700,#1d4ed8)] hover:bg-[rgba(var(--eva-50-rgb,239,246,255),0.7)]'
         }`}
         title="Modo ejecutivo con banner y métricas clave"
         aria-pressed={mode === 'ejecutivo'}

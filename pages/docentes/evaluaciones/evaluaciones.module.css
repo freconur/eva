@@ -22,13 +22,13 @@
 
 .spinner {
   font-size: 3.5rem;
-  color: #4f46e5;
+  color: var(--eva-600, #4f46e5);
   animation: spin 1s linear infinite;
-  filter: drop-shadow(0 4px 10px rgba(79, 70, 229, 0.15));
+  filter: drop-shadow(0 4px 10px rgba(var(--eva-600-rgb, 79, 70, 229), 0.2));
 }
 
 .loaderText {
-  color: #4f46e5;
+  color: var(--eva-700, #4f46e5);
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -559,8 +559,8 @@
 }
 
 .tabButtonActive .tabBadge {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--eva-50, #eff6ff);
+  color: var(--eva-700, #2563eb);
   font-weight: 700;
 }
 
@@ -629,8 +629,8 @@
 
 .qaSearchInput:focus {
   background: #ffffff;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  border-color: var(--eva-500, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(var(--eva-500-rgb, 59, 130, 246), 0.14);
 }
 
 .qaSearchClear {
@@ -676,8 +676,8 @@
 }
 
 .qaScopeSelect:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+  border-color: var(--eva-500, #3b82f6);
+  box-shadow: 0 0 0 2px rgba(var(--eva-500-rgb, 59, 130, 246), 0.16);
 }
 
 /* Fila 2: Filtros de Periodo (Año y Mes) + Estados */
@@ -750,15 +750,15 @@
 }
 
 .qaFilterPillActive {
-  background: #0f172a;
-  border-color: #0f172a;
+  background: var(--eva-800, #0f172a);
+  border-color: var(--eva-800, #0f172a);
   color: #ffffff;
   font-weight: 600;
 }
 
 .qaFilterPillActive:hover {
-  background: #1e293b;
-  border-color: #1e293b;
+  background: var(--eva-900, #1e293b);
+  border-color: var(--eva-900, #1e293b);
   color: #ffffff;
 }
 
@@ -834,8 +834,8 @@
 }
 
 .qaTableHead {
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
+  background: rgba(var(--eva-50-rgb, 248, 250, 252), 0.75);
+  border-bottom: 1px solid var(--eva-200, #e2e8f0);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -902,7 +902,7 @@
 }
 
 .qaTableTitleLink:hover {
-  color: #2563eb;
+  color: var(--eva-700, #2563eb);
 }
 
 .qaTableSubText {
@@ -948,21 +948,21 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: #2563eb;
+  background: var(--eva-600, #2563eb);
   color: #ffffff;
   padding: 0.4rem 0.75rem;
   border-radius: 6px;
   font-size: 0.78rem;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 1px 2px rgba(var(--eva-600-rgb, 37, 99, 235), 0.18);
   transition: all 0.15s ease;
 }
 
 .qaTableBtnEvaluar:hover {
-  background: #1d4ed8;
+  background: var(--eva-700, #1d4ed8);
   transform: translateY(-1px);
-  box-shadow: 0 2px 4px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 2px 4px rgba(var(--eva-600-rgb, 37, 99, 235), 0.28);
 }
 
 .qaTableBtnReporte {
@@ -990,21 +990,21 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  background: #0284c7;
+  background: var(--eva-700, #0284c7);
   color: #ffffff;
   padding: 0.4rem 0.75rem;
   border-radius: 6px;
   font-size: 0.78rem;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.15);
+  box-shadow: 0 1px 2px rgba(var(--eva-700-rgb, 2, 132, 199), 0.18);
   transition: all 0.15s ease;
 }
 
 .qaTableBtnReporteFull:hover {
-  background: #0369a1;
+  background: var(--eva-800, #0369a1);
   transform: translateY(-1px);
-  box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 2px 4px rgba(var(--eva-700-rgb, 2, 132, 199), 0.28);
 }
 
 .qaTableBadgeClosed {
@@ -1490,29 +1490,29 @@
   height: 38px;
   padding: 0 0.85rem;
   background: #ffffff;
-  color: #0284c7;
-  border: 1px solid #bae6fd;
+  color: var(--eva-700, #0284c7);
+  border: 1px solid var(--eva-200, #bae6fd);
   border-radius: 10px;
   font-size: 0.825rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(2, 132, 199, 0.08);
+  box-shadow: 0 1px 3px rgba(var(--eva-600-rgb, 2, 132, 199), 0.1);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
 }
 
 .onboardingHeaderButton:hover {
-  background: #f0f9ff;
-  border-color: #7dd3fc;
-  color: #0369a1;
+  background: var(--eva-50, #f0f9ff);
+  border-color: var(--eva-300, #7dd3fc);
+  color: var(--eva-800, #0369a1);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.15);
+  box-shadow: 0 4px 10px rgba(var(--eva-600-rgb, 2, 132, 199), 0.18);
 }
 
 .onboardingHeaderIcon {
   font-size: 1.1rem;
-  color: #0284c7;
+  color: var(--eva-600, #0284c7);
   transition: transform 0.25s ease;
 }
 
@@ -1521,7 +1521,7 @@
 }
 
 .onboardingHeaderBadge {
-  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  background: linear-gradient(135deg, var(--eva-600, #0284c7) 0%, var(--eva-800, #0369a1) 100%);
   color: #ffffff;
   font-size: 0.65rem;
   font-weight: 800;
@@ -1529,7 +1529,7 @@
   border-radius: 9999px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 2px 4px rgba(var(--eva-600-rgb, 2, 132, 199), 0.28);
   animation: pulseBadgeAsistido 2s infinite ease-in-out;
 }
 

@@ -14,7 +14,6 @@ import {
   MdCheckCircle,
   MdCancel,
   MdMoreVert,
-  MdKeyboardArrowDown,
 } from 'react-icons/md'
 import { RiLoader4Line, RiMapPin2Line, RiGlobalLine } from 'react-icons/ri'
 import { useSortable } from '@dnd-kit/sortable'
@@ -273,7 +272,7 @@ const SortableRow = ({
             type="checkbox"
             checked={Boolean(isSelected)}
             onChange={() => onToggleSelect && onToggleSelect(eva.id)}
-            style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#6366f1' }}
+            style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: 'var(--eva-600, #2563eb)' }}
             title={isSelected ? "Deseleccionar" : "Seleccionar para duplicar"}
             data-tour="tour-checkbox-select"
           />
@@ -510,40 +509,46 @@ const SortableRow = ({
         </td>
       )}
       {visibleColumns.estado && (
-        <td style={{ position: 'relative' }}>
+        <td className={styles.tableCell} style={{ position: 'relative' }}>
           {!puedeAcceder ? (
-            <span className={styles.inactiveIcon} style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>🔒 Sin acceso</span>
+            <span className={`${styles.estadoPillTrigger} ${styles.inactiveIcon}`}>
+              <MdLock className="w-3.5 h-3.5 shrink-0" />
+              <span>Sin acceso</span>
+            </span>
           ) : (
             <div ref={estadoMenu.triggerWrapRef} style={{ display: 'inline-block', position: 'relative' }}>
               {isActiva ? (
                 <button
                   type="button"
                   onClick={estadoMenu.toggle}
-                  className={`${styles.actionIcon} ${styles.activeIcon}`}
+                  className={`${styles.estadoPillTrigger} ${styles.activeIcon}`}
                   title="Evaluación Activa (Abierta para calificar) - Clic para cambiar estado"
                   aria-label="Estado activa. Clic para cambiar estado."
                 >
-                  <MdVisibility />
+                  <MdVisibility className="w-3.5 h-3.5 shrink-0" />
+                  <span>Activa</span>
                 </button>
               ) : isCerrada ? (
                 <button
                   type="button"
                   onClick={estadoMenu.toggle}
-                  className={`${styles.actionIcon} ${styles.cerradaIcon}`}
+                  className={`${styles.estadoPillTrigger} ${styles.cerradaIcon}`}
                   title="Evaluación Cerrada (Solo lectura, visible para docentes) - Clic para cambiar estado"
                   aria-label="Estado cerrada solo lectura. Clic para cambiar estado."
                 >
-                  <MdLock />
+                  <MdLock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Cerrada</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={estadoMenu.toggle}
-                  className={`${styles.actionIcon} ${styles.inactiveIcon}`}
+                  className={`${styles.estadoPillTrigger} ${styles.inactiveIcon}`}
                   title="Evaluación Inactiva (Oculta para docentes) - Clic para cambiar estado"
                   aria-label="Estado inactiva. Clic para cambiar estado."
                 >
-                  <MdVisibilityOff />
+                  <MdVisibilityOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>Inactiva</span>
                 </button>
               )}
 
@@ -630,7 +635,7 @@ const SortableRow = ({
         </td>
       )}
       {visibleColumns.acciones && (
-        <td>
+        <td className={styles.tableCell} style={{ textAlign: 'right' }}>
           {puedeAcceder && currentUserData?.perfil?.rol === 4 ? (
             <div ref={accionesMenu.triggerWrapRef} className={styles.accionesDropdownWrap}>
               <button
@@ -639,13 +644,10 @@ const SortableRow = ({
                 className={`${styles.accionesDropdownTrigger} ${accionesMenu.isOpen ? styles.accionesDropdownTriggerOpen : ''}`}
                 aria-expanded={accionesMenu.isOpen}
                 aria-label={`Acciones para ${eva.nombre || 'evaluación'}`}
+                title="Acciones de evaluación"
                 data-tour="tour-btn-duplicate-single"
               >
                 <MdMoreVert className={styles.accionesTriggerDots} />
-                <span>Acciones</span>
-                <MdKeyboardArrowDown
-                  className={`${styles.accionesDropdownChevron} ${accionesMenu.isOpen ? styles.accionesDropdownChevronOpen : ''}`}
-                />
               </button>
 
               {mounted && accionesMenu.isOpen && accionesMenu.pos && typeof document !== 'undefined' && createPortal(
@@ -673,7 +675,7 @@ const SortableRow = ({
                       handleOpenDuplicateModal && handleOpenDuplicateModal(eva)
                     }}
                   >
-                    <div className={styles.accionesOptionIconBox} style={{ color: '#4f46e5', background: 'rgba(99, 102, 241, 0.1)' }}>
+                    <div className={styles.accionesOptionIconBox} style={{ color: 'var(--eva-600, #4f46e5)', background: 'rgba(var(--eva-500-rgb, 99, 102, 241), 0.12)' }}>
                       <MdContentCopy />
                     </div>
                     <div className={styles.estadoOptionTextBox}>

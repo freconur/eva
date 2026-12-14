@@ -54,6 +54,10 @@ import { DirectorEvolucionEstudiantesTab } from '@/components/reportes/director/
 import DirectorExportMenu from '@/components/reportes/director/DirectorExportMenu';
 import DirectorHeroBanner from '@/components/reportes/director/DirectorHeroBanner';
 import useReportesBannerConfig from '@/components/reportes/director/useReportesBannerConfig';
+import {
+  getEvaluacionesColorTheme,
+  PALETTE_SHADES,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
 import DirectorLayoutModeSwitch, {
   DirectorLayoutMode,
 } from '@/components/reportes/director/DirectorLayoutModeSwitch';
@@ -205,17 +209,19 @@ const Reporte = () => {
   }, [activeTab]);
 
   // Modo de visualización superior: 'compacto' (tradicional) o 'ejecutivo' (con Hero Banner)
-  const [bannerMode, setBannerMode] = useState<'compacto' | 'ejecutivo'>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('eva_director_banner_mode');
-        if (saved === 'ejecutivo' || saved === 'compacto') return saved;
-      } catch (e) {
-        console.error('Error al leer bannerMode:', e);
+  const [bannerMode, setBannerMode] = useState<'compacto' | 'ejecutivo'>('compacto');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('eva_director_banner_mode');
+      if (saved === 'ejecutivo' || saved === 'compacto') {
+        setBannerMode(saved);
       }
+    } catch (e) {
+      console.error('Error al leer bannerMode:', e);
     }
-    return 'compacto';
-  });
+  }, []);
 
   const handleToggleBannerMode = (mode: 'compacto' | 'ejecutivo') => {
     setBannerMode(mode);
@@ -230,19 +236,43 @@ const Reporte = () => {
 
   // Configuración global por rol del Hero Banner (Variante Grande vs Compacta e Imagen de Fondo en Firestore)
   const bannerConfig = useReportesBannerConfig({ routeKey: 'directores' });
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rootStyle = document.documentElement.style;
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade]);
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      );
+    });
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`);
+        rootStyle.removeProperty(`--eva-${shade}-rgb`);
+      });
+    };
+  }, [activeColorTheme]);
 
   // Modo de diseño del reporte: 'tabs' (pestañas independientes) o 'cascade' (cascada vertical continua)
-  const [layoutMode, setLayoutMode] = useState<DirectorLayoutMode>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('eva_director_report_layout');
-        if (saved === 'tabs' || saved === 'cascade') return saved;
-      } catch (e) {
-        console.error('Error al leer layoutMode:', e);
+  const [layoutMode, setLayoutMode] = useState<DirectorLayoutMode>('tabs');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('eva_director_report_layout');
+      if (saved === 'tabs' || saved === 'cascade') {
+        setLayoutMode(saved);
       }
+    } catch (e) {
+      console.error('Error al leer layoutMode:', e);
     }
-    return 'tabs';
-  });
+  }, []);
 
   const handleToggleLayoutMode = (mode: DirectorLayoutMode) => {
     setLayoutMode(mode);
@@ -1686,6 +1716,9 @@ const Reporte = () => {
                 onUploadBackgroundImage={bannerConfig.uploadBannerImage}
                 onRemoveBackgroundImage={bannerConfig.removeBannerImage}
                 isUploadingImage={bannerConfig.isUploadingImage}
+                paletteId={bannerConfig.paletteId}
+                onPaletteChange={bannerConfig.setBannerPalette}
+                isSavingPalette={bannerConfig.isSavingPalette}
                 customActions={
                   canUseDemo ? (
                     <DemoModeToggleSwitch

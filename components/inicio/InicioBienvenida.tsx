@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
@@ -16,7 +16,12 @@ import {
   getUserInstitutionLevels,
 } from '@/features/hooks/useMatrizAccesoConfig';
 import { buildInicioMenuCards } from '@/components/inicio/inicioMenuCards';
-import { INICIO_PALETTES } from '@/components/inicio/inicioPalettes';
+import {
+  buildCustomInicioPalette,
+  INICIO_PALETTES,
+  isValidInicioHexColor,
+  normalizeInicioHexColor,
+} from '@/components/inicio/inicioPalettes';
 import { resolveTerritorialIdentity } from '@/features/utils/territorialIdentity';
 import animStyles from './InicioBienvenida.module.css';
 import { HiOutlineMenu } from 'react-icons/hi';
@@ -57,12 +62,20 @@ const resolveSidebarRoleKey = (rolNum?: number): SidebarConfigurableRole => {
   return 'admin';
 };
 
-const renderCustomWelcomeMessage = (text: string, accentTextClass: string): React.ReactNode => {
+const renderCustomWelcomeMessage = (
+  text: string,
+  accentTextClass: string,
+  accentColorHex?: string
+): React.ReactNode => {
   const tokens = text.split(/(GestorLaB|CompetenceLaB)/g);
   return tokens.map((token, idx) => {
     if (token === 'GestorLaB') {
-  return (
-        <strong key={idx} className={`font-extrabold ${accentTextClass}`}>
+      return (
+        <strong
+          key={idx}
+          className={`font-extrabold ${accentTextClass}`}
+          style={accentColorHex ? { color: accentColorHex } : undefined}
+        >
           {token}
         </strong>
       );
@@ -91,15 +104,39 @@ export const InicioBienvenida: React.FC = () => {
   const { currentUserData, showSidebar } = useGlobalContext();
   const { showSidebarValue } = useRolUsers();
   const { getLabel, customItems, sidebarOrder, sidebarPlacements } = useSidebarLabels();
-  const { palette, welcomeMessages, isSaving, savePaletteId, saveWelcomeMessages } =
-    useInicioConfig();
+  const {
+    palette,
+    customColor,
+    welcomeMessages,
+    isSaving,
+    savePaletteId,
+    saveCustomColor,
+    saveWelcomeMessages,
+  } = useInicioConfig();
   const { accesoConfig: accesoGe } = useGestionEstrategicaConfig();
   const { accesoRoles } = useMatrizAccesoConfig();
   const { hasPermission } = usePermissions();
 
   const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
+  const [draftCustomColor, setDraftCustomColor] = useState(customColor);
+  const [isPreviewingCustom, setIsPreviewingCustom] = useState(false);
   const [welcomeEditorOpen, setWelcomeEditorOpen] = useState(false);
   const paletteMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setDraftCustomColor(customColor);
+  }, [customColor]);
+
+  const activePalette = useMemo(
+    () => (isPreviewingCustom ? buildCustomInicioPalette(draftCustomColor) : palette),
+    [draftCustomColor, isPreviewingCustom, palette]
+  );
+
+  const closePaletteMenu = useCallback(() => {
+    setPaletteMenuOpen(false);
+    setIsPreviewingCustom(false);
+    setDraftCustomColor(customColor);
+  }, [customColor]);
 
   const rolRaw =
     currentUserData?.perfil?.rol !== undefined
@@ -165,23 +202,23 @@ export const InicioBienvenida: React.FC = () => {
 
     const handleClickOutside = (e: MouseEvent) => {
       if (paletteMenuRef.current && !paletteMenuRef.current.contains(e.target as Node)) {
-        setPaletteMenuOpen(false);
+        closePaletteMenu();
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setPaletteMenuOpen(false);
+        closePaletteMenu();
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
-  return () => {
+    return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [paletteMenuOpen]);
+  }, [closePaletteMenu, paletteMenuOpen]);
 
   const menuCards = useMemo(
     () =>
@@ -245,15 +282,15 @@ export const InicioBienvenida: React.FC = () => {
             preserveAspectRatio="xMidYMid slice"
             className="pointer-events-none select-none absolute right-0 top-0 bottom-0 h-full w-[62%] opacity-65 transition-all duration-500 ease-out group-hover:opacity-85 group-hover:translate-x-1"
           >
-            <circle cx="145" cy="16" r="96" fill={palette.cardRingHex} fillOpacity="0.32" />
-            <circle cx="145" cy="16" r="66" fill={palette.cardSurfaceHex} fillOpacity="0.92" />
-            <circle cx="145" cy="16" r="40" fill={palette.cardRingHex} fillOpacity="0.42" />
-            <circle cx="145" cy="16" r="16" fill={palette.cardSurfaceHex} fillOpacity="0.92" />
+            <circle cx="145" cy="16" r="96" fill={activePalette.cardRingHex} fillOpacity="0.32" />
+            <circle cx="145" cy="16" r="66" fill={activePalette.cardSurfaceHex} fillOpacity="0.92" />
+            <circle cx="145" cy="16" r="40" fill={activePalette.cardRingHex} fillOpacity="0.42" />
+            <circle cx="145" cy="16" r="16" fill={activePalette.cardSurfaceHex} fillOpacity="0.92" />
 
-            <circle cx="145" cy="204" r="96" fill={palette.cardRingHex} fillOpacity="0.32" />
-            <circle cx="145" cy="204" r="66" fill={palette.cardSurfaceHex} fillOpacity="0.92" />
-            <circle cx="145" cy="204" r="40" fill={palette.cardRingHex} fillOpacity="0.42" />
-            <circle cx="145" cy="204" r="16" fill={palette.cardSurfaceHex} fillOpacity="0.92" />
+            <circle cx="145" cy="204" r="96" fill={activePalette.cardRingHex} fillOpacity="0.32" />
+            <circle cx="145" cy="204" r="66" fill={activePalette.cardSurfaceHex} fillOpacity="0.92" />
+            <circle cx="145" cy="204" r="40" fill={activePalette.cardRingHex} fillOpacity="0.42" />
+            <circle cx="145" cy="204" r="16" fill={activePalette.cardSurfaceHex} fillOpacity="0.92" />
           </svg>
         )}
 
@@ -319,7 +356,7 @@ export const InicioBienvenida: React.FC = () => {
       </>
     );
 
-    const cardStyle = { backgroundColor: palette.cardSurfaceHex };
+    const cardStyle = { backgroundColor: activePalette.cardSurfaceHex };
     const cardNode = hasSubActions ? (
       <div
         data-testid={`inicio-menu-card-${card.id}`}
@@ -367,7 +404,7 @@ export const InicioBienvenida: React.FC = () => {
       <div
         data-testid="inicio-backdrop"
         className="relative min-h-screen overflow-x-clip transition-colors duration-300"
-        style={{ backgroundColor: palette.pageBgHex }}
+        style={{ backgroundColor: activePalette.pageBgHex }}
       >
         {/* Imagen superior optimizada (WebP) a ancho completo con degradado suave hacia el fondo */}
         <div
@@ -393,7 +430,7 @@ export const InicioBienvenida: React.FC = () => {
           <div
             className="absolute inset-0"
             style={{
-              background: `linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.30) 48%, ${palette.pageBgHex} 100%)`,
+              background: `linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.30) 48%, ${activePalette.pageBgHex} 100%)`,
             }}
           />
         </div>
@@ -418,7 +455,7 @@ export const InicioBienvenida: React.FC = () => {
                   key={offsetY}
                   d={`M 112 ${24 + offsetY} L 94 ${6 + offsetY} L 24 ${76 + offsetY} L 40 ${92 + offsetY} L 94 ${38 + offsetY} L 112 ${56 + offsetY}`}
                   fill="none"
-                  stroke={palette.gridStrokeHex}
+                  stroke={activePalette.gridStrokeHex}
                   strokeWidth="2.2"
                   strokeLinejoin="miter"
                 />
@@ -438,7 +475,12 @@ export const InicioBienvenida: React.FC = () => {
                   onClick={() => showSidebarValue(showSidebar)}
                   aria-label="Abrir menú lateral"
                   title="Abrir menú"
-                  className={`lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-2 ${animStyles.fadeDown} ${palette.badgeClass}`}
+                  className={`lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-2 ${animStyles.fadeDown} ${activePalette.badgeClass}`}
+                  style={
+                    activePalette.isCustom
+                      ? { borderColor: activePalette.accentBorderHex }
+                      : undefined
+                  }
                 >
                   <HiOutlineMenu className="w-4 h-4" />
                 </button>
@@ -448,7 +490,7 @@ export const InicioBienvenida: React.FC = () => {
                   <span
                     data-testid="inicio-role-badge"
                     className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-extrabold uppercase tracking-[0.12em] text-white shadow-xs"
-                    style={{ backgroundColor: palette.ugelStrokeHex }}
+                    style={{ backgroundColor: activePalette.ugelStrokeHex }}
                   >
                     {roleIcon}
                     <span>{roleLabel}</span>
@@ -457,9 +499,19 @@ export const InicioBienvenida: React.FC = () => {
                   {institucionName && (
                     <span
                       data-testid="inicio-institucion-badge"
-                      className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold border backdrop-blur-md bg-white/70 text-slate-800 shadow-2xs ${palette.accentBorder}`}
+                      className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold border backdrop-blur-md bg-white/70 text-slate-800 shadow-2xs ${activePalette.accentBorder}`}
+                      style={
+                        activePalette.isCustom
+                          ? { borderColor: activePalette.accentBorderHex }
+                          : undefined
+                      }
                     >
-                      <RiBuilding4Line className={`w-4 h-4 shrink-0 ${palette.accentText}`} />
+                      <RiBuilding4Line
+                        className={`w-4 h-4 shrink-0 ${activePalette.accentText}`}
+                        style={
+                          activePalette.isCustom ? { color: activePalette.accentHex } : undefined
+                        }
+                      />
                       <span className="truncate max-w-[260px] tracking-wide">
                         {institucionName}
                       </span>
@@ -472,16 +524,33 @@ export const InicioBienvenida: React.FC = () => {
                     <button
                       type="button"
                       disabled={isSaving}
-                      onClick={() => setPaletteMenuOpen((prev) => !prev)}
+                      onClick={() => {
+                        if (paletteMenuOpen) {
+                          closePaletteMenu();
+                        } else {
+                          setDraftCustomColor(customColor);
+                          setPaletteMenuOpen(true);
+                        }
+                      }}
                       aria-expanded={paletteMenuOpen}
                       aria-haspopup="dialog"
-                      className={`min-h-[34px] px-3.5 py-1.5 rounded-xl border font-semibold text-xs transition-all inline-flex items-center gap-2 backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 ${animStyles.fadeDown} ${palette.paletteBtnClass}`}
+                      className={`min-h-[34px] px-3.5 py-1.5 rounded-xl border font-semibold text-xs transition-all inline-flex items-center gap-2 backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 ${animStyles.fadeDown} ${activePalette.paletteBtnClass}`}
+                      style={
+                        activePalette.isCustom
+                          ? { borderColor: activePalette.accentBorderHex }
+                          : undefined
+                      }
                       title="Elegir paleta de colores de la página de inicio"
                     >
-                      <MdPalette className={`text-sm shrink-0 ${palette.accentText}`} />
+                      <MdPalette
+                        className={`text-sm shrink-0 ${activePalette.accentText}`}
+                        style={
+                          activePalette.isCustom ? { color: activePalette.accentHex } : undefined
+                        }
+                      />
                       <span>Paleta</span>
                       <span className="flex items-center gap-1 ml-0.5">
-                        {palette.swatches.slice(0, 3).map((hex, i) => (
+                        {activePalette.swatches.slice(0, 3).map((hex, i) => (
                           <span
                             key={i}
                             className="w-2.5 h-2.5 rounded-full border border-slate-300"
@@ -495,7 +564,7 @@ export const InicioBienvenida: React.FC = () => {
                       <div
                         role="dialog"
                         aria-label="Selector de paleta de colores de inicio"
-                        className="fixed inset-x-3 top-[68px] mx-auto w-auto max-w-[360px] max-h-[75dvh] sm:absolute sm:inset-x-auto sm:top-auto sm:left-0 sm:mx-0 sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-2rem)] sm:max-h-[420px] overflow-y-auto rounded-2xl bg-white text-slate-800 shadow-2xl border border-slate-200 p-3 z-[100]"
+                        className="fixed inset-x-3 top-[68px] mx-auto w-auto max-w-[360px] max-h-[75dvh] sm:absolute sm:inset-x-auto sm:top-auto sm:left-0 sm:mx-0 sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-2rem)] sm:max-h-[460px] overflow-y-auto rounded-2xl bg-white text-slate-800 shadow-2xl border border-slate-200 p-3 z-[100]"
                       >
                         <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                           <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
@@ -503,7 +572,7 @@ export const InicioBienvenida: React.FC = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => setPaletteMenuOpen(false)}
+                            onClick={closePaletteMenu}
                             className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg hover:bg-slate-100"
                           >
                             Cerrar
@@ -512,12 +581,13 @@ export const InicioBienvenida: React.FC = () => {
 
                         <div className="space-y-1.5">
                           {INICIO_PALETTES.map((p) => {
-                            const isSelected = p.id === palette.id;
-  return (
+                            const isSelected = p.id === activePalette.id;
+                            return (
                               <button
                                 key={p.id}
                                 type="button"
                                 onClick={async () => {
+                                  setIsPreviewingCustom(false);
                                   await savePaletteId(p.id);
                                   setPaletteMenuOpen(false);
                                 }}
@@ -551,6 +621,85 @@ export const InicioBienvenida: React.FC = () => {
                             );
                           })}
                         </div>
+
+                        {/* Selector de color personalizado */}
+                        <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                              Color personalizado
+                            </span>
+                            {activePalette.isCustom && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                                <MdCheck className="text-xs" /> Activo
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              aria-label="Selector de color personalizado"
+                              value={
+                                isValidInicioHexColor(draftCustomColor)
+                                  ? normalizeInicioHexColor(draftCustomColor)
+                                  : '#2563eb'
+                              }
+                              onChange={(e) => {
+                                setDraftCustomColor(e.target.value);
+                                setIsPreviewingCustom(true);
+                              }}
+                              className="w-10 h-10 p-0.5 rounded-xl border border-slate-200 bg-white cursor-pointer shrink-0"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Código hexadecimal personalizado"
+                              value={draftCustomColor}
+                              maxLength={7}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftCustomColor(val);
+                                if (isValidInicioHexColor(val)) {
+                                  setIsPreviewingCustom(true);
+                                }
+                              }}
+                              placeholder="#2563EB"
+                              className="flex-1 min-w-0 h-10 px-2.5 rounded-xl border border-slate-200 font-mono text-xs text-slate-800 uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+                            />
+                            <button
+                              type="button"
+                              data-testid="inicio-apply-custom-color-btn"
+                              disabled={isSaving || !isValidInicioHexColor(draftCustomColor)}
+                              onClick={async () => {
+                                await saveCustomColor(draftCustomColor);
+                                setIsPreviewingCustom(false);
+                                setPaletteMenuOpen(false);
+                              }}
+                              className="min-h-[40px] px-3 rounded-xl text-xs font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                              style={{
+                                backgroundColor: isValidInicioHexColor(draftCustomColor)
+                                  ? buildCustomInicioPalette(draftCustomColor).ugelStrokeHex
+                                  : '#64748b',
+                              }}
+                            >
+                              Aplicar
+                            </button>
+                          </div>
+
+                          {isValidInicioHexColor(draftCustomColor) && (
+                            <div className="flex items-center justify-between text-[11px] text-slate-500">
+                              <span>Vista previa en vivo</span>
+                              <div className="flex items-center gap-1">
+                                {buildCustomInicioPalette(draftCustomColor).swatches.map((hex, i) => (
+                                  <span
+                                    key={i}
+                                    className="w-3.5 h-3.5 rounded-full border border-black/10"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -562,13 +711,21 @@ export const InicioBienvenida: React.FC = () => {
                     data-testid="inicio-edit-welcome-btn"
                     disabled={isSaving}
                     onClick={() => {
-                      setPaletteMenuOpen(false);
+                      closePaletteMenu();
                       setWelcomeEditorOpen(true);
                     }}
-                    className={`min-h-[34px] px-3.5 py-1.5 rounded-xl border font-semibold text-xs transition-all inline-flex items-center gap-1.5 backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 ${animStyles.fadeDown} ${palette.paletteBtnClass}`}
+                    className={`min-h-[34px] px-3.5 py-1.5 rounded-xl border font-semibold text-xs transition-all inline-flex items-center gap-1.5 backdrop-blur-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 ${animStyles.fadeDown} ${activePalette.paletteBtnClass}`}
+                    style={
+                      activePalette.isCustom
+                        ? { borderColor: activePalette.accentBorderHex }
+                        : undefined
+                    }
                     title="Editar textos de bienvenida por rol"
                   >
-                    <MdEdit className={`text-sm shrink-0 ${palette.accentText}`} />
+                    <MdEdit
+                      className={`text-sm shrink-0 ${activePalette.accentText}`}
+                      style={activePalette.isCustom ? { color: activePalette.accentHex } : undefined}
+                    />
                     <span>Editar texto</span>
                   </button>
                 )}
@@ -587,7 +744,7 @@ export const InicioBienvenida: React.FC = () => {
                       ? 'text-[1.05rem] xsm:text-xl sm:text-2xl lg:text-[2.1rem] leading-[1.05]'
                       : 'text-3xl xsm:text-4xl sm:text-5xl lg:text-[3.75rem] leading-[0.88]'
                   } font-black italic uppercase tracking-tight max-w-full break-words ${animStyles.ugelLine}`}
-                  style={{ color: palette.ugelStrokeHex }}
+                  style={{ color: activePalette.ugelStrokeHex }}
                 >
                   {ugelTopLine}
                 </span>
@@ -599,7 +756,7 @@ export const InicioBienvenida: React.FC = () => {
                   } font-black italic uppercase tracking-tight max-w-full break-words ${animStyles.ugelLine} ${animStyles.delay140}`}
                   style={{
                     color: 'rgba(255, 255, 255, 0.22)',
-                    WebkitTextStroke: `${isLongTerritorialSignature ? '1.5px' : '2px'} ${palette.ugelStrokeHex}`,
+                    WebkitTextStroke: `${isLongTerritorialSignature ? '1.5px' : '2px'} ${activePalette.ugelStrokeHex}`,
                     paintOrder: 'fill stroke',
                     textRendering: 'geometricPrecision',
                     filter: 'drop-shadow(0 2px 10px rgba(15, 23, 42, 0.08))',
@@ -623,7 +780,7 @@ export const InicioBienvenida: React.FC = () => {
                 <h1
                   data-testid="inicio-hero-title"
                   className={`text-3xl sm:text-5xl lg:text-[3.2rem] font-black tracking-tight uppercase leading-[1.06] transition-colors duration-300 ${animStyles.fadeUp} ${animStyles.delay160}`}
-                  style={{ color: palette.cardSurfaceHex }}
+                  style={{ color: activePalette.cardSurfaceHex }}
                 >
                   {fullName ? `Hola, ${fullName}` : 'Líder de transformación territorial'}
                 </h1>
@@ -634,13 +791,25 @@ export const InicioBienvenida: React.FC = () => {
                 data-testid="inicio-welcome-message"
                 className={`max-w-4xl text-xl sm:text-2xl lg:text-[1.65rem] leading-[1.45] font-medium text-slate-800 whitespace-pre-line ${animStyles.fadeUp} ${animStyles.delay240}`}
               >
-                {renderCustomWelcomeMessage(welcomeMessageText, palette.accentText)}
+                {renderCustomWelcomeMessage(
+                  welcomeMessageText,
+                  activePalette.accentText,
+                  activePalette.isCustom ? activePalette.accentHex : undefined
+                )}
               </p>
 
               <div className={`flex flex-wrap items-center gap-3 ${animStyles.fadeUp} ${animStyles.delay320}`}>
                 <Link
                   href="/mi-cuenta"
-                  className={`min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${palette.primaryBtn}`}
+                  className={`min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${activePalette.primaryBtn}`}
+                  style={
+                    activePalette.isCustom
+                      ? {
+                          backgroundColor: activePalette.btnBgHex,
+                          color: activePalette.btnTextHex,
+                        }
+                      : undefined
+                  }
                 >
                   <RiUserSettingsLine className="w-4 h-4 shrink-0" />
                   <span>Ir a Mis datos</span>
@@ -666,7 +835,7 @@ export const InicioBienvenida: React.FC = () => {
           isOpen={welcomeEditorOpen}
           initialRoleKey={roleKey}
           savedMessages={welcomeMessages}
-          palette={palette}
+          palette={activePalette}
           isSaving={isSaving}
           onClose={() => setWelcomeEditorOpen(false)}
           onSave={saveWelcomeMessages}

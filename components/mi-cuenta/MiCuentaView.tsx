@@ -493,6 +493,11 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
                     type="button"
                     onClick={onOpenEditModal}
                     className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${palette.primaryBtn}`}
+                    style={
+                      palette.isCustom
+                        ? { backgroundColor: palette.btnBgHex, color: palette.btnTextHex }
+                        : undefined
+                    }
                   >
                     <FiEdit3 aria-hidden="true" className="w-4 h-4 shrink-0" />
                     <span>Editar mis datos</span>
@@ -675,10 +680,20 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
             {/* TARJETA 1: DATOS PERSONALES */}
             <article
               className={`rounded-3xl border bg-white/85 backdrop-blur-md shadow-[0_18px_40px_-24px_rgba(15,23,42,0.18)] p-5 sm:p-6 space-y-4 ${palette.accentBorder} ${animStyles.fadeUp} ${animStyles.delay320}`}
+              style={palette.isCustom ? { borderColor: palette.accentBorderHex } : undefined}
             >
               <header className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
                 <div
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText}`}
+                  style={
+                    palette.isCustom
+                      ? {
+                          borderColor: palette.accentBorderHex,
+                          backgroundColor: palette.accentSoftHex,
+                          color: palette.accentHex,
+                        }
+                      : undefined
+                  }
                 >
                   <FiUser aria-hidden="true" className="w-5 h-5" />
                 </div>
@@ -754,10 +769,20 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
             {/* TARJETA 2: INFORMACIÓN INSTITUCIONAL */}
             <article
               className={`rounded-3xl border bg-white/85 backdrop-blur-md shadow-[0_18px_40px_-24px_rgba(15,23,42,0.18)] p-5 sm:p-6 space-y-4 ${palette.accentBorder} ${animStyles.fadeUp} ${animStyles.delay380}`}
+              style={palette.isCustom ? { borderColor: palette.accentBorderHex } : undefined}
             >
               <header className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
                 <div
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText}`}
+                  style={
+                    palette.isCustom
+                      ? {
+                          borderColor: palette.accentBorderHex,
+                          backgroundColor: palette.accentSoftHex,
+                          color: palette.accentHex,
+                        }
+                      : undefined
+                  }
                 >
                   <HiOutlineAcademicCap aria-hidden="true" className="w-5 h-5" />
                 </div>
@@ -825,11 +850,21 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
             {/* TARJETA 3: CANALES DE CONTACTO */}
             <article
               className={`rounded-3xl border bg-white/85 backdrop-blur-md shadow-[0_18px_40px_-24px_rgba(15,23,42,0.18)] p-5 sm:p-6 space-y-4 ${palette.accentBorder} ${animStyles.fadeUp} ${animStyles.delay460}`}
+              style={palette.isCustom ? { borderColor: palette.accentBorderHex } : undefined}
             >
               <header className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText}`}
+                    style={
+                      palette.isCustom
+                        ? {
+                            borderColor: palette.accentBorderHex,
+                            backgroundColor: palette.accentSoftHex,
+                            color: palette.accentHex,
+                          }
+                        : undefined
+                    }
                   >
                     <FiMail aria-hidden="true" className="w-5 h-5" />
                   </div>
@@ -848,9 +883,14 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
                     type="button"
                     onClick={onOpenEditModal}
                     className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-700 ${palette.paletteBtnClass}`}
+                    style={palette.isCustom ? { borderColor: palette.accentBorderHex } : undefined}
                     title="Editar correo y teléfono"
                   >
-                    <FiEdit3 aria-hidden="true" className={`w-3.5 h-3.5 ${palette.accentText}`} />
+                    <FiEdit3
+                      aria-hidden="true"
+                      className={`w-3.5 h-3.5 ${palette.accentText}`}
+                      style={palette.isCustom ? { color: palette.accentHex } : undefined}
+                    />
                     <span className="hidden sm:inline">Editar</span>
                   </button>
                 )}
@@ -899,6 +939,7 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
                         type="button"
                         onClick={onOpenEditModal}
                         className={`inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold hover:underline cursor-pointer ${palette.accentText}`}
+                        style={palette.isCustom ? { color: palette.accentHex } : undefined}
                       >
                         <FiEdit3 aria-hidden="true" className="w-3.5 h-3.5" />
                         <span>+ Agregar correo</span>
@@ -948,6 +989,7 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
                         type="button"
                         onClick={onOpenEditModal}
                         className={`inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold hover:underline cursor-pointer ${palette.accentText}`}
+                        style={palette.isCustom ? { color: palette.accentHex } : undefined}
                       >
                         <FiEdit3 aria-hidden="true" className="w-3.5 h-3.5" />
                         <span>+ Agregar teléfono</span>
@@ -970,10 +1012,20 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
             {/* TARJETA 4: SEGURIDAD Y ACCESO */}
             <article
               className={`rounded-3xl border bg-white/85 backdrop-blur-md shadow-[0_18px_40px_-24px_rgba(15,23,42,0.18)] p-5 sm:p-6 space-y-4 ${palette.accentBorder} ${animStyles.fadeUp} ${animStyles.delay540}`}
+              style={palette.isCustom ? { borderColor: palette.accentBorderHex } : undefined}
             >
               <header className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
                 <div
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText}`}
+                  style={
+                    palette.isCustom
+                      ? {
+                          borderColor: palette.accentBorderHex,
+                          backgroundColor: palette.accentSoftHex,
+                          color: palette.accentHex,
+                        }
+                      : undefined
+                  }
                 >
                   <FiShield aria-hidden="true" className="w-5 h-5" />
                 </div>

@@ -26,6 +26,18 @@ import DirectorLayoutModeSwitch, { DirectorLayoutMode } from './DirectorLayoutMo
 import DirectorBannerModeSwitch, { DirectorBannerMode } from './DirectorBannerModeSwitch';
 import { ReporteBannerVariant } from './useReportesBannerConfig';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import BannerPaletteControl from '@/components/common/BannerPaletteControl';
+import {
+  DEFAULT_EVALUACIONES_PALETTE_ID,
+  EvaluacionesPaletteId,
+  getEvaluacionesColorTheme,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
+
+const REPORTE_ROLE_OPTIONS = [
+  { key: 'especialistas', label: 'Especialistas' },
+  { key: 'directores', label: 'Director' },
+  { key: 'docentes', label: 'Docentes' },
+] as const;
 
 export type { ReporteBannerVariant } from './useReportesBannerConfig';
 export type { DirectorBannerMode } from './DirectorBannerModeSwitch';
@@ -84,6 +96,19 @@ export interface DirectorHeroBannerProps {
   isUploadingImage?: boolean;
   canConfigureBanner?: boolean;
   isAdmin?: boolean;
+  /** Paleta cromática de 11 tonalidades para el Hero Banner y vista de reporte */
+  paletteId?: EvaluacionesPaletteId;
+  /** Callback para cambiar paleta de la vista actual */
+  onPaletteChange?: (nextPaletteId: EvaluacionesPaletteId) => Promise<void> | void;
+  /** Mapa opcional de paletas por rol de reporte */
+  rolePalettes?: Partial<Record<string, EvaluacionesPaletteId>>;
+  /** Callback multi-rol para cambiar la paleta de otro rol de reporte */
+  onRolePaletteChange?: (
+    targetRouteKey: string,
+    nextPaletteId: EvaluacionesPaletteId
+  ) => Promise<void> | void;
+  /** Estado de guardado de paleta */
+  isSavingPalette?: boolean;
 }
 
 export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
@@ -127,8 +152,14 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   isUploadingImage = false,
   canConfigureBanner = true,
   isAdmin: propIsAdmin,
+  paletteId = DEFAULT_EVALUACIONES_PALETTE_ID,
+  onPaletteChange,
+  rolePalettes,
+  onRolePaletteChange,
+  isSavingPalette = false,
 }) => {
   const { currentUserData } = useGlobalContext();
+  const activeTheme = useMemo(() => getEvaluacionesColorTheme(paletteId), [paletteId]);
 
   const isUserAdmin = useMemo(() => {
     if (typeof propIsAdmin === 'boolean') return propIsAdmin;
@@ -236,8 +267,10 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
 
     const showVariantSwitch = isUserAdmin && Boolean(onVariantChange);
     const showBackgroundControls = Boolean(onUploadBackgroundImage);
+    const showPaletteControl =
+      isUserAdmin && Boolean(onPaletteChange || onRolePaletteChange);
 
-    if (!showVariantSwitch && !showBackgroundControls) return null;
+    if (!showVariantSwitch && !showBackgroundControls && !showPaletteControl) return null;
 
     return (
       <div
@@ -254,9 +287,10 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
               onClick={() => onVariantChange?.('compact')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
                 variant === 'compact'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                  ? 'bg-white shadow-xs font-bold'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
               } ${isSavingVariant ? 'opacity-60 cursor-not-allowed' : ''}`}
+              style={variant === 'compact' ? { color: 'var(--eva-900, #0c367a)' } : undefined}
               title="Vista Compacta: Diseño horizontal de alta densidad"
               aria-pressed={variant === 'compact'}
             >
@@ -270,9 +304,10 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
               onClick={() => onVariantChange?.('expanded')}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
                 variant === 'expanded'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                  ? 'bg-white shadow-xs font-bold'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
               } ${isSavingVariant ? 'opacity-60 cursor-not-allowed' : ''}`}
+              style={variant === 'expanded' ? { color: 'var(--eva-900, #0c367a)' } : undefined}
               title="Vista Grande: Diseño amplio con tarjetas KPI destacadas"
               aria-pressed={variant === 'expanded'}
             >
@@ -334,7 +369,7 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
                 type="button"
                 disabled={isUploadingImage || isSavingVariant}
                 onClick={onRemoveBackgroundImage}
-                className="p-1 rounded-lg text-blue-200/80 hover:text-rose-200 hover:bg-rose-500/20 transition-all cursor-pointer"
+                className="p-1 rounded-lg text-white/80 hover:text-rose-200 hover:bg-rose-500/20 transition-all cursor-pointer"
                 title="Eliminar imagen de fondo y restaurar fondo por defecto"
                 aria-label="Eliminar imagen de fondo"
               >
@@ -342,6 +377,21 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
               </button>
             )}
           </div>
+        )}
+
+        {/* Selector de Paleta Cromática (11 tonos × 11 tonalidades 50–950) */}
+        {showPaletteControl && (
+          <BannerPaletteControl
+            paletteId={paletteId}
+            onPaletteChange={onPaletteChange}
+            roleOptions={
+              rolePalettes && onRolePaletteChange ? REPORTE_ROLE_OPTIONS : undefined
+            }
+            defaultRoleKey="especialistas"
+            rolePalettes={rolePalettes}
+            onRolePaletteChange={onRolePaletteChange}
+            isSavingPalette={isSavingPalette}
+          />
         )}
       </div>
     );
@@ -352,7 +402,16 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   // =========================================================================
   if (variant === 'expanded') {
     return (
-      <div className="relative z-[310] rounded-3xl bg-gradient-to-br from-[#05173c] via-[#0a2e6b] to-[#143694] text-white p-5 sm:p-7 lg:p-8 mb-6 shadow-xl border border-blue-800/40 transition-all duration-300">
+      <div
+        data-palette={activeTheme.id}
+        style={{
+          ...activeTheme.cssVars,
+          background:
+            'linear-gradient(135deg, var(--eva-950), var(--eva-900), var(--eva-700))',
+          borderColor: 'rgba(var(--eva-700-rgb), 0.45)',
+        }}
+        className="relative z-[310] rounded-3xl text-white p-5 sm:p-7 lg:p-8 mb-6 shadow-xl border transition-all duration-300"
+      >
         {/* Capa de efectos decorativos y fondo */}
         <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none" aria-hidden="true">
           {/* Imagen de Fondo Opcional */}
@@ -370,14 +429,24 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
           {/* Overlay Protector de Contraste para garantizar legibilidad WCAG AA */}
           {backgroundImage && (
             <div
-              className="absolute inset-0 bg-gradient-to-br from-[#05173c]/92 via-[#0a2e6b]/85 to-[#143694]/88 pointer-events-none"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(var(--eva-950-rgb), 0.92), rgba(var(--eva-900-rgb), 0.85), rgba(var(--eva-800-rgb), 0.88))',
+              }}
               aria-hidden="true"
             />
           )}
 
           <div className="absolute inset-0 opacity-[0.06] bg-[radial-gradient(#ffffff_1.5px,transparent_1.5px)] [background-size:20px_20px]" />
-          <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-blue-400/20 blur-3xl" />
-          <div className="absolute -left-16 -bottom-16 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl" />
+          <div
+            className="absolute -right-16 -top-16 w-80 h-80 rounded-full blur-3xl"
+            style={{ backgroundColor: 'rgba(var(--eva-400-rgb), 0.22)' }}
+          />
+          <div
+            className="absolute -left-16 -bottom-16 w-72 h-72 rounded-full blur-3xl"
+            style={{ backgroundColor: 'rgba(var(--eva-500-rgb), 0.16)' }}
+          />
         </div>
 
         <div className="relative z-10 flex flex-col gap-5 sm:gap-6">
@@ -385,14 +454,20 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               {gradoTexto && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-                  <RiGraduationCapLine className="w-3.5 h-3.5 text-blue-200" />
+                <span
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs"
+                  style={{ color: 'var(--eva-100)' }}
+                >
+                  <RiGraduationCapLine className="w-3.5 h-3.5" style={{ color: 'var(--eva-200)' }} />
                   <span>{gradoTexto}</span>
                 </span>
               )}
 
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-                <RiCalendarLine className="w-3.5 h-3.5 text-teal-200" />
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs"
+                style={{ color: 'var(--eva-100)' }}
+              >
+                <RiCalendarLine className="w-3.5 h-3.5" style={{ color: 'var(--eva-300)' }} />
                 <span>
                   {nombreMes} {yearSelected}
                 </span>
@@ -400,10 +475,11 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
 
               {colegio && (
                 <span
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs max-w-[360px] truncate"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs max-w-[360px] truncate"
+                  style={{ color: 'var(--eva-100)' }}
                   title={colegio}
                 >
-                  <RiBuilding4Line className="w-3.5 h-3.5 text-purple-200 shrink-0" />
+                  <RiBuilding4Line className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--eva-200)' }} />
                   <span className="truncate">{colegio}</span>
                 </span>
               )}
@@ -460,7 +536,10 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
             <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-white leading-tight drop-shadow-sm">
               {tituloEvaluacion}
             </h1>
-            <p className="text-xs sm:text-sm text-blue-100/80 leading-relaxed mt-2 max-w-2xl">
+            <p
+              className="text-xs sm:text-sm leading-relaxed mt-2 max-w-2xl opacity-85"
+              style={{ color: 'var(--eva-100)' }}
+            >
               {subtituloTexto}
             </p>
           </div>
@@ -722,7 +801,16 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   // VARIANTE COMPACTA (Por Defecto): Horizontal de Alta Densidad
   // =========================================================================
   return (
-    <div className="relative z-[310] rounded-2xl bg-gradient-to-r from-[#071e4a] via-[#0c367a] to-[#163297] text-white px-4 py-3 sm:px-5 sm:py-3.5 mb-6 shadow-lg border border-blue-900/40 transition-all duration-300">
+    <div
+      data-palette={activeTheme.id}
+      style={{
+        ...activeTheme.cssVars,
+        background:
+          'linear-gradient(to right, var(--eva-950), var(--eva-900), var(--eva-800))',
+        borderColor: 'rgba(var(--eva-700-rgb), 0.45)',
+      }}
+      className="relative z-[310] rounded-2xl text-white px-4 py-3 sm:px-5 sm:py-3.5 mb-6 shadow-lg border transition-all duration-300"
+    >
       {/* Capa de efectos decorativos y fondo */}
       <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none" aria-hidden="true">
         {/* Imagen de Fondo Opcional */}
@@ -740,7 +828,11 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
         {/* Overlay Protector de Contraste para garantizar legibilidad WCAG AA */}
         {backgroundImage && (
           <div
-            className="absolute inset-0 bg-gradient-to-r from-[#071e4a]/90 via-[#0c367a]/85 to-[#163297]/90 pointer-events-none"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(to right, rgba(var(--eva-950-rgb), 0.90), rgba(var(--eva-900-rgb), 0.85), rgba(var(--eva-800-rgb), 0.90))',
+            }}
             aria-hidden="true"
           />
         )}
@@ -752,7 +844,8 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
 
         {/* Orbe de Iluminación Ambiental */}
         <div
-          className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-blue-400/15 blur-2xl"
+          className="absolute -right-12 -top-12 w-48 h-48 rounded-full blur-2xl"
+          style={{ backgroundColor: 'rgba(var(--eva-400-rgb), 0.18)' }}
         />
       </div>
 
@@ -762,14 +855,20 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
           {/* Badges de Contexto Inline */}
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {gradoTexto && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-                <RiGraduationCapLine className="w-3 h-3 text-blue-200" />
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs"
+                style={{ color: 'var(--eva-100)' }}
+              >
+                <RiGraduationCapLine className="w-3 h-3" style={{ color: 'var(--eva-200)' }} />
                 <span>{gradoTexto}</span>
               </span>
             )}
 
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-              <RiCalendarLine className="w-3 h-3 text-teal-200" />
+            <span
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs"
+              style={{ color: 'var(--eva-100)' }}
+            >
+              <RiCalendarLine className="w-3 h-3" style={{ color: 'var(--eva-300)' }} />
               <span>
                 {nombreMes} {yearSelected}
               </span>
@@ -777,10 +876,11 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
 
             {colegio && (
               <span
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs max-w-[280px] truncate"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs max-w-[280px] truncate"
+                style={{ color: 'var(--eva-100)' }}
                 title={colegio}
               >
-                <RiBuilding4Line className="w-3 h-3 text-purple-200" />
+                <RiBuilding4Line className="w-3 h-3 shrink-0" style={{ color: 'var(--eva-200)' }} />
                 <span className="truncate">{colegio}</span>
               </span>
             )}
@@ -840,7 +940,10 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
             <h1 className="text-base sm:text-lg lg:text-xl font-bold tracking-tight text-white leading-snug drop-shadow-2xs">
               {tituloEvaluacion}
             </h1>
-            <p className="text-xs text-blue-100/75 leading-tight mt-0.5">
+            <p
+              className="text-xs leading-tight mt-0.5 opacity-85"
+              style={{ color: 'var(--eva-100)' }}
+            >
               {subtituloTexto}
             </p>
           </div>

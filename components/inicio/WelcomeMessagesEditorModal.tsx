@@ -147,6 +147,15 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
           <div className="flex items-start gap-3">
             <div
               className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText}`}
+              style={
+                palette.isCustom
+                  ? {
+                      borderColor: palette.accentBorderHex,
+                      backgroundColor: palette.accentSoftHex,
+                      color: palette.accentHex,
+                    }
+                  : undefined
+              }
             >
               <MdEdit className="h-4 w-4" />
             </div>
@@ -203,6 +212,15 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
                       ? `${palette.accentBorder} ${palette.accentBgSoft} ${palette.accentText} shadow-2xs`
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}
+                  style={
+                    isSelected && palette.isCustom
+                      ? {
+                          borderColor: palette.accentBorderHex,
+                          backgroundColor: palette.accentSoftHex,
+                          color: palette.accentHex,
+                        }
+                      : undefined
+                  }
                 >
                   <span className="truncate">{roleSpec.label}</span>
                   {hasCustomValue && (
@@ -286,6 +304,11 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
               type="submit"
               disabled={isSaving}
               className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed ${palette.primaryBtn}`}
+              style={
+                palette.isCustom
+                  ? { backgroundColor: palette.btnBgHex, color: palette.btnTextHex }
+                  : undefined
+              }
             >
               <MdSave className="h-4 w-4 shrink-0" />
               <span>{isSaving ? 'Guardando...' : 'Guardar mensajes'}</span>

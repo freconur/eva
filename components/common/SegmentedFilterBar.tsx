@@ -109,14 +109,17 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
     <div className={`relative ${openDropdown ? 'z-[400]' : 'z-[310]'} ${className}`}>
       <div
         ref={containerRef}
-        className="w-full md:flex md:items-center bg-white border border-slate-200/90 rounded-2xl shadow-xs divide-y md:divide-y-0 md:divide-x divide-slate-200"
+        className="w-full md:flex md:items-center bg-white border border-[var(--eva-200,#e2e8f0)] rounded-2xl shadow-xs divide-y md:divide-y-0 md:divide-x divide-slate-200"
       >
         {/* 1. Header en Desktop: Icono de Embudo + Título unificados */}
         <div
           className="hidden md:flex items-center gap-2 px-3.5 xl:px-4 py-2.5 text-slate-700 bg-white rounded-l-2xl select-none shrink-0"
           title={title}
         >
-          <RiFilter3Line className="w-4 h-4 text-slate-600 shrink-0" aria-hidden="true" />
+          <RiFilter3Line
+            className="w-4 h-4 text-[var(--eva-600,#475569)] shrink-0"
+            aria-hidden="true"
+          />
           <span className="text-xs xl:text-sm font-bold text-slate-800 whitespace-nowrap">
             {title}
           </span>
@@ -154,14 +157,14 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
                 aria-haspopup="listbox"
                 aria-expanded={isOpen}
                 aria-disabled={filter.disabled}
-                className={`w-full flex items-center justify-between gap-1.5 xl:gap-2 px-3 xl:px-4 py-2.5 min-h-[44px] md:min-h-0 text-xs xl:text-sm font-semibold transition-colors select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-colorSegundo/50 ${
+                className={`w-full flex items-center justify-between gap-1.5 xl:gap-2 px-3 xl:px-4 py-2.5 min-h-[44px] md:min-h-0 text-xs xl:text-sm font-semibold transition-colors select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(var(--eva-500-rgb,53,114,239),0.45)] ${
                   filter.minWidth || 'min-w-0'
                 } ${lastItemRoundClasses} ${
                   filter.disabled
                     ? 'cursor-default bg-slate-100/70 text-slate-700'
                     : isOpen
-                    ? 'bg-slate-50 text-colorSegundo cursor-pointer'
-                    : 'text-slate-800 hover:bg-slate-50/80 cursor-pointer'
+                    ? 'bg-[var(--eva-50,#f8fafc)] text-[var(--eva-700,#3572EF)] cursor-pointer'
+                    : 'text-slate-800 hover:bg-[rgba(var(--eva-50-rgb,248,250,252),0.75)] cursor-pointer'
                 }`}
                 title={filter.disabled ? `${displayLabel} (Asignado a la evaluación)` : displayLabel}
                 aria-label={`${filter.label}: ${displayLabel}`}
@@ -186,7 +189,7 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
                   <RiArrowDownSLine
                     className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
                       isOpen
-                        ? 'rotate-180 text-colorSegundo'
+                        ? 'rotate-180 text-[var(--eva-600,#3572EF)]'
                         : 'text-slate-500'
                     }`}
                   />
@@ -231,7 +234,7 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
                                 [filter.id]: e.target.value,
                               }))
                             }
-                            className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-colorSegundo/30 focus:border-colorSegundo text-slate-800 placeholder-slate-400"
+                            className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[rgba(var(--eva-500-rgb,53,114,239),0.3)] focus:border-[var(--eva-500,#3572EF)] text-slate-800 placeholder-slate-400"
                             onClick={(e) => e.stopPropagation()}
                             onKeyDown={(e) => e.stopPropagation()}
                           />
@@ -259,7 +262,7 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
                               }}
                               className={`w-full flex items-center justify-between px-3.5 py-2.5 md:py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer select-none ${
                                 isSelected
-                                  ? 'bg-colorSegundo/10 text-colorSegundo font-bold'
+                                  ? 'bg-[var(--eva-50,#eff6ff)] text-[var(--eva-700,#3572EF)] font-bold'
                                   : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                               }`}
                             >
@@ -283,7 +286,7 @@ export const SegmentedFilterBar: React.FC<SegmentedFilterBarProps> = ({
                                 )}
                               </div>
                               {isSelected && (
-                                <RiCheckLine className="w-4 h-4 text-colorSegundo shrink-0 ml-2" />
+                                <RiCheckLine className="w-4 h-4 text-[var(--eva-600,#3572EF)] shrink-0 ml-2" />
                               )}
                             </button>
                           );

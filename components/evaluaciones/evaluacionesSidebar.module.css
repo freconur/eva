@@ -2,7 +2,7 @@
 
 .sidebarLayout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 268px minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
   width: 100%;
@@ -21,7 +21,7 @@
 .sidebarPanel {
   background: #ffffff;
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--eva-200, #e2e8f0);
   padding: 1.25rem 1rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
   position: sticky;
@@ -61,21 +61,19 @@
 .sidebarHeaderTitleRow {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   min-width: 0;
-  overflow: hidden;
 }
 
 .sidebarTitle {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   margin: 0;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .toggleTreeButton {
@@ -168,30 +166,32 @@
 
 .collapsedGradoBtn:focus-visible,
 .collapsedNivelHeader:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--eva-500, #3b82f6);
   outline-offset: 1px;
 }
 
 .collapsedGradoBtnActive {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.12);
+  background: var(--eva-50, #eff6ff);
+  border-color: var(--eva-300, #93c5fd);
+  color: var(--eva-700, #1d4ed8);
+  box-shadow: 0 1px 2px rgba(var(--eva-600-rgb, 37, 99, 235), 0.14);
 }
 
 .collapsedGradoBtnActive:hover {
-  background: #dbeafe;
-  border-color: #60a5fa;
-  color: #1e40af;
+  background: var(--eva-100, #dbeafe);
+  border-color: var(--eva-400, #60a5fa);
+  color: var(--eva-800, #1e40af);
 }
 
 .sidebarTotalBadge {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #0369a1;
-  background: #e0f2fe;
+  color: var(--eva-700, #0369a1);
+  background: var(--eva-100, #e0f2fe);
   padding: 0.15rem 0.5rem;
   border-radius: 9999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .treeGroup {
@@ -308,11 +308,11 @@
 }
 
 .treeGradoItemActive {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--eva-50, #eff6ff);
+  color: var(--eva-700, #1d4ed8);
   font-weight: 600;
-  border-color: #bfdbfe;
-  box-shadow: 0 1px 3px rgba(29, 78, 216, 0.08);
+  border-color: var(--eva-200, #bfdbfe);
+  box-shadow: 0 1px 3px rgba(var(--eva-700-rgb, 29, 78, 216), 0.1);
 }
 
 .treeGradoIcon {
@@ -323,7 +323,7 @@
 }
 
 .treeGradoItemActive .treeGradoIcon {
-  color: #2563eb;
+  color: var(--eva-600, #2563eb);
 }
 
 .treeGradoName {
@@ -344,15 +344,15 @@
 }
 
 .treeGradoItemActive .treeGradoCount {
-  background: #dbeafe;
-  color: #1e40af;
+  background: var(--eva-100, #dbeafe);
+  color: var(--eva-800, #1e40af);
 }
 
 /* ── Panel Derecho: Detalle del Grado ──────────────────── */
 .detailPanel {
   background: #ffffff;
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--eva-200, #e2e8f0);
   padding: 1.25rem 1.5rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
   min-height: 520px;
@@ -369,9 +369,9 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0.35rem 0.65rem;
-  background: #eff6ff;
-  color: #2563eb;
-  border: 1px solid #bfdbfe;
+  background: var(--eva-50, #eff6ff);
+  color: var(--eva-600, #2563eb);
+  border: 1px solid var(--eva-200, #bfdbfe);
   border-radius: 8px;
   font-size: 0.775rem;
   font-weight: 600;
@@ -380,9 +380,9 @@
 }
 
 .expandFromHeaderBtn:hover {
-  background: #dbeafe;
-  border-color: #93c5fd;
-  color: #1d4ed8;
+  background: var(--eva-100, #dbeafe);
+  border-color: var(--eva-300, #93c5fd);
+  color: var(--eva-700, #1d4ed8);
 }
 
 .detailHeader {
@@ -405,7 +405,7 @@
 
 .detailFolderIcon {
   font-size: 1.75rem;
-  color: #f59e0b;
+  color: var(--eva-500, #f59e0b);
   flex-shrink: 0;
 }
 
@@ -484,8 +484,8 @@
 
 .detailSearchInput:focus-within {
   background: #ffffff;
-  border-color: #0284c7;
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+  border-color: var(--eva-500, #0284c7);
+  box-shadow: 0 0 0 2px rgba(var(--eva-500-rgb, 2, 132, 199), 0.18);
 }
 
 .detailSearchIcon {
@@ -510,7 +510,7 @@
   height: 34px;
   min-width: 34px;
   padding: 0 0.5rem;
-  background: #0284c7;
+  background: var(--eva-600, #0284c7);
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -518,15 +518,15 @@
   font-weight: 600;
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 2px 4px rgba(2, 132, 199, 0.2);
+  box-shadow: 0 2px 4px rgba(var(--eva-600-rgb, 2, 132, 199), 0.24);
   overflow: hidden;
   white-space: nowrap;
 }
 
 .createInGradoButton:hover,
 .createInGradoButton:focus-visible {
-  background: #0369a1;
-  box-shadow: 0 4px 8px rgba(2, 132, 199, 0.3);
+  background: var(--eva-700, #0369a1);
+  box-shadow: 0 4px 8px rgba(var(--eva-600-rgb, 2, 132, 199), 0.32);
   padding: 0 0.85rem;
   transform: translateY(-1px);
 }
@@ -633,7 +633,7 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.55rem 1.1rem;
-  background: #0284c7;
+  background: var(--eva-600, #0284c7);
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -641,11 +641,11 @@
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
-  box-shadow: 0 2px 5px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 2px 5px rgba(var(--eva-600-rgb, 2, 132, 199), 0.25);
 }
 
 .emptyStateButton:hover {
-  background: #0369a1;
+  background: var(--eva-700, #0369a1);
 }
 
 /* ── Responsive Design ──────────────────────────────────── */

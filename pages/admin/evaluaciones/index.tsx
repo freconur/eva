@@ -40,6 +40,7 @@ import EvaluacionesSidebarView from '@/components/evaluaciones/EvaluacionesSideb
 import EvaluacionesSpotlightTour from '@/components/evaluaciones/EvaluacionesSpotlightTour'
 import EvaluacionesHeroBanner from '@/components/evaluaciones/EvaluacionesHeroBanner'
 import useEvaluacionesBannerConfig from '@/components/evaluaciones/useEvaluacionesBannerConfig'
+import { getEvaluacionesColorTheme, PALETTE_SHADES } from '@/components/evaluaciones/evaluacionesColorThemes'
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/firebase/firebase.config'
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz'
@@ -118,8 +119,30 @@ const Evaluaciones = () => {
     updateQueryParams,
   } = useEvaluacionesFilters()
 
-  // --- Configuración persistente del Hero Banner (Compacta vs Grande, textos e imagen en Firestore) ---
+  // --- Configuración persistente del Hero Banner (Compacta vs Grande, textos, imagen y paleta en Firestore) ---
   const bannerConfig = useEvaluacionesBannerConfig({ routeKey: 'admin' })
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  )
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const rootStyle = document.documentElement.style
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade])
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      )
+    })
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`)
+        rootStyle.removeProperty(`--eva-${shade}-rgb`)
+      })
+    }
+  }, [activeColorTheme])
 
   // --- Métricas para el Hero Banner (respetando año y mes seleccionados) ---
   const metricasBanner = useMemo(() => {
@@ -578,7 +601,15 @@ const Evaluaciones = () => {
         </div>,
         document.getElementById('portal-modal') || document.body
       )}
-      <div className="min-h-screen bg-slate-50/50">
+      <div
+        data-palette={activeColorTheme.id}
+        style={{
+          ...activeColorTheme.cssVars,
+          background:
+            'linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.36) 0%, rgba(var(--eva-50-rgb), 0.28) 280px, #f8fafc 100%)',
+        }}
+        className="min-h-screen"
+      >
         {/* Hero Banner Ejecutivo Institucional Modular */}
         <div className="px-3 sm:px-5 lg:px-8 pt-6 pb-2 w-full">
           <EvaluacionesHeroBanner
@@ -597,17 +628,24 @@ const Evaluaciones = () => {
             backgroundImageOpacity={bannerConfig.backgroundImageOpacity}
             customTitle={bannerConfig.customTitle}
             customSubtitle={bannerConfig.customSubtitle}
+            paletteId={bannerConfig.paletteId}
             isAuditing={bannerConfig.isAuditing}
             isSavingVariant={bannerConfig.isSaving}
             isSavingTexts={bannerConfig.isSavingTexts}
+            isSavingPalette={bannerConfig.isSavingPalette}
             isUploadingImage={bannerConfig.isUploadingImage}
             onVariantChange={bannerConfig.setBannerVariant}
             onUploadBackgroundImage={bannerConfig.uploadBannerImage}
             onRemoveBackgroundImage={bannerConfig.removeBannerImage}
             onUpdateTexts={bannerConfig.updateBannerTexts}
             onResetTexts={bannerConfig.resetBannerTexts}
+            onPaletteChange={bannerConfig.setBannerPalette}
+            rolePalettes={bannerConfig.palettesByRoute}
+            onRolePaletteChange={(targetRole, nextPalette) =>
+              bannerConfig.setBannerPalette(nextPalette, targetRole)
+            }
             actions={
-              <div className="flex items-center gap-2">
+              <div className={styles.heroSecondaryActionsGroup}>
                 <button
                   type="button"
                   data-testid="btn-configurar-niveles-actuacion"
@@ -616,7 +654,10 @@ const Evaluaciones = () => {
                   title="Configurar escala global de niveles por actuación para evaluaciones progresivas"
                   aria-label="Configurar Niveles por Actuación"
                 >
-                  <MdDonutLarge className="text-blue-600 w-4 h-4 shrink-0" />
+                  <MdDonutLarge
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--eva-200)' }}
+                  />
                   <span className="hidden sm:inline">Niveles por Actuación</span>
                 </button>
 
@@ -628,7 +669,10 @@ const Evaluaciones = () => {
                   title="Configurar y asignar categorías de habilidades para la Diana Polar"
                   aria-label="Categorías de Habilidades"
                 >
-                  <MdTrackChanges className="text-sky-600 w-4 h-4 shrink-0" />
+                  <MdTrackChanges
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--eva-300)' }}
+                  />
                   <span className="hidden sm:inline">Categorías Diana</span>
                 </button>
 
@@ -643,18 +687,19 @@ const Evaluaciones = () => {
                   <span className="hidden sm:inline">Novedades</span>
                   {!hasSeenOnboarding && <span className={styles.onboardingHeaderBadge}>Nuevo</span>}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={handleShowCreateModal}
-                  className={styles.createExpandButton}
-                  title="Crear nueva evaluación"
-                  aria-label="Crear nueva evaluación"
-                >
-                  <MdAdd className={styles.createButtonIcon} />
-                  <span className={styles.createButtonText}>Crear Evaluación</span>
-                </button>
               </div>
+            }
+            primaryAction={
+              <button
+                type="button"
+                onClick={handleShowCreateModal}
+                className={styles.heroPrimaryActionButton}
+                title="Crear nueva evaluación"
+                aria-label="Crear nueva evaluación"
+              >
+                <MdAdd className="w-4 h-4 shrink-0" />
+                <span>Crear Evaluación</span>
+              </button>
             }
           />
         </div>
@@ -760,21 +805,21 @@ const Evaluaciones = () => {
                                 }}
                                 onChange={handleToggleSelectAll}
                                 title={isAllSelected ? "Deseleccionar todas" : "Seleccionar todas"}
-                                style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#6366f1' }}
+                                style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: 'var(--eva-600, #2563eb)' }}
                               />
                             </th>
                           )}
                           {selectedGrado !== 'all' && <th className={styles.tableHeaderCell} style={{ width: '40px' }}></th>}
                           {visibleColumns.id && <th className={styles.tableHeaderCell}>ID</th>}
-                          {visibleColumns.niveles && <th className={styles.tableHeaderCell}>niveles</th>}
-                          {visibleColumns.nombre && <th className={styles.tableHeaderCell}>nombre de evaluación</th>}
-                          {visibleColumns.grado && <th className={styles.tableHeaderCell}>grado / nivel</th>}
-                          {(visibleColumns.categoria ?? true) && <th className={styles.tableHeaderCell}>área / categoría</th>}
-                          {(visibleColumns.alcance ?? true) && <th className={styles.tableHeaderCell}>alcance / ugel</th>}
-                          {visibleColumns.fecha && <th className={styles.tableHeaderCell}>mes y año</th>}
-                          {visibleColumns.estado && <th className={styles.tableHeaderCell}>estado</th>}
-                          {visibleColumns.reporte && <th className={styles.tableHeaderCell}>reporte</th>}
-                          {visibleColumns.acciones && <th className={styles.tableHeaderCell}>acciones</th>}
+                          {visibleColumns.niveles && <th className={styles.tableHeaderCell}>Niveles</th>}
+                          {visibleColumns.nombre && <th className={styles.tableHeaderCell}>Nombre de Evaluación</th>}
+                          {visibleColumns.grado && <th className={styles.tableHeaderCell}>Grado / Nivel</th>}
+                          {(visibleColumns.categoria ?? true) && <th className={styles.tableHeaderCell}>Área / Categoría</th>}
+                          {(visibleColumns.alcance ?? true) && <th className={styles.tableHeaderCell}>Alcance / UGEL</th>}
+                          {visibleColumns.fecha && <th className={styles.tableHeaderCell}>Mes y Año</th>}
+                          {visibleColumns.estado && <th className={styles.tableHeaderCell}>Estado</th>}
+                          {visibleColumns.reporte && <th className={styles.tableHeaderCell}>Reporte</th>}
+                          {visibleColumns.acciones && <th className={styles.tableHeaderCell} style={{ textAlign: 'right' }}>Acciones</th>}
                         </tr>
                       </thead>
                       <tbody className={styles.tableBody}>
@@ -854,9 +899,9 @@ const Evaluaciones = () => {
                                       style={{
                                         padding: '0.45rem 1rem',
                                         fontSize: '0.85rem',
-                                        color: '#2563eb',
-                                        background: '#eff6ff',
-                                        border: '1px solid #bfdbfe',
+                                        color: 'var(--eva-700, #1d4ed8)',
+                                        background: 'var(--eva-50, #eff6ff)',
+                                        border: '1px solid var(--eva-200, #bfdbfe)',
                                         borderRadius: '8px',
                                         cursor: 'pointer',
                                         fontWeight: 600,

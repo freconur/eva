@@ -23,16 +23,25 @@ export interface InicioPalette {
   paletteBtnClass: string;
   selectedOptionClass: string;
   selectedCheckClass: string;
+  isCustom?: boolean;
+  customColorHex?: string;
+  accentHex?: string;
+  accentSoftHex?: string;
+  accentBorderHex?: string;
+  btnBgHex?: string;
+  btnTextHex?: string;
 }
 
 export const DEFAULT_INICIO_PALETTE_ID = 'azul-institucional';
+export const CUSTOM_INICIO_PALETTE_ID = 'custom';
+export const DEFAULT_CUSTOM_INICIO_COLOR = '#2563eb';
 
 export const INICIO_PALETTES: InicioPalette[] = [
   {
     id: 'azul-institucional',
     name: 'Azul Institucional',
-    description: 'Fondo celeste luminoso con bruma orgánica azul y verdosa',
-    swatches: ['#effbfe', '#1d4ed8', '#06b6d4', '#34d399'],
+    description: 'Fondo celeste luminoso con acento cobalto y marino',
+    swatches: ['#effbfe', '#1d4ed8', '#06b6d4', '#153a60'],
     pageBgHex: '#effbfe',
     gridStrokeHex: '#bfd9e2',
     blobColors: ['#2563eb', '#06b6d4', '#34d399'],
@@ -59,8 +68,8 @@ export const INICIO_PALETTES: InicioPalette[] = [
   {
     id: 'teal-territorial',
     name: 'Teal Territorial',
-    description: 'Menta suave con bruma turquesa, azul y verde agua',
-    swatches: ['#eefcf9', '#0d9488', '#0284c7', '#34d399'],
+    description: 'Menta suave con acento turquesa y verde agua',
+    swatches: ['#eefcf9', '#0d9488', '#2f7c79', '#114242'],
     pageBgHex: '#eefcf9',
     gridStrokeHex: '#b8e0d8',
     blobColors: ['#0d9488', '#0284c7', '#34d399'],
@@ -85,38 +94,10 @@ export const INICIO_PALETTES: InicioPalette[] = [
     selectedCheckClass: 'text-teal-600',
   },
   {
-    id: 'indigo-ejecutivo',
-    name: 'Índigo Ejecutivo',
-    description: 'Lavanda claro editorial con acento índigo y violeta',
-    swatches: ['#f3f4ff', '#4f46e5', '#7c3aed', '#38bdf8'],
-    pageBgHex: '#f3f4ff',
-    gridStrokeHex: '#c7ccf0',
-    blobColors: ['#6366f1', '#a855f7', '#7dd3fc'],
-    ugelStrokeHex: '#3730a3',
-    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: '#4f46e5',
-    cardSurfaceHex: '#23285c',
-    cardRingHex: '#4f56a3',
-    kickerText: 'text-indigo-700',
-    accentText: 'text-indigo-700',
-    badgeClass: 'bg-white/90 text-slate-800 border-indigo-200/80',
-    ugelPillClass: 'bg-indigo-600 text-white border-indigo-700 shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-indigo-200/70',
-    quoteBorder: 'border-l-indigo-600',
-    accentBgSoft: 'bg-indigo-50',
-    accentBorder: 'border-indigo-200/80',
-    primaryBtn:
-      'bg-indigo-700 hover:bg-indigo-800 text-white focus-visible:ring-indigo-600',
-    paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-indigo-200/80 shadow-xs',
-    selectedOptionClass: 'border-indigo-500 bg-indigo-50/70',
-    selectedCheckClass: 'text-indigo-600',
-  },
-  {
     id: 'esmeralda-pedagogico',
     name: 'Esmeralda Pedagógico',
-    description: 'Verde aireado y azul océano orientado al aprendizaje',
-    swatches: ['#eefcf3', '#059669', '#0ea5e9', '#6ee7b7'],
+    description: 'Verde aireado y bosque profundo orientado al aprendizaje',
+    swatches: ['#eefcf3', '#059669', '#2f8268', '#114536'],
     pageBgHex: '#eefcf3',
     gridStrokeHex: '#b9e2c9',
     blobColors: ['#059669', '#0ea5e9', '#6ee7b7'],
@@ -141,38 +122,150 @@ export const INICIO_PALETTES: InicioPalette[] = [
     selectedCheckClass: 'text-emerald-600',
   },
   {
-    id: 'cielo-andino',
-    name: 'Cielo Andino',
-    description: 'Azul cielo despejado con bruma aguamarina y cobalto',
-    swatches: ['#eff8ff', '#0284c7', '#2563eb', '#2dd4bf'],
-    pageBgHex: '#eff8ff',
-    gridStrokeHex: '#bddaf2',
-    blobColors: ['#0284c7', '#2563eb', '#2dd4bf'],
-    ugelStrokeHex: '#0369a1',
+    id: 'oliva-andino',
+    name: 'Oliva Andino',
+    description: 'Salvia natural y verde oliva sereno de identidad regional',
+    swatches: ['#f5f9ec', '#4d7c0f', '#6b8e3e', '#2b4011'],
+    pageBgHex: '#f5f9ec',
+    gridStrokeHex: '#cfdfae',
+    blobColors: ['#4d7c0f', '#65a30d', '#84cc16'],
+    ugelStrokeHex: '#3f6212',
     ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: '#0284c7',
-    cardSurfaceHex: '#123e5e',
-    cardRingHex: '#3574a3',
-    kickerText: 'text-sky-700',
-    accentText: 'text-sky-700',
-    badgeClass: 'bg-white/90 text-slate-800 border-sky-200/80',
-    ugelPillClass: 'bg-sky-600 text-white border-sky-700 shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-sky-200/70',
-    quoteBorder: 'border-l-sky-600',
-    accentBgSoft: 'bg-sky-50',
-    accentBorder: 'border-sky-200/80',
+    ugelBarHex: '#4d7c0f',
+    cardSurfaceHex: '#2b4011',
+    cardRingHex: '#5a7a2e',
+    kickerText: 'text-lime-800',
+    accentText: 'text-lime-800',
+    badgeClass: 'bg-white/90 text-slate-800 border-lime-200/80',
+    ugelPillClass: 'bg-lime-700 text-white border-lime-800 shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-lime-200/70',
+    quoteBorder: 'border-l-lime-700',
+    accentBgSoft: 'bg-lime-50',
+    accentBorder: 'border-lime-200/80',
     primaryBtn:
-      'bg-sky-700 hover:bg-sky-800 text-white focus-visible:ring-sky-600',
+      'bg-lime-700 hover:bg-lime-800 text-white focus-visible:ring-lime-600',
     paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-sky-200/80 shadow-xs',
-    selectedOptionClass: 'border-sky-500 bg-sky-50/70',
-    selectedCheckClass: 'text-sky-600',
+      'bg-white/90 hover:bg-white text-slate-800 border-lime-200/80 shadow-xs',
+    selectedOptionClass: 'border-lime-600 bg-lime-50/70',
+    selectedCheckClass: 'text-lime-700',
+  },
+  {
+    id: 'ambar-solar',
+    name: 'Ámbar Dorado',
+    description: 'Crema solar luminoso con acento ocre y bronce cálido',
+    swatches: ['#fff9ef', '#d97706', '#9c6228', '#593310'],
+    pageBgHex: '#fff9ef',
+    gridStrokeHex: '#edd6b1',
+    blobColors: ['#d97706', '#e11d48', '#d4c36a'],
+    ugelStrokeHex: '#b45309',
+    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
+    ugelBarHex: '#d97706',
+    cardSurfaceHex: '#593310',
+    cardRingHex: '#9c6228',
+    kickerText: 'text-amber-800',
+    accentText: 'text-amber-800',
+    badgeClass: 'bg-white/90 text-slate-800 border-amber-200/80',
+    ugelPillClass: 'bg-amber-600 text-white border-amber-700 shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-amber-200/70',
+    quoteBorder: 'border-l-amber-600',
+    accentBgSoft: 'bg-amber-50',
+    accentBorder: 'border-amber-200/80',
+    primaryBtn:
+      'bg-amber-700 hover:bg-amber-800 text-white focus-visible:ring-amber-600',
+    paletteBtnClass:
+      'bg-white/90 hover:bg-white text-slate-800 border-amber-200/80 shadow-xs',
+    selectedOptionClass: 'border-amber-500 bg-amber-50/70',
+    selectedCheckClass: 'text-amber-700',
+  },
+  {
+    id: 'terracota-sur',
+    name: 'Terracota Sur',
+    description: 'Arena cálida con acento arcilla y ladrillo editorial',
+    swatches: ['#fff4ee', '#ea580c', '#c2410c', '#5e230d'],
+    pageBgHex: '#fff4ee',
+    gridStrokeHex: '#f2ccb9',
+    blobColors: ['#ea580c', '#d97706', '#fb923c'],
+    ugelStrokeHex: '#c2410c',
+    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
+    ugelBarHex: '#ea580c',
+    cardSurfaceHex: '#5e230d',
+    cardRingHex: '#9d4c2c',
+    kickerText: 'text-orange-700',
+    accentText: 'text-orange-700',
+    badgeClass: 'bg-white/90 text-slate-800 border-orange-200/80',
+    ugelPillClass: 'bg-orange-600 text-white border-orange-700 shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-orange-200/70',
+    quoteBorder: 'border-l-orange-600',
+    accentBgSoft: 'bg-orange-50',
+    accentBorder: 'border-orange-200/80',
+    primaryBtn:
+      'bg-orange-700 hover:bg-orange-800 text-white focus-visible:ring-orange-600',
+    paletteBtnClass:
+      'bg-white/90 hover:bg-white text-slate-800 border-orange-200/80 shadow-xs',
+    selectedOptionClass: 'border-orange-500 bg-orange-50/70',
+    selectedCheckClass: 'text-orange-600',
+  },
+  {
+    id: 'carmesi-institucional',
+    name: 'Carmesí Institucional',
+    description: 'Rosa porcelana editorial con acento granate y vino',
+    swatches: ['#fff3f6', '#be123c', '#9b3a56', '#5c182c'],
+    pageBgHex: '#fff3f6',
+    gridStrokeHex: '#f1c7d2',
+    blobColors: ['#be123c', '#7e22ce', '#f59e0b'],
+    ugelStrokeHex: '#9f1239',
+    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
+    ugelBarHex: '#be123c',
+    cardSurfaceHex: '#5c182c',
+    cardRingHex: '#9b3a56',
+    kickerText: 'text-rose-700',
+    accentText: 'text-rose-700',
+    badgeClass: 'bg-white/90 text-slate-800 border-rose-200/80',
+    ugelPillClass: 'bg-rose-600 text-white border-rose-700 shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-rose-200/70',
+    quoteBorder: 'border-l-rose-600',
+    accentBgSoft: 'bg-rose-50',
+    accentBorder: 'border-rose-200/80',
+    primaryBtn:
+      'bg-rose-700 hover:bg-rose-800 text-white focus-visible:ring-rose-600',
+    paletteBtnClass:
+      'bg-white/90 hover:bg-white text-slate-800 border-rose-200/80 shadow-xs',
+    selectedOptionClass: 'border-rose-500 bg-rose-50/70',
+    selectedCheckClass: 'text-rose-600',
+  },
+  {
+    id: 'fucsia-creativo',
+    name: 'Fucsia Creativo',
+    description: 'Orquídea luminosa con matiz magenta y ciruela vibrante',
+    swatches: ['#fdf2fa', '#c026d3', '#9d43a8', '#52155c'],
+    pageBgHex: '#fdf2fa',
+    gridStrokeHex: '#ecc4e8',
+    blobColors: ['#c026d3', '#db2777', '#e879f9'],
+    ugelStrokeHex: '#a21caf',
+    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
+    ugelBarHex: '#c026d3',
+    cardSurfaceHex: '#52155c',
+    cardRingHex: '#8d3a99',
+    kickerText: 'text-fuchsia-700',
+    accentText: 'text-fuchsia-700',
+    badgeClass: 'bg-white/90 text-slate-800 border-fuchsia-200/80',
+    ugelPillClass: 'bg-fuchsia-600 text-white border-fuchsia-700 shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-fuchsia-200/70',
+    quoteBorder: 'border-l-fuchsia-600',
+    accentBgSoft: 'bg-fuchsia-50',
+    accentBorder: 'border-fuchsia-200/80',
+    primaryBtn:
+      'bg-fuchsia-700 hover:bg-fuchsia-800 text-white focus-visible:ring-fuchsia-600',
+    paletteBtnClass:
+      'bg-white/90 hover:bg-white text-slate-800 border-fuchsia-200/80 shadow-xs',
+    selectedOptionClass: 'border-fuchsia-500 bg-fuchsia-50/70',
+    selectedCheckClass: 'text-fuchsia-600',
   },
   {
     id: 'violeta-innovacion',
     name: 'Violeta Innovación',
-    description: 'Lila suave contemporáneo con aura púrpura y coral',
-    swatches: ['#f8f3ff', '#7c3aed', '#db2777', '#60a5fa'],
+    description: 'Lavanda contemporáneo con púrpura profundo y amatista',
+    swatches: ['#f8f3ff', '#7c3aed', '#6c48a3', '#351f59'],
     pageBgHex: '#f8f3ff',
     gridStrokeHex: '#d9c5f5',
     blobColors: ['#9333ea', '#ec4899', '#93c5fd'],
@@ -199,8 +292,8 @@ export const INICIO_PALETTES: InicioPalette[] = [
   {
     id: 'pizarra-ejecutiva',
     name: 'Pizarra Ejecutiva',
-    description: 'Blanco humo minimalista con retícula neutra y bruma sobria',
-    swatches: ['#f4f6f9', '#0f172a', '#475569', '#0284c7'],
+    description: 'Blanco humo minimalista con retícula neutra y grafito sobrio',
+    swatches: ['#f4f6f9', '#475569', '#334155', '#1e293b'],
     pageBgHex: '#f4f6f9',
     gridStrokeHex: '#cbd5e1',
     blobColors: ['#64748b', '#475569', '#94a3b8'],
@@ -224,93 +317,146 @@ export const INICIO_PALETTES: InicioPalette[] = [
     selectedOptionClass: 'border-slate-600 bg-slate-100/80',
     selectedCheckClass: 'text-slate-700',
   },
-  {
-    id: 'ambar-solar',
-    name: 'Ámbar Cálido',
-    description: 'Crema cálido solar con acento terracota y oro suave',
-    swatches: ['#fff9ef', '#d97706', '#ea580c', '#84cc16'],
-    pageBgHex: '#fff9ef',
-    gridStrokeHex: '#edd6b1',
-    blobColors: ['#d97706', '#e11d48', '#d4c36a'],
-    ugelStrokeHex: '#b45309',
-    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: '#d97706',
-    cardSurfaceHex: '#593310',
-    cardRingHex: '#9c6228',
-    kickerText: 'text-amber-800',
-    accentText: 'text-amber-800',
-    badgeClass: 'bg-white/90 text-slate-800 border-amber-200/80',
-    ugelPillClass: 'bg-amber-600 text-white border-amber-700 shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-amber-200/70',
-    quoteBorder: 'border-l-amber-600',
-    accentBgSoft: 'bg-amber-50',
-    accentBorder: 'border-amber-200/80',
-    primaryBtn:
-      'bg-amber-700 hover:bg-amber-800 text-white focus-visible:ring-amber-600',
-    paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-amber-200/80 shadow-xs',
-    selectedOptionClass: 'border-amber-500 bg-amber-50/70',
-    selectedCheckClass: 'text-amber-700',
-  },
-  {
-    id: 'carmesi-institucional',
-    name: 'Carmesí Institucional',
-    description: 'Rosa porcelana editorial con acento granate y ciruela',
-    swatches: ['#fff3f6', '#be123c', '#7c3aed', '#fb923c'],
-    pageBgHex: '#fff3f6',
-    gridStrokeHex: '#f1c7d2',
-    blobColors: ['#be123c', '#7e22ce', '#f59e0b'],
-    ugelStrokeHex: '#9f1239',
-    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: '#be123c',
-    cardSurfaceHex: '#5c182c',
-    cardRingHex: '#9b3a56',
-    kickerText: 'text-rose-700',
-    accentText: 'text-rose-700',
-    badgeClass: 'bg-white/90 text-slate-800 border-rose-200/80',
-    ugelPillClass: 'bg-rose-600 text-white border-rose-700 shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-rose-200/70',
-    quoteBorder: 'border-l-rose-600',
-    accentBgSoft: 'bg-rose-50',
-    accentBorder: 'border-rose-200/80',
-    primaryBtn:
-      'bg-rose-700 hover:bg-rose-800 text-white focus-visible:ring-rose-600',
-    paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-rose-200/80 shadow-xs',
-    selectedOptionClass: 'border-rose-500 bg-rose-50/70',
-    selectedCheckClass: 'text-rose-600',
-  },
-  {
-    id: 'oceano-profundo',
-    name: 'Océano Profundo',
-    description: 'Aguamarina clara con retícula cian y bruma marina',
-    swatches: ['#eefafe', '#0e7490', '#1d4ed8', '#14b8a6'],
-    pageBgHex: '#eefafe',
-    gridStrokeHex: '#b8dce6',
-    blobColors: ['#0e7490', '#2563eb', '#6ee7b7'],
-    ugelStrokeHex: '#0e7490',
-    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: '#0e7490',
-    cardSurfaceHex: '#12404f',
-    cardRingHex: '#2c768e',
-    kickerText: 'text-cyan-800',
-    accentText: 'text-cyan-800',
-    badgeClass: 'bg-white/90 text-slate-800 border-cyan-200/80',
-    ugelPillClass: 'bg-cyan-700 text-white border-cyan-800 shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-cyan-200/70',
-    quoteBorder: 'border-l-cyan-700',
-    accentBgSoft: 'bg-cyan-50',
-    accentBorder: 'border-cyan-200/80',
-    primaryBtn:
-      'bg-cyan-700 hover:bg-cyan-800 text-white focus-visible:ring-cyan-600',
-    paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-cyan-200/80 shadow-xs',
-    selectedOptionClass: 'border-cyan-500 bg-cyan-50/70',
-    selectedCheckClass: 'text-cyan-700',
-  },
 ];
 
-export const getInicioPalette = (paletteId?: string): InicioPalette => {
+const parseHexRgb = (hex?: string): [number, number, number] => {
+  if (!hex || typeof hex !== 'string') return [37, 99, 235];
+  let clean = hex.trim().replace(/^#/, '');
+  if (clean.length === 3) {
+    clean = clean
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [37, 99, 235];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+};
+
+const toHex = (r: number, g: number, b: number): string => {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('')
+  );
+};
+
+const mixRgb = (
+  rgbA: [number, number, number],
+  rgbB: [number, number, number],
+  weightB: number
+): [number, number, number] => [
+  rgbA[0] * (1 - weightB) + rgbB[0] * weightB,
+  rgbA[1] * (1 - weightB) + rgbB[1] * weightB,
+  rgbA[2] * (1 - weightB) + rgbB[2] * weightB,
+];
+
+const getYiq = ([r, g, b]: [number, number, number]): number =>
+  (r * 299 + g * 587 + b * 114) / 1000;
+
+export const isValidInicioHexColor = (rawHex?: string): boolean => {
+  if (!rawHex || typeof rawHex !== 'string') return false;
+  const clean = rawHex.trim().replace(/^#/, '');
+  return /^[0-9a-fA-F]{3}$/.test(clean) || /^[0-9a-fA-F]{6}$/.test(clean);
+};
+
+export const normalizeInicioHexColor = (rawHex?: string): string => {
+  const [r, g, b] = parseHexRgb(rawHex);
+  return toHex(r, g, b);
+};
+
+export const buildCustomInicioPalette = (rawHex?: string): InicioPalette => {
+  const normalized = normalizeInicioHexColor(rawHex || DEFAULT_CUSTOM_INICIO_COLOR);
+  const rgb = parseHexRgb(normalized);
+  const yiq = getYiq(rgb);
+  const isNearGray = Math.max(...rgb) - Math.min(...rgb) < 16;
+
+  // Fondo suave pastel coordinado con el color seleccionado
+  const pageBgHex =
+    isNearGray && yiq > 225 ? '#f4f6f9' : toHex(...mixRgb(rgb, [255, 255, 255], 0.92));
+
+  // Trazo sutil para chevrones de fondo
+  const gridStrokeHex =
+    isNearGray && yiq > 225 ? '#cbd5e1' : toHex(...mixRgb(rgb, [255, 255, 255], 0.74));
+
+  // Acento institucional con contraste WCAG AA sobre fondo pastel y para texto blanco en badges/botones
+  let ugelStrokeHex: string;
+  if (isNearGray && yiq > 175) {
+    ugelStrokeHex = '#334155';
+  } else if (yiq < 20) {
+    ugelStrokeHex = '#1e293b';
+  } else if (yiq > 122) {
+    const scale = 112 / yiq;
+    ugelStrokeHex = toHex(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
+  } else {
+    ugelStrokeHex = normalized;
+  }
+
+  // Superficie profunda para tarjetas Bento y título hero
+  let cardSurfaceHex: string;
+  if (isNearGray && yiq > 180) {
+    cardSurfaceHex = '#1e293b';
+  } else if (yiq < 20) {
+    cardSurfaceHex = '#0f172a';
+  } else {
+    const targetSurfaceYiq = 48;
+    const scale = yiq > targetSurfaceYiq ? targetSurfaceYiq / yiq : 0.78;
+    cardSurfaceHex = toHex(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
+  }
+
+  const cardSurfaceRgb = parseHexRgb(cardSurfaceHex);
+  const accentRgb = parseHexRgb(ugelStrokeHex);
+  const cardRingHex = toHex(...mixRgb(cardSurfaceRgb, mixRgb(accentRgb, [255, 255, 255], 0.35), 0.42));
+  const softRgb = mixRgb(rgb, [255, 255, 255], 0.9);
+  const accentSoftHex = toHex(...softRgb);
+  const accentBorderHex = `rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.28)`;
+
+  return {
+    id: CUSTOM_INICIO_PALETTE_ID,
+    name: 'Color Personalizado',
+    description: `Tono elegido (${normalized.toUpperCase()}) adaptado al portal`,
+    swatches: [pageBgHex, normalized, ugelStrokeHex, cardSurfaceHex],
+    pageBgHex,
+    gridStrokeHex,
+    blobColors: [normalized, ugelStrokeHex, cardRingHex],
+    ugelStrokeHex,
+    ugelFillHex: 'rgba(255, 255, 255, 0.72)',
+    ugelBarHex: normalized,
+    cardSurfaceHex,
+    cardRingHex,
+    kickerText: 'text-slate-700',
+    accentText: 'text-slate-800',
+    badgeClass: 'bg-white/90 text-slate-800 border-slate-200/90',
+    ugelPillClass: 'text-white shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-slate-200/90',
+    quoteBorder: 'border-l-slate-700',
+    accentBgSoft: 'bg-slate-100',
+    accentBorder: 'border-slate-200/80',
+    primaryBtn:
+      'text-white shadow-sm hover:brightness-95 focus-visible:ring-slate-700',
+    paletteBtnClass:
+      'bg-white/90 hover:bg-white text-slate-800 border-slate-200/90 shadow-xs',
+    selectedOptionClass: 'border-slate-500 bg-slate-50/80',
+    selectedCheckClass: 'text-slate-700',
+    isCustom: true,
+    customColorHex: normalized,
+    accentHex: ugelStrokeHex,
+    accentSoftHex,
+    accentBorderHex,
+    btnBgHex: ugelStrokeHex,
+    btnTextHex: '#ffffff',
+  };
+};
+
+export const getInicioPalette = (paletteId?: string, customColor?: string): InicioPalette => {
+  if (paletteId === CUSTOM_INICIO_PALETTE_ID) {
+    return buildCustomInicioPalette(customColor);
+  }
   if (!paletteId) return INICIO_PALETTES[0];
   return INICIO_PALETTES.find((p) => p.id === paletteId) || INICIO_PALETTES[0];
 };

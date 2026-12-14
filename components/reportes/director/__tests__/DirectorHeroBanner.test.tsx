@@ -273,5 +273,114 @@ describe('DirectorHeroBanner Component', () => {
     expect(rootBanner.className).not.toContain('overflow-hidden');
     expect(rootBanner.className).toContain('z-[310]');
   });
+
+  it('aplica la paleta de 11 tonalidades y permite cambiarla para Especialistas, Director y Docentes', () => {
+    const mockRolePaletteChange = jest.fn();
+    const { container } = render(
+      <DirectorHeroBanner
+        evaluacion={mockEvaluacion}
+        monthSelected={3}
+        yearSelected={2026}
+        variant="compact"
+        isAdmin={true}
+        paletteId="emerald"
+        rolePalettes={{
+          especialistas: 'emerald',
+          directores: 'violet',
+          docentes: 'rose',
+        }}
+        onRolePaletteChange={mockRolePaletteChange}
+      />
+    );
+
+    const rootBanner = container.firstChild as HTMLElement;
+    expect(rootBanner).toHaveAttribute('data-palette', 'emerald');
+    expect(rootBanner.style.getPropertyValue('--eva-600')).toBe('#059669');
+    expect(rootBanner.style.getPropertyValue('--eva-950')).toBe('#022c22');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Cambiar paleta cromática/i })
+    );
+
+    expect(screen.getByTestId('palette-role-tab-especialistas')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-role-tab-directores')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-role-tab-docentes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('palette-role-tab-directores'));
+    fireEvent.click(screen.getByTestId('palette-option-indigo'));
+    expect(mockRolePaletteChange).toHaveBeenCalledWith('directores', 'indigo');
+  });
+
+  it('hidrata sin advertencias ni errores SSR en modo compacto y expandido con paleta activa', async () => {
+    const { TextEncoder, TextDecoder } = require('util');
+    if (typeof globalThis.TextEncoder === 'undefined') {
+      (globalThis as any).TextEncoder = TextEncoder;
+      (globalThis as any).TextDecoder = TextDecoder;
+    }
+    const ReactDOMServer = require('react-dom/server');
+    const { hydrateRoot } = require('react-dom/client');
+    const { act } = require('@testing-library/react');
+    const { getEvaluacionesColorTheme } = require('@/components/evaluaciones/evaluacionesColorThemes');
+
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const activeTheme = getEvaluacionesColorTheme('emerald');
+    const rootStyle = {
+      ...activeTheme.cssVars,
+      background:
+        'linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.34) 0%, rgba(var(--eva-50-rgb), 0.24) 260px, #f8fafc 100%)',
+    };
+
+    try {
+      for (const variant of ['compact', 'expanded'] as const) {
+        const element = (
+          <div data-palette={activeTheme.id} style={rootStyle}>
+            <DirectorHeroBanner
+              evaluacion={mockEvaluacion}
+              metricasDirector={mockMetricas}
+              monthSelected={3}
+              yearSelected={2026}
+              variant={variant}
+              isAdmin={true}
+              paletteId="emerald"
+              rolePalettes={{
+                especialistas: 'emerald',
+                directores: 'violet',
+                docentes: 'rose',
+              }}
+              onVariantChange={jest.fn()}
+              onSwitchToCompact={jest.fn()}
+              onRolePaletteChange={jest.fn()}
+            />
+          </div>
+        );
+
+        const ssrHtml = ReactDOMServer.renderToString(element);
+        const container = document.createElement('div');
+        container.innerHTML = ssrHtml;
+        document.body.appendChild(container);
+
+        let root: any;
+        await act(async () => {
+          root = hydrateRoot(container, element, {
+            onRecoverableError: (err: any) => {
+              console.error('Recoverable hydration error:', err);
+            },
+          });
+        });
+
+        await act(async () => {
+          root.unmount();
+        });
+        container.remove();
+      }
+
+      const hydrationWarnings = consoleErrorSpy.mock.calls.filter((args) =>
+        args.some((arg) => String(arg).toLowerCase().includes('hydrat'))
+      );
+      expect(hydrationWarnings).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });
 

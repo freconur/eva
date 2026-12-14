@@ -36,7 +36,7 @@ export const DirectorLayoutModeSwitch: React.FC<DirectorLayoutModeSwitchProps> =
             ? 'bg-white text-slate-900 shadow-xs'
             : isGlass
             ? 'text-white/80 hover:text-white hover:bg-white/10'
-            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50/50'
+            : 'text-slate-500 hover:text-[var(--eva-700,#1d4ed8)] hover:bg-[rgba(var(--eva-50-rgb,239,246,255),0.7)]'
         }`}
         title="Ver reporte organizado por pestañas independientes"
         aria-pressed={mode === 'tabs'}
@@ -53,7 +53,7 @@ export const DirectorLayoutModeSwitch: React.FC<DirectorLayoutModeSwitchProps> =
             ? 'bg-white text-slate-900 shadow-xs'
             : isGlass
             ? 'text-white/80 hover:text-white hover:bg-white/10'
-            : 'text-slate-500 hover:text-blue-700 hover:bg-blue-50/50'
+            : 'text-slate-500 hover:text-[var(--eva-700,#1d4ed8)] hover:bg-[rgba(var(--eva-50-rgb,239,246,255),0.7)]'
         }`}
         title="Ver reporte en cascada vertical continua"
         aria-pressed={mode === 'cascade'}

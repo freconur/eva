@@ -33,7 +33,7 @@
 
 .loaderIcon {
   font-size: 2rem;
-  color: #3b82f6;
+  color: var(--eva-600, #3b82f6);
   animation: spin 1s linear infinite;
 }
 
@@ -81,8 +81,8 @@
 
 .select:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1);
+  border-color: var(--eva-500, #3b82f6);
+  box-shadow: 0 0 0 2px rgba(var(--eva-500-rgb, 59, 130, 246), 0.14);
 }
 
 .exportGroup {
@@ -112,12 +112,12 @@
 
 .primaryButton {
   composes: buttonBase;
-  background-color: #2563eb;
+  background-color: var(--eva-600, #2563eb);
   color: white;
 }
 
 .primaryButton:hover:not(:disabled) {
-  background-color: #1d4ed8;
+  background-color: var(--eva-700, #1d4ed8);
 }
 
 .secondaryButton {
@@ -153,11 +153,11 @@
 }
 
 .blueButton {
-  background-color: #0ea5e9;
+  background-color: var(--eva-500, #0ea5e9);
 }
 
 .blueButton:hover:not(:disabled) {
-  background-color: #0284c7;
+  background-color: var(--eva-600, #0284c7);
 }
 
 /* Legacy class mappings for index.tsx ease of migration if needed, but ideally we use the new ones */
@@ -177,15 +177,15 @@
 .progressContainer {
   margin-top: 1.5rem;
   padding: 1.25rem;
-  background-color: #f0f9ff;
-  border: 1px solid #bae6fd;
+  background-color: var(--eva-50, #f0f9ff);
+  border: 1px solid var(--eva-200, #bae6fd);
   border-radius: 12px;
 }
 
 .progressBar {
   width: 100%;
   height: 6px;
-  background-color: #e0f2fe;
+  background-color: var(--eva-100, #e0f2fe);
   border-radius: 3px;
   overflow: hidden;
   margin-bottom: 0.75rem;
@@ -193,20 +193,20 @@
 
 .progressFill {
   height: 100%;
-  background-color: #0ea5e9;
+  background-color: var(--eva-500, #0ea5e9);
   transition: width 0.3s ease;
 }
 
 .progressText {
   font-size: 0.875rem;
-  color: #0369a1;
+  color: var(--eva-800, #0369a1);
   font-weight: 600;
   margin-bottom: 0.25rem;
 }
 
 .progressDetails {
   font-size: 0.75rem;
-  color: #0c4a6e;
+  color: var(--eva-900, #0c4a6e);
   opacity: 0.8;
 }
 
@@ -472,14 +472,14 @@
 }
 
 .layoutButton:hover {
-  background: #f1f5f9;
-  color: #3b82f6;
+  background: var(--eva-50, #f1f5f9);
+  color: var(--eva-600, #3b82f6);
 }
 
 .layoutButtonActive {
-  background: #3b82f6;
+  background: var(--eva-600, #3b82f6);
   color: #ffffff !important;
-  box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);
+  box-shadow: 0 2px 4px rgba(var(--eva-600-rgb, 59, 130, 246), 0.3);
 }
 
 /* Estilos para el Detalle de Directores */

@@ -134,4 +134,46 @@ describe('useReportesBannerConfig Hook', () => {
     );
     expect(result.current.backgroundImage).toBeNull();
   });
+
+  it('sincroniza palettesByRoute multi-rol en reportes_banner y permite cambiar paleta para Especialistas, Director y Docentes', async () => {
+    const { result } = renderHook(() =>
+      useReportesBannerConfig({ routeKey: 'especialistas' })
+    );
+
+    expect(result.current.paletteId).toBe('blue');
+
+    act(() => {
+      snapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          especialistas: { palette: 'teal' },
+          directores: { palette: 'violet' },
+          docentes: { palette: 'amber' },
+        }),
+      });
+    });
+
+    expect(result.current.paletteId).toBe('teal');
+    expect(result.current.palettesByRoute).toEqual({
+      especialistas: 'teal',
+      directores: 'violet',
+      docentes: 'amber',
+    });
+
+    await act(async () => {
+      await result.current.setBannerPalette('emerald', 'directores');
+    });
+
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      { path: 'configuraciones/reportes_banner' },
+      expect.objectContaining({
+        directores: expect.objectContaining({
+          palette: 'emerald',
+        }),
+      }),
+      { merge: true }
+    );
+    expect(result.current.paletteId).toBe('teal');
+    expect(result.current.palettesByRoute.directores).toBe('emerald');
+  });
 });

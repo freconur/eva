@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { InicioBienvenida } from '../InicioBienvenida';
-import { INICIO_PALETTES } from '../inicioPalettes';
+import { buildCustomInicioPalette, INICIO_PALETTES } from '../inicioPalettes';
 import { DEFAULT_WELCOME_MESSAGES_BY_ROLE } from '../inicioWelcomeMessages';
 
 const mockSetDoc = jest.fn().mockResolvedValue(undefined);
@@ -189,6 +189,7 @@ describe('InicioBienvenida (/inicio)', () => {
 
   it('expone una paleta de 10 colores y permite al rol Admin/DREP cambiarla y guardarla en Firestore', async () => {
     expect(INICIO_PALETTES).toHaveLength(10);
+    expect(new Set(INICIO_PALETTES.map((p) => p.ugelBarHex)).size).toBe(10);
 
     // Un docente no debe ver el botón de configuración de paleta
     mockCurrentUserData.rol = 3;
@@ -422,5 +423,37 @@ describe('InicioBienvenida (/inicio)', () => {
     expect(screen.getByTestId('inicio-welcome-message')).toHaveTextContent(
       DEFAULT_WELCOME_MESSAGES_BY_ROLE.director
     );
+  });
+
+  it('permite seleccionar y aplicar un color personalizado con vista previa en vivo y persistencia en Firestore', async () => {
+    mockCurrentUserData.rol = 4;
+    mockCurrentUserData.perfil = { rol: 4, nombre: 'Especialista DREP' };
+    render(<InicioBienvenida />);
+
+    fireEvent.click(screen.getByRole('button', { name: /paleta/i }));
+
+    const hexInput = screen.getByLabelText('Código hexadecimal personalizado');
+    fireEvent.change(hexInput, { target: { value: '#1a8b5d' } });
+
+    const expectedCustom = buildCustomInicioPalette('#1a8b5d');
+    expect(screen.getByTestId('inicio-backdrop')).toHaveStyle({
+      backgroundColor: expectedCustom.pageBgHex,
+    });
+    expect(screen.getByTestId('inicio-hero-title')).toHaveStyle({
+      color: expectedCustom.cardSurfaceHex,
+    });
+
+    fireEvent.click(screen.getByTestId('inicio-apply-custom-color-btn'));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'configuraciones/inicio_bienvenida' }),
+        expect.objectContaining({
+          paletteId: 'custom',
+          customColor: '#1a8b5d',
+        }),
+        { merge: true }
+      );
+    });
   });
 });

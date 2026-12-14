@@ -35,6 +35,10 @@ import HeaderControlesReporte from '@/components/reportes/HeaderControlesReporte
 import TablaParticipacionDirectores from '@/components/reportes/TablaParticipacionDirectores';
 import DirectorHeroBanner from '@/components/reportes/director/DirectorHeroBanner';
 import useReportesBannerConfig from '@/components/reportes/director/useReportesBannerConfig';
+import {
+  getEvaluacionesColorTheme,
+  PALETTE_SHADES,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
 import { DirectorLayoutMode } from '@/components/reportes/director/DirectorLayoutModeSwitch';
 import AdminTabsNav, { AdminTabKey } from '@/components/reportes/admin/AdminTabsNav';
 import tabsStyles from '@/components/reportes/director/DirectorTabsNav.module.css';
@@ -284,17 +288,19 @@ const Reporte = () => {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('general');
 
   // Modo de diseño del reporte: 'tabs' (pestañas independientes) o 'cascade' (cascada vertical continua)
-  const [layoutMode, setLayoutMode] = useState<DirectorLayoutMode>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('eva_admin_report_layout');
-        if (saved === 'tabs' || saved === 'cascade') return saved;
-      } catch (e) {
-        console.error('Error al leer layoutMode:', e);
+  const [layoutMode, setLayoutMode] = useState<DirectorLayoutMode>('tabs');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('eva_admin_report_layout');
+      if (saved === 'tabs' || saved === 'cascade') {
+        setLayoutMode(saved);
       }
+    } catch (e) {
+      console.error('Error al leer layoutMode:', e);
     }
-    return 'tabs';
-  });
+  }, []);
 
   const handleToggleLayoutMode = (mode: DirectorLayoutMode) => {
     setLayoutMode(mode);
@@ -339,21 +345,45 @@ const Reporte = () => {
     [layoutMode]
   );
 
-  // Configuración global por rol del Hero Banner (Variante Grande vs Compacta e Imagen de Fondo en Firestore)
+  // Configuración global por rol del Hero Banner (Variante Grande vs Compacta, Paleta e Imagen de Fondo en Firestore)
   const bannerConfig = useReportesBannerConfig({ routeKey: 'especialistas' });
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rootStyle = document.documentElement.style;
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade]);
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      );
+    });
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`);
+        rootStyle.removeProperty(`--eva-${shade}-rgb`);
+      });
+    };
+  }, [activeColorTheme]);
 
   // Modo de visualización superior: 'compacto' o 'ejecutivo' con Hero Banner
-  const [bannerMode, setBannerMode] = useState<'compacto' | 'ejecutivo'>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('eva_especialista_banner_mode');
-        if (saved === 'ejecutivo' || saved === 'compacto') return saved;
-      } catch (e) {
-        console.error('Error al leer bannerMode:', e);
+  const [bannerMode, setBannerMode] = useState<'compacto' | 'ejecutivo'>('ejecutivo');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem('eva_especialista_banner_mode');
+      if (saved === 'ejecutivo' || saved === 'compacto') {
+        setBannerMode(saved);
       }
+    } catch (e) {
+      console.error('Error al leer bannerMode:', e);
     }
-    return 'ejecutivo';
-  });
+  }, []);
 
   const handleToggleBannerMode = (mode: 'compacto' | 'ejecutivo') => {
     setBannerMode(mode);
@@ -724,20 +754,24 @@ const Reporte = () => {
                   <p style={{ color: '#64748b', fontSize: '0.95rem', textAlign: 'center', maxWidth: '400px' }}>
                     Las calificaciones detalladas por director se mostrarán una vez que se cargue el detalle de participación.
                   </p>
-                  <button 
+                  <button
                     onClick={() => fetchRealtimeDirectoresDetalle()}
-                    style={{ 
-                      padding: '0.5rem 1rem', 
-                      backgroundColor: '#3b82f6', 
-                      color: '#fff', 
-                      borderRadius: '6px', 
-                      border: 'none', 
+                    style={{
+                      padding: '0.5rem 1rem',
+                      backgroundColor: 'var(--eva-600, #2563eb)',
+                      color: '#fff',
+                      borderRadius: '6px',
+                      border: 'none',
                       cursor: 'pointer',
-                      fontWeight: '500',
-                      transition: 'background-color 0.2s'
+                      fontWeight: '600',
+                      transition: 'background-color 0.2s',
                     }}
-                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#2563eb')}
-                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#3b82f6')}
+                    onMouseOver={(e) =>
+                      (e.currentTarget.style.backgroundColor = 'var(--eva-700, #1d4ed8)')
+                    }
+                    onMouseOut={(e) =>
+                      (e.currentTarget.style.backgroundColor = 'var(--eva-600, #2563eb)')
+                    }
                   >
                     Cargar Detalle de Calificaciones
                   </button>
@@ -1195,11 +1229,11 @@ const Reporte = () => {
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="self-end sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 hover:bg-blue-50/80 active:bg-blue-100/60 rounded-xl transition-all duration-150 cursor-pointer border border-slate-200/80 hover:border-blue-200/80 shrink-0 shadow-2xs"
+                  className="self-end sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-[var(--eva-700,#2563eb)] hover:bg-[var(--eva-50,#eff6ff)] rounded-xl transition-all duration-150 cursor-pointer border border-slate-200/80 hover:border-[var(--eva-200,#bfdbfe)] shrink-0 shadow-2xs group"
                   title="Volver a la parte superior del reporte"
                   aria-label="Volver arriba"
                 >
-                  <MdKeyboardArrowUp className="w-4 h-4 text-slate-400 group-hover:text-blue-600" />
+                  <MdKeyboardArrowUp className="w-4 h-4 text-slate-400 group-hover:text-[var(--eva-600,#2563eb)]" />
                   <span>Subir</span>
                 </button>
               </div>
@@ -1242,9 +1276,19 @@ const Reporte = () => {
     );
   };
 
+  const reporteRootStyle = {
+    ...activeColorTheme.cssVars,
+    background:
+      'linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.34) 0%, rgba(var(--eva-50-rgb), 0.24) 260px, #f8fafc 100%)',
+  };
+
   if (loaderReporteDirector || !evaluacion) {
     return (
-      <div className={styles.loaderContainer}>
+      <div
+        className={styles.loaderContainer}
+        data-palette={activeColorTheme.id}
+        style={reporteRootStyle}
+      >
         <div className={styles.loaderContent}>
           <RiLoader4Line className={styles.loaderIcon} />
           <span className={styles.loaderText}>...cargando</span>
@@ -1255,7 +1299,11 @@ const Reporte = () => {
 
   return (
     <>
-      <div className={styles.mainContainer}>
+      <div
+        className={styles.mainContainer}
+        data-palette={activeColorTheme.id}
+        style={reporteRootStyle}
+      >
         <main>
           {bannerMode === 'ejecutivo' && (
             <DirectorHeroBanner
@@ -1282,6 +1330,16 @@ const Reporte = () => {
               onUploadBackgroundImage={isAdmin ? bannerConfig.uploadBannerImage : undefined}
               onRemoveBackgroundImage={isAdmin ? bannerConfig.removeBannerImage : undefined}
               isUploadingImage={bannerConfig.isUploadingImage}
+              paletteId={bannerConfig.paletteId}
+              isSavingPalette={bannerConfig.isSavingPalette}
+              onPaletteChange={isAdmin ? bannerConfig.setBannerPalette : undefined}
+              rolePalettes={isAdmin ? bannerConfig.palettesByRoute : undefined}
+              onRolePaletteChange={
+                isAdmin
+                  ? (targetRole, nextPalette) =>
+                      bannerConfig.setBannerPalette(nextPalette, targetRole)
+                  : undefined
+              }
               canConfigureBanner={isAdmin}
             />
           )}
@@ -1335,7 +1393,7 @@ const Reporte = () => {
 
           {/* Contenedor del Reporte: Pestañas (Folder Card) o Cascada Vertical Continua */}
           {layoutMode === 'tabs' ? (
-            <div className="bg-white border-x-2 border-b-2 border-blue-600 rounded-b-3xl p-4 sm:p-6 shadow-xs -mt-[2px] min-h-[520px]">
+            <div className="bg-white border-x-2 border-b-2 border-[var(--eva-600,#2563eb)] rounded-b-3xl p-4 sm:p-6 shadow-xs -mt-[2px] min-h-[520px]">
               {activeTab === 'general' && (
                 <div key="general" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
                   {renderGeneralContent()}

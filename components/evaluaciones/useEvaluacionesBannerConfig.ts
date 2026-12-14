@@ -5,11 +5,25 @@ import { storage } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { compressBannerImage } from '@/features/utils/compressBannerImage';
+import {
+  DEFAULT_EVALUACIONES_PALETTE_ID,
+  EVALUACIONES_BANNER_ROLE_LABELS,
+  EVALUACIONES_BANNER_ROUTE_KEYS,
+  EvaluacionesBannerRouteKey,
+  EvaluacionesPaletteId,
+  RolePalettesMap,
+  buildDefaultRolePalettes,
+  getEvaluacionesColorTheme,
+  isValidEvaluacionesPaletteId,
+} from './evaluacionesColorThemes';
+
+export type { EvaluacionesBannerRouteKey, RolePalettesMap };
+export { EVALUACIONES_BANNER_ROLE_LABELS, EVALUACIONES_BANNER_ROUTE_KEYS };
 
 export type EvaluacionesBannerVariant = 'compact' | 'expanded';
 
 export interface EvaluacionesBannerConfigOptions {
-  /** Identificador de la ruta o rol (ej: 'directores', 'docentes', 'especialistas'). Default: 'directores' */
+  /** Identificador de la ruta o rol (ej: 'directores', 'docentes', 'especialistas', 'admin'). Default: 'directores' */
   routeKey?: string;
   /** Variante por defecto si aún no existe registro en base de datos. Default: 'compact' */
   defaultVariant?: EvaluacionesBannerVariant;
@@ -33,7 +47,10 @@ export const useEvaluacionesBannerConfig = (
   const [backgroundImageOpacity, setBackgroundImageOpacity] = useState<number>(0.25);
   const [customTitle, setCustomTitle] = useState<string | null>(null);
   const [customSubtitle, setCustomSubtitle] = useState<string | null>(null);
+  const [paletteId, setPaletteId] = useState<EvaluacionesPaletteId>(DEFAULT_EVALUACIONES_PALETTE_ID);
+  const [palettesByRoute, setPalettesByRoute] = useState<RolePalettesMap>(buildDefaultRolePalettes);
   const [isSavingTexts, setIsSavingTexts] = useState<boolean>(false);
+  const [isSavingPalette, setIsSavingPalette] = useState<boolean>(false);
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
@@ -88,12 +105,30 @@ export const useEvaluacionesBannerConfig = (
 
           const savedSubtitle = routeConfig?.subtitle !== undefined ? routeConfig.subtitle : null;
           setCustomSubtitle(savedSubtitle);
+
+          const savedPalette = routeConfig?.palette ?? data?.palette;
+          setPaletteId(
+            isValidEvaluacionesPaletteId(savedPalette)
+              ? savedPalette
+              : DEFAULT_EVALUACIONES_PALETTE_ID
+          );
+
+          const nextRolePalettes = buildDefaultRolePalettes();
+          EVALUACIONES_BANNER_ROUTE_KEYS.forEach((key) => {
+            const candidate = data?.[key]?.palette ?? data?.palette;
+            if (isValidEvaluacionesPaletteId(candidate)) {
+              nextRolePalettes[key] = candidate;
+            }
+          });
+          setPalettesByRoute(nextRolePalettes);
         } else {
           setVariant(defaultVariant);
           setBackgroundImage(null);
           setBackgroundImageOpacity(0.25);
           setCustomTitle(null);
           setCustomSubtitle(null);
+          setPaletteId(DEFAULT_EVALUACIONES_PALETTE_ID);
+          setPalettesByRoute(buildDefaultRolePalettes());
         }
         setLoadingConfig(false);
       },
@@ -369,15 +404,111 @@ export const useEvaluacionesBannerConfig = (
     }
   }, [isAuditing, customTitle, customSubtitle, routeKey, currentUserData?.dni, currentUserData?.email]);
 
+  // 8. Actualizar paleta cromática oficial en Firestore (propia o de otro rol)
+  const setBannerPalette = useCallback(
+    async (nextPaletteId: EvaluacionesPaletteId, targetRouteKey?: string) => {
+      if (!isAuditing) {
+        toast.warning(
+          'Solo los administradores en modo auditoría pueden cambiar la paleta de colores oficial.'
+        );
+        return;
+      }
+
+      const effectiveRouteKey = targetRouteKey || routeKey;
+      const isCurrentRoute = effectiveRouteKey === routeKey;
+      const prevPalette = paletteId;
+      const prevRolePalette =
+        effectiveRouteKey in palettesByRoute
+          ? palettesByRoute[effectiveRouteKey as EvaluacionesBannerRouteKey]
+          : DEFAULT_EVALUACIONES_PALETTE_ID;
+
+      if (isCurrentRoute) {
+        setPaletteId(nextPaletteId);
+      }
+      if (
+        effectiveRouteKey === 'admin' ||
+        effectiveRouteKey === 'especialistas' ||
+        effectiveRouteKey === 'directores' ||
+        effectiveRouteKey === 'docentes'
+      ) {
+        setPalettesByRoute((prev) => ({
+          ...prev,
+          [effectiveRouteKey]: nextPaletteId,
+        }));
+      }
+      setIsSavingPalette(true);
+
+      try {
+        const db = getFirestore();
+        const configDocRef = doc(db, 'configuraciones', 'evaluaciones_banner');
+
+        await setDoc(
+          configDocRef,
+          {
+            [effectiveRouteKey]: {
+              palette: nextPaletteId,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUserData?.dni || currentUserData?.email || 'admin',
+            },
+          },
+          { merge: true }
+        );
+
+        const theme = getEvaluacionesColorTheme(nextPaletteId);
+        const roleLabel =
+          effectiveRouteKey in EVALUACIONES_BANNER_ROLE_LABELS
+            ? EVALUACIONES_BANNER_ROLE_LABELS[effectiveRouteKey as EvaluacionesBannerRouteKey]
+            : effectiveRouteKey;
+        toast.success(
+          isCurrentRoute
+            ? `Paleta cromática "${theme.name}" aplicada y guardada para todos los usuarios.`
+            : `Paleta cromática "${theme.name}" guardada para ${roleLabel}.`
+        );
+      } catch (error: any) {
+        console.error('Error al guardar paleta de colores en Firestore:', error);
+        if (isCurrentRoute) {
+          setPaletteId(prevPalette);
+        }
+        if (
+          effectiveRouteKey === 'admin' ||
+          effectiveRouteKey === 'especialistas' ||
+          effectiveRouteKey === 'directores' ||
+          effectiveRouteKey === 'docentes'
+        ) {
+          setPalettesByRoute((prev) => ({
+            ...prev,
+            [effectiveRouteKey]: prevRolePalette,
+          }));
+        }
+        toast.error(
+          `Error al guardar la paleta de colores: ${error?.message || 'Error desconocido'}`
+        );
+      } finally {
+        setIsSavingPalette(false);
+      }
+    },
+    [
+      isAuditing,
+      paletteId,
+      palettesByRoute,
+      routeKey,
+      currentUserData?.dni,
+      currentUserData?.email,
+    ]
+  );
+
   return {
     variant,
     backgroundImage,
     backgroundImageOpacity,
     customTitle,
     customSubtitle,
+    paletteId,
+    palettesByRoute,
     isAuditing,
     isSaving,
     isSavingTexts,
+    isSavingPalette,
     isUploadingImage,
     loadingConfig,
     setBannerVariant,
@@ -385,6 +516,7 @@ export const useEvaluacionesBannerConfig = (
     removeBannerImage,
     updateBannerTexts,
     resetBannerTexts,
+    setBannerPalette,
   };
 };
 

@@ -9,7 +9,7 @@
   align-items: flex-end;
   gap: 6px;
   flex-wrap: nowrap;
-  border-bottom: 2px solid #2563eb;
+  border-bottom: 2px solid var(--eva-600, #2563eb);
   padding: 8px 8px 0 8px;
   margin-bottom: 0;
   overflow-x: auto;
@@ -56,7 +56,7 @@
 }
 
 .tabBtn:hover .tabIcon {
-  color: #2563eb;
+  color: var(--eva-600, #2563eb);
 }
 
 .tabBtn:active {
@@ -64,20 +64,20 @@
 }
 
 .tabBtn:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--eva-500, #3b82f6);
   outline-offset: -2px;
   border-radius: 12px 12px 0 0;
 }
 
 .tabBtnActive {
   background: #ffffff !important;
-  color: #1d4ed8 !important;
+  color: var(--eva-700, #1d4ed8) !important;
   font-weight: 700 !important;
-  border: 2px solid #2563eb !important;
-  border-bottom: 2px solid #2563eb !important;
+  border: 2px solid var(--eva-600, #2563eb) !important;
+  border-bottom: 2px solid var(--eva-600, #2563eb) !important;
   margin-bottom: -2px !important;
   z-index: 30 !important;
-  box-shadow: 0 -4px 12px rgba(37, 99, 235, 0.08);
+  box-shadow: 0 -4px 12px rgba(var(--eva-600-rgb, 37, 99, 235), 0.1);
 }
 
 /* Se elimina la línea inferior sellada para que la pestaña activa se funda abiertamente con el contenedor */
@@ -97,7 +97,7 @@
 }
 
 .tabBtnActive .tabIcon {
-  color: #2563eb !important;
+  color: var(--eva-600, #2563eb) !important;
   transform: scale(1.08);
   animation: tabIconPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }

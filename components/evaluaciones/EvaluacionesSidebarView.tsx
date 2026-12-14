@@ -7,8 +7,7 @@ import {
   MdAdd,
   MdAddCircle,
   MdSearch,
-  MdContentCopy,
-  MdAccountTree
+  MdContentCopy
 } from 'react-icons/md'
 import { DndContext, closestCenter } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -438,18 +437,6 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
         {/* Cabecera del Panel de Detalle */}
         <div className={styles.detailHeader}>
           <div className={styles.detailHeaderLeft}>
-            {isPanelCollapsed && (
-              <button
-                type="button"
-                onClick={() => setIsPanelCollapsed(false)}
-                className={styles.expandFromHeaderBtn}
-                title="Mostrar explorador de grados"
-                aria-label="Mostrar explorador de grados"
-              >
-                <MdAccountTree style={{ fontSize: '1rem' }} />
-                <span>Grados</span>
-              </button>
-            )}
             <MdFolderOpen className={styles.detailFolderIcon} />
             <div className={styles.detailTitleBlock}>
               <div className={styles.detailTitleRow}>
@@ -559,21 +546,21 @@ const EvaluacionesSidebarView: React.FC<EvaluacionesSidebarViewProps> = ({
                             cursor: 'pointer',
                             width: '16px',
                             height: '16px',
-                            accentColor: '#6366f1',
+                            accentColor: 'var(--eva-600, #2563eb)',
                           }}
                         />
                       </th>
                     )}
                     <th className={tableStyles.tableHeaderCell} style={{ width: '40px' }} />
                     {sidebarVisibleColumns.id && <th className={tableStyles.tableHeaderCell}>ID</th>}
-                    {sidebarVisibleColumns.niveles && <th className={tableStyles.tableHeaderCell}>niveles</th>}
-                    {sidebarVisibleColumns.nombre && <th className={tableStyles.tableHeaderCell}>nombre de evaluación</th>}
-                    {(sidebarVisibleColumns.categoria ?? true) && <th className={tableStyles.tableHeaderCell}>área / categoría</th>}
-                    {(sidebarVisibleColumns.alcance ?? true) && <th className={tableStyles.tableHeaderCell}>alcance / ugel</th>}
-                    {sidebarVisibleColumns.fecha && <th className={tableStyles.tableHeaderCell}>mes y año</th>}
-                    {sidebarVisibleColumns.estado && <th className={tableStyles.tableHeaderCell}>estado</th>}
-                    {sidebarVisibleColumns.reporte && <th className={tableStyles.tableHeaderCell}>reporte</th>}
-                    {sidebarVisibleColumns.acciones && <th className={tableStyles.tableHeaderCell}>acciones</th>}
+                    {sidebarVisibleColumns.niveles && <th className={tableStyles.tableHeaderCell}>Niveles</th>}
+                    {sidebarVisibleColumns.nombre && <th className={tableStyles.tableHeaderCell}>Nombre de Evaluación</th>}
+                    {(sidebarVisibleColumns.categoria ?? true) && <th className={tableStyles.tableHeaderCell}>Área / Categoría</th>}
+                    {(sidebarVisibleColumns.alcance ?? true) && <th className={tableStyles.tableHeaderCell}>Alcance / UGEL</th>}
+                    {sidebarVisibleColumns.fecha && <th className={tableStyles.tableHeaderCell}>Mes y Año</th>}
+                    {sidebarVisibleColumns.estado && <th className={tableStyles.tableHeaderCell}>Estado</th>}
+                    {sidebarVisibleColumns.reporte && <th className={tableStyles.tableHeaderCell}>Reporte</th>}
+                    {sidebarVisibleColumns.acciones && <th className={tableStyles.tableHeaderCell} style={{ textAlign: 'right' }}>Acciones</th>}
                   </tr>
                 </thead>
                 <tbody className={tableStyles.tableBody}>

@@ -248,4 +248,107 @@ describe('useEvaluacionesBannerConfig', () => {
     expect(result.current.customTitle).toBeNull();
     expect(result.current.customSubtitle).toBeNull();
   });
+
+  test('sincroniza paletteId desde Firestore y permite guardarlo vía setBannerPalette con rollback ante error', async () => {
+    mockSetDoc.mockResolvedValueOnce(undefined);
+
+    const { result } = renderHook(() =>
+      useEvaluacionesBannerConfig({ routeKey: 'admin' })
+    );
+
+    expect(result.current.paletteId).toBe('blue');
+
+    act(() => {
+      if (mockSnapshotCallback) {
+        mockSnapshotCallback({
+          exists: () => true,
+          data: () => ({
+            admin: {
+              variant: 'compact',
+              palette: 'emerald',
+            },
+          }),
+        });
+      }
+    });
+
+    expect(result.current.paletteId).toBe('emerald');
+
+    await act(async () => {
+      await result.current.setBannerPalette('violet');
+    });
+
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        admin: expect.objectContaining({
+          palette: 'violet',
+        }),
+      }),
+      { merge: true }
+    );
+    expect(result.current.paletteId).toBe('violet');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringContaining('Violeta')
+    );
+
+    // Simular fallo al guardar -> debe revertir al estado previo ('violet')
+    mockSetDoc.mockRejectedValueOnce(new Error('Permission denied'));
+    await act(async () => {
+      await result.current.setBannerPalette('crimson');
+    });
+
+    expect(result.current.paletteId).toBe('violet');
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('Permission denied')
+    );
+  });
+
+  test('sincroniza palettesByRoute multi-rol y permite cambiar la paleta de otro rol sin alterar el rol actual', async () => {
+    mockSetDoc.mockResolvedValueOnce(undefined);
+
+    const { result } = renderHook(() =>
+      useEvaluacionesBannerConfig({ routeKey: 'admin' })
+    );
+
+    act(() => {
+      if (mockSnapshotCallback) {
+        mockSnapshotCallback({
+          exists: () => true,
+          data: () => ({
+            admin: { palette: 'blue' },
+            especialistas: { palette: 'teal' },
+            directores: { palette: 'amber' },
+            docentes: { palette: 'rose' },
+          }),
+        });
+      }
+    });
+
+    expect(result.current.palettesByRoute).toEqual({
+      admin: 'blue',
+      especialistas: 'teal',
+      directores: 'amber',
+      docentes: 'rose',
+    });
+
+    await act(async () => {
+      await result.current.setBannerPalette('emerald', 'docentes');
+    });
+
+    expect(mockSetDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        docentes: expect.objectContaining({
+          palette: 'emerald',
+        }),
+      }),
+      { merge: true }
+    );
+    expect(result.current.paletteId).toBe('blue');
+    expect(result.current.palettesByRoute.docentes).toBe('emerald');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringContaining('Docentes')
+    );
+  });
 });

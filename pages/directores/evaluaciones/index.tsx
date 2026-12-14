@@ -11,6 +11,7 @@ import SegmentedFilterBar from '@/components/common/SegmentedFilterBar'
 import EvaluacionesHeroBanner from '@/components/evaluaciones/EvaluacionesHeroBanner'
 import EvaluacionesTable from '@/components/evaluaciones/EvaluacionesTable'
 import useEvaluacionesBannerConfig from '@/components/evaluaciones/useEvaluacionesBannerConfig'
+import { getEvaluacionesColorTheme, PALETTE_SHADES } from '@/components/evaluaciones/evaluacionesColorThemes'
 
 const Evaluaciones = () => {
   const router = useRouter()
@@ -27,8 +28,30 @@ const Evaluaciones = () => {
   const [selectedEstado, setSelectedEstado] = useState<string>('activo')
   const [isUrlInitialized, setIsUrlInitialized] = useState<boolean>(false)
 
-  // Configuración de vista del Hero Banner (Compacta vs Grande, persistente en Firestore)
+  // Configuración de vista del Hero Banner (Compacta vs Grande, paleta y textos persistentes en Firestore)
   const bannerConfig = useEvaluacionesBannerConfig({ routeKey: 'directores' })
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  )
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const rootStyle = document.documentElement.style
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade])
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      )
+    })
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`)
+        rootStyle.removeProperty(`--eva-${shade}-rgb`)
+      })
+    }
+  }, [activeColorTheme])
 
 
 
@@ -268,7 +291,15 @@ const Evaluaciones = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-4 md:p-8">
+    <div
+      data-palette={activeColorTheme.id}
+      style={{
+        ...activeColorTheme.cssVars,
+        background:
+          'linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.36) 0%, rgba(var(--eva-50-rgb), 0.28) 280px, #f8fafc 100%)',
+      }}
+      className="min-h-screen p-4 md:p-8"
+    >
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Hero Banner Ejecutivo Institucional Modular */}
         <EvaluacionesHeroBanner
@@ -284,15 +315,18 @@ const Evaluaciones = () => {
           backgroundImageOpacity={bannerConfig.backgroundImageOpacity}
           customTitle={bannerConfig.customTitle}
           customSubtitle={bannerConfig.customSubtitle}
+          paletteId={bannerConfig.paletteId}
           isAuditing={bannerConfig.isAuditing}
           isSavingVariant={bannerConfig.isSaving}
           isSavingTexts={bannerConfig.isSavingTexts}
+          isSavingPalette={bannerConfig.isSavingPalette}
           isUploadingImage={bannerConfig.isUploadingImage}
           onVariantChange={bannerConfig.setBannerVariant}
           onUploadBackgroundImage={bannerConfig.uploadBannerImage}
           onRemoveBackgroundImage={bannerConfig.removeBannerImage}
           onUpdateTexts={bannerConfig.updateBannerTexts}
           onResetTexts={bannerConfig.resetBannerTexts}
+          onPaletteChange={bannerConfig.setBannerPalette}
         />
 
         {/* Toolbar de Filtros Reutilizable y Responsive */}

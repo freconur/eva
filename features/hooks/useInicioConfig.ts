@@ -4,9 +4,13 @@ import { db } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import {
+  CUSTOM_INICIO_PALETTE_ID,
+  DEFAULT_CUSTOM_INICIO_COLOR,
   DEFAULT_INICIO_PALETTE_ID,
   getInicioPalette,
   INICIO_PALETTES,
+  isValidInicioHexColor,
+  normalizeInicioHexColor,
 } from '@/components/inicio/inicioPalettes';
 import {
   InicioRoleKey,
@@ -17,6 +21,7 @@ import {
 const INICIO_CONFIG_COLLECTION = 'configuraciones';
 const INICIO_CONFIG_DOC_ID = 'inicio_bienvenida';
 const INICIO_PALETTE_STORAGE_KEY = 'eva_inicio_palette_id';
+const INICIO_CUSTOM_COLOR_STORAGE_KEY = 'eva_inicio_custom_color';
 const INICIO_WELCOME_STORAGE_KEY = 'eva_inicio_welcome_messages';
 
 const serializeWelcomeMessages = (
@@ -37,6 +42,17 @@ export const useInicioConfig = () => {
       return window.localStorage.getItem(INICIO_PALETTE_STORAGE_KEY) || DEFAULT_INICIO_PALETTE_ID;
     } catch {
       return DEFAULT_INICIO_PALETTE_ID;
+    }
+  });
+  const [customColor, setCustomColor] = useState<string>(() => {
+    if (typeof window === 'undefined') return DEFAULT_CUSTOM_INICIO_COLOR;
+    try {
+      const cached = window.localStorage.getItem(INICIO_CUSTOM_COLOR_STORAGE_KEY);
+      return isValidInicioHexColor(cached || undefined)
+        ? normalizeInicioHexColor(cached || undefined)
+        : DEFAULT_CUSTOM_INICIO_COLOR;
+    } catch {
+      return DEFAULT_CUSTOM_INICIO_COLOR;
     }
   });
   const [welcomeMessages, setWelcomeMessages] = useState<WelcomeMessagesByRole>(() => {
@@ -66,9 +82,21 @@ export const useInicioConfig = () => {
             typeof data?.paletteId === 'string' && data.paletteId.trim()
               ? data.paletteId.trim()
               : DEFAULT_INICIO_PALETTE_ID;
-          const isValid = INICIO_PALETTES.some((p) => p.id === remotePaletteId);
+          const isValid =
+            remotePaletteId === CUSTOM_INICIO_PALETTE_ID ||
+            INICIO_PALETTES.some((p) => p.id === remotePaletteId);
           const resolvedId = isValid ? remotePaletteId : DEFAULT_INICIO_PALETTE_ID;
           setPaletteId(resolvedId);
+
+          if (isValidInicioHexColor(data?.customColor)) {
+            const resolvedCustom = normalizeInicioHexColor(data.customColor);
+            setCustomColor(resolvedCustom);
+            try {
+              window.localStorage.setItem(INICIO_CUSTOM_COLOR_STORAGE_KEY, resolvedCustom);
+            } catch {
+              // Ignorar si localStorage no está disponible
+            }
+          }
 
           const normalizedWelcome = normalizeWelcomeMessages(data?.welcomeMessages);
           setWelcomeMessages(normalizedWelcome);
@@ -97,7 +125,10 @@ export const useInicioConfig = () => {
   const savePaletteId = useCallback(
     async (nextPaletteId: string): Promise<boolean> => {
       const trimmed = nextPaletteId.trim();
-      if (!trimmed || !INICIO_PALETTES.some((p) => p.id === trimmed)) return false;
+      const isValid =
+        trimmed === CUSTOM_INICIO_PALETTE_ID ||
+        INICIO_PALETTES.some((p) => p.id === trimmed);
+      if (!trimmed || !isValid) return false;
 
       const prevPalette = paletteId;
       setPaletteId(trimmed);
@@ -130,6 +161,49 @@ export const useInicioConfig = () => {
       }
     },
     [currentUserData?.dni, paletteId]
+  );
+
+  const saveCustomColor = useCallback(
+    async (nextColor: string): Promise<boolean> => {
+      if (!isValidInicioHexColor(nextColor)) return false;
+      const normalized = normalizeInicioHexColor(nextColor);
+      const prevPalette = paletteId;
+      const prevCustom = customColor;
+
+      setPaletteId(CUSTOM_INICIO_PALETTE_ID);
+      setCustomColor(normalized);
+      try {
+        window.localStorage.setItem(INICIO_PALETTE_STORAGE_KEY, CUSTOM_INICIO_PALETTE_ID);
+        window.localStorage.setItem(INICIO_CUSTOM_COLOR_STORAGE_KEY, normalized);
+      } catch {
+        // Ignorar error de almacenamiento
+      }
+      setIsSaving(true);
+
+      try {
+        await setDoc(
+          doc(db, INICIO_CONFIG_COLLECTION, INICIO_CONFIG_DOC_ID),
+          {
+            paletteId: CUSTOM_INICIO_PALETTE_ID,
+            customColor: normalized,
+            updatedAt: new Date().toISOString(),
+            updatedBy: String(currentUserData?.dni || 'usuario'),
+          },
+          { merge: true }
+        );
+        toast.success('Color personalizado de inicio actualizado.');
+        return true;
+      } catch (error) {
+        console.error('Error al guardar color personalizado de inicio:', error);
+        setPaletteId(prevPalette);
+        setCustomColor(prevCustom);
+        toast.error('No se pudo guardar el color personalizado.');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [currentUserData?.dni, customColor, paletteId]
   );
 
   const saveWelcomeMessages = useCallback(
@@ -175,15 +249,20 @@ export const useInicioConfig = () => {
     [currentUserData?.dni, welcomeMessages]
   );
 
-  const palette = useMemo(() => getInicioPalette(paletteId), [paletteId]);
+  const palette = useMemo(
+    () => getInicioPalette(paletteId, customColor),
+    [paletteId, customColor]
+  );
 
   return {
     paletteId,
+    customColor,
     palette,
     welcomeMessages,
     loading,
     isSaving,
     savePaletteId,
+    saveCustomColor,
     saveWelcomeMessages,
   };
 };

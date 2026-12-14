@@ -5,8 +5,36 @@ import { storage } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import { compressBannerImage } from '@/features/utils/compressBannerImage';
+import {
+  DEFAULT_EVALUACIONES_PALETTE_ID,
+  EvaluacionesPaletteId,
+  getEvaluacionesColorTheme,
+  isValidEvaluacionesPaletteId,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
 
 export type ReporteBannerVariant = 'compact' | 'expanded';
+
+export type ReporteBannerRouteKey = 'especialistas' | 'directores' | 'docentes';
+
+export const REPORTE_BANNER_ROUTE_KEYS: readonly ReporteBannerRouteKey[] = [
+  'especialistas',
+  'directores',
+  'docentes',
+] as const;
+
+export const REPORTE_BANNER_ROLE_LABELS: Record<ReporteBannerRouteKey, string> = {
+  especialistas: 'Especialistas',
+  directores: 'Director',
+  docentes: 'Docentes',
+};
+
+export type ReporteRolePalettesMap = Record<ReporteBannerRouteKey, EvaluacionesPaletteId>;
+
+const buildDefaultReportePalettes = (): ReporteRolePalettesMap => ({
+  especialistas: DEFAULT_EVALUACIONES_PALETTE_ID,
+  directores: DEFAULT_EVALUACIONES_PALETTE_ID,
+  docentes: DEFAULT_EVALUACIONES_PALETTE_ID,
+});
 
 export interface ReportesBannerConfigOptions {
   /** Identificador del rol o ruta ('especialistas' | 'directores' | 'docentes'). Default: 'directores' */
@@ -26,8 +54,13 @@ export const useReportesBannerConfig = (options: ReportesBannerConfigOptions = {
   const [variant, setVariant] = useState<ReporteBannerVariant>(defaultVariant);
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
   const [backgroundImageOpacity, setBackgroundImageOpacity] = useState<number>(0.25);
+  const [paletteId, setPaletteId] = useState<EvaluacionesPaletteId>(DEFAULT_EVALUACIONES_PALETTE_ID);
+  const [palettesByRoute, setPalettesByRoute] = useState<ReporteRolePalettesMap>(
+    buildDefaultReportePalettes
+  );
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
   const [isSavingVariant, setIsSavingVariant] = useState<boolean>(false);
+  const [isSavingPalette, setIsSavingPalette] = useState<boolean>(false);
   const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
 
@@ -77,10 +110,28 @@ export const useReportesBannerConfig = (options: ReportesBannerConfigOptions = {
 
           const savedOpacity = routeConfig?.backgroundImageOpacity ?? 0.25;
           setBackgroundImageOpacity(savedOpacity);
+
+          const savedPalette = routeConfig?.palette ?? data?.palette;
+          setPaletteId(
+            isValidEvaluacionesPaletteId(savedPalette)
+              ? savedPalette
+              : DEFAULT_EVALUACIONES_PALETTE_ID
+          );
+
+          const nextRolePalettes = buildDefaultReportePalettes();
+          REPORTE_BANNER_ROUTE_KEYS.forEach((key) => {
+            const candidate = data?.[key]?.palette ?? data?.palette;
+            if (isValidEvaluacionesPaletteId(candidate)) {
+              nextRolePalettes[key] = candidate;
+            }
+          });
+          setPalettesByRoute(nextRolePalettes);
         } else {
           setVariant(defaultVariant);
           setBackgroundImage(null);
           setBackgroundImageOpacity(0.25);
+          setPaletteId(DEFAULT_EVALUACIONES_PALETTE_ID);
+          setPalettesByRoute(buildDefaultReportePalettes());
         }
         setLoadingConfig(false);
       },
@@ -246,6 +297,89 @@ export const useReportesBannerConfig = (options: ReportesBannerConfigOptions = {
     }
   }, [routeKey, currentUserData?.dni, currentUserData?.email]);
 
+  // 6. Modificación persistente de la paleta cromática oficial en Firestore (por rol)
+  const setBannerPalette = useCallback(
+    async (nextPaletteId: EvaluacionesPaletteId, targetRouteKey?: string) => {
+      const effectiveRouteKey = targetRouteKey || routeKey;
+      const isCurrentRoute = effectiveRouteKey === routeKey;
+      const prevPalette = paletteId;
+      const prevRolePalette =
+        effectiveRouteKey in palettesByRoute
+          ? palettesByRoute[effectiveRouteKey as ReporteBannerRouteKey]
+          : DEFAULT_EVALUACIONES_PALETTE_ID;
+
+      if (isCurrentRoute) {
+        setPaletteId(nextPaletteId);
+      }
+      if (
+        effectiveRouteKey === 'especialistas' ||
+        effectiveRouteKey === 'directores' ||
+        effectiveRouteKey === 'docentes'
+      ) {
+        setPalettesByRoute((prev) => ({
+          ...prev,
+          [effectiveRouteKey]: nextPaletteId,
+        }));
+      }
+      setIsSavingPalette(true);
+
+      try {
+        const db = getFirestore();
+        const configDocRef = doc(db, 'configuraciones', 'reportes_banner');
+
+        await setDoc(
+          configDocRef,
+          {
+            [effectiveRouteKey]: {
+              palette: nextPaletteId,
+              updatedAt: new Date().toISOString(),
+              updatedBy: currentUserData?.dni || currentUserData?.email || 'admin',
+            },
+          },
+          { merge: true }
+        );
+
+        const theme = getEvaluacionesColorTheme(nextPaletteId);
+        const roleLabel =
+          effectiveRouteKey in REPORTE_BANNER_ROLE_LABELS
+            ? REPORTE_BANNER_ROLE_LABELS[effectiveRouteKey as ReporteBannerRouteKey]
+            : effectiveRouteKey;
+        toast.success(
+          isCurrentRoute
+            ? `Paleta cromática "${theme.name}" aplicada para los reportes de este rol.`
+            : `Paleta cromática "${theme.name}" guardada para reportes de ${roleLabel}.`
+        );
+      } catch (error: any) {
+        console.error('Error al guardar paleta de colores en Firestore:', error);
+        if (isCurrentRoute) {
+          setPaletteId(prevPalette);
+        }
+        if (
+          effectiveRouteKey === 'especialistas' ||
+          effectiveRouteKey === 'directores' ||
+          effectiveRouteKey === 'docentes'
+        ) {
+          setPalettesByRoute((prev) => ({
+            ...prev,
+            [effectiveRouteKey]: prevRolePalette,
+          }));
+        }
+        toast.error(
+          `Error al guardar la paleta de colores: ${error?.message || 'Error desconocido'}`
+        );
+      } finally {
+        setIsSavingPalette(false);
+      }
+    },
+    [
+      paletteId,
+      palettesByRoute,
+      routeKey,
+      currentUserData?.dni,
+      currentUserData?.email,
+    ]
+  );
+
   return {
     variant,
     setBannerVariant,
@@ -255,6 +389,10 @@ export const useReportesBannerConfig = (options: ReportesBannerConfigOptions = {
     uploadBannerImage,
     removeBannerImage,
     isUploadingImage,
+    paletteId,
+    palettesByRoute,
+    setBannerPalette,
+    isSavingPalette,
     canEdit: isAuditing,
     loadingConfig,
   };

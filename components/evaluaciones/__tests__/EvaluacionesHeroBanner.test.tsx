@@ -2,6 +2,10 @@ import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import EvaluacionesHeroBanner from '../EvaluacionesHeroBanner';
+import {
+  EVALUACIONES_COLOR_THEMES,
+  PALETTE_SHADES,
+} from '../evaluacionesColorThemes';
 import { RiAwardLine } from 'react-icons/ri';
 
 describe('EvaluacionesHeroBanner', () => {
@@ -327,5 +331,105 @@ describe('EvaluacionesHeroBanner', () => {
     });
 
     expect(mockResetTexts).toHaveBeenCalledTimes(1);
+  });
+
+  test('expone 11 paletas cromáticas con 11 tonalidades (50–950) cada una y aplica la selección en HeroBanner', () => {
+    expect(EVALUACIONES_COLOR_THEMES).toHaveLength(11);
+    EVALUACIONES_COLOR_THEMES.forEach((theme) => {
+      PALETTE_SHADES.forEach((shade) => {
+        expect(theme.shades[shade]).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(theme.cssVars[`--eva-${shade}`]).toBe(theme.shades[shade]);
+      });
+    });
+
+    const mockPaletteChange = jest.fn();
+    render(
+      <EvaluacionesHeroBanner
+        selectedYear={2026}
+        isAuditing={true}
+        paletteId="emerald"
+        onPaletteChange={mockPaletteChange}
+      />
+    );
+
+    const banner = screen.getByRole('banner');
+    expect(banner).toHaveAttribute('data-palette', 'emerald');
+    expect(banner.style.getPropertyValue('--eva-600')).toBe('#059669');
+    expect(banner.style.getPropertyValue('--eva-950')).toBe('#022c22');
+
+    const paletteBtn = screen.getByRole('button', {
+      name: /Cambiar paleta cromática \(actual: Esmeralda\)/i,
+    });
+    fireEvent.click(paletteBtn);
+
+    const dialog = screen.getByRole('dialog', {
+      name: /Selector de paleta cromática de 11 tonalidades/i,
+    });
+    expect(dialog).toBeInTheDocument();
+
+    // Deben mostrarse las 11 opciones cromáticas
+    EVALUACIONES_COLOR_THEMES.forEach((theme) => {
+      expect(screen.getByTestId(`palette-option-${theme.id}`)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('palette-option-violet'));
+    expect(mockPaletteChange).toHaveBeenCalledWith('violet');
+  });
+
+  test('no duplica botón Textos en auditoría y renderiza primaryAction separado de actions', () => {
+    render(
+      <EvaluacionesHeroBanner
+        selectedYear={2026}
+        isAuditing={true}
+        onUpdateTexts={jest.fn()}
+        actions={<span data-testid="secondary-config">Configuración</span>}
+        primaryAction={<button data-testid="primary-cta">Crear Evaluación</button>}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /^Textos$/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Personalizar textos del banner/i })).toHaveLength(1);
+    expect(screen.getByTestId('secondary-config')).toBeInTheDocument();
+    expect(screen.getByTestId('primary-cta')).toBeInTheDocument();
+  });
+
+  test('permite cambiar la paleta para Admin, Especialistas, Director y Docentes desde el selector multi-rol', () => {
+    const mockRolePaletteChange = jest.fn();
+
+    render(
+      <EvaluacionesHeroBanner
+        selectedYear={2026}
+        isAuditing={true}
+        paletteId="blue"
+        rolePalettes={{
+          admin: 'blue',
+          especialistas: 'teal',
+          directores: 'amber',
+          docentes: 'rose',
+        }}
+        onRolePaletteChange={mockRolePaletteChange}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Cambiar paleta cromática/i })
+    );
+
+    expect(screen.getByTestId('palette-role-tab-admin')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-role-tab-especialistas')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-role-tab-directores')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-role-tab-docentes')).toBeInTheDocument();
+
+    // Cambiar a pestaña Docentes y seleccionar Esmeralda
+    fireEvent.click(screen.getByTestId('palette-role-tab-docentes'));
+    expect(screen.getByTestId('palette-option-rose')).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByTestId('palette-option-emerald'));
+    expect(mockRolePaletteChange).toHaveBeenCalledWith('docentes', 'emerald');
+
+    // Cambiar a pestaña Especialistas y seleccionar Índigo (el popover sigue abierto para configurar varios roles)
+    fireEvent.click(screen.getByTestId('palette-role-tab-especialistas'));
+    fireEvent.click(screen.getByTestId('palette-option-indigo'));
+    expect(mockRolePaletteChange).toHaveBeenCalledWith('especialistas', 'indigo');
   });
 });

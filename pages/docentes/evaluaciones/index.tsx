@@ -41,6 +41,9 @@ import DocentesAsistidoSpotlightTour, {
   ASISTIDO_SPOTLIGHT_STORAGE_KEY,
 } from "@/components/evaluaciones/DocentesAsistidoSpotlightTour";
 import EvaluacionScopeBadge from "@/components/evaluaciones/EvaluacionScopeBadge";
+import EvaluacionesHeroBanner from "@/components/evaluaciones/EvaluacionesHeroBanner";
+import useEvaluacionesBannerConfig from "@/components/evaluaciones/useEvaluacionesBannerConfig";
+import { getEvaluacionesColorTheme, PALETTE_SHADES } from "@/components/evaluaciones/evaluacionesColorThemes";
 import { Evaluaciones as EvaluacionesType } from "@/features/types/types";
 import { doc, getDoc, getFirestore } from "firebase/firestore";
 import { app } from "@/firebase/firebase.config";
@@ -124,6 +127,31 @@ const Evaluaciones = () => {
   const [showSpotlightTour, setShowSpotlightTour] = useState<boolean>(false);
   const [hasSeenAsistidoOnboarding, setHasSeenAsistidoOnboarding] = useState<boolean>(true);
   const [asistidoTourKey, setAsistidoTourKey] = useState<number>(0);
+
+  // Configuración persistente del Hero Banner para docentes (variante, fondo, textos y paleta de 11 tonos)
+  const bannerConfig = useEvaluacionesBannerConfig({ routeKey: "docentes" });
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const rootStyle = document.documentElement.style;
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade]);
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      );
+    });
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`);
+        rootStyle.removeProperty(`--eva-${shade}-rgb`);
+      });
+    };
+  }, [activeColorTheme]);
 
   const handleSetNivelesViewMode = (mode: 'flujo' | 'clasica') => {
     setNivelesViewMode(mode);
@@ -517,9 +545,19 @@ const Evaluaciones = () => {
     });
   }, [filteredEvaluaciones]);
 
+  const docentesRootStyle = {
+    ...activeColorTheme.cssVars,
+    background:
+      "linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.36) 0%, rgba(var(--eva-50-rgb), 0.28) 280px, #f8fafc 100%)",
+  };
+
   if (loaderPages) {
     return (
-      <div className={styles.container}>
+      <div
+        className={styles.container}
+        data-palette={activeColorTheme.id}
+        style={docentesRootStyle}
+      >
         <div className={styles.loaderContainer}>
           <RiLoader4Line className={styles.spinner} />
           <span className={styles.loaderText}>Cargando evaluaciones...</span>
@@ -529,7 +567,44 @@ const Evaluaciones = () => {
   }
 
   return (
-    <div className={styles.container}>
+    <div
+      className={styles.container}
+      data-palette={activeColorTheme.id}
+      style={docentesRootStyle}
+    >
+      {/* Hero Banner Ejecutivo Institucional compartido (soporte de paleta, variante, fondo y textos) */}
+      <div className="max-w-[1280px] mx-auto mb-6">
+        <EvaluacionesHeroBanner
+          title="MIS EVALUACIONES"
+          subtitle="Explora los niveles educativos o accede directamente a tus evaluaciones asignadas"
+          colegio={currentUserData?.institucion || currentUserData?.ugel || "Portal Docente"}
+          badgeTema="Docentes"
+          selectedYear={selectedYear !== "all" ? Number(selectedYear) : Number(currentYear)}
+          selectedMonth={selectedMonth}
+          totalEvaluaciones={evaluacionesPeriodo.length}
+          totalActivas={totalActivas}
+          totalCerradas={totalInactivas}
+          totalGrados={availableGrades.length}
+          variant={bannerConfig.variant}
+          backgroundImage={bannerConfig.backgroundImage}
+          backgroundImageOpacity={bannerConfig.backgroundImageOpacity}
+          customTitle={bannerConfig.customTitle}
+          customSubtitle={bannerConfig.customSubtitle}
+          paletteId={bannerConfig.paletteId}
+          isAuditing={bannerConfig.isAuditing}
+          isSavingVariant={bannerConfig.isSaving}
+          isSavingTexts={bannerConfig.isSavingTexts}
+          isSavingPalette={bannerConfig.isSavingPalette}
+          isUploadingImage={bannerConfig.isUploadingImage}
+          onVariantChange={bannerConfig.setBannerVariant}
+          onUploadBackgroundImage={bannerConfig.uploadBannerImage}
+          onRemoveBackgroundImage={bannerConfig.removeBannerImage}
+          onUpdateTexts={bannerConfig.updateBannerTexts}
+          onResetTexts={bannerConfig.resetBannerTexts}
+          onPaletteChange={bannerConfig.setBannerPalette}
+        />
+      </div>
+
       {/* Selector de navegación: Acceso Rápido vs Explorar por Niveles */}
       <div className={styles.tabsWrapper}>
         <div className={styles.tabsContainer} role="tablist">

@@ -23,6 +23,15 @@ import {
   RiSparklingLine,
 } from 'react-icons/ri';
 import { getMonthName } from '@/fuctions/dates';
+import BannerPaletteControl from '@/components/common/BannerPaletteControl';
+import {
+  DEFAULT_EVALUACIONES_PALETTE_ID,
+  EVALUACIONES_BANNER_ROLE_LABELS,
+  EVALUACIONES_BANNER_ROUTE_KEYS,
+  EvaluacionesBannerRouteKey,
+  EvaluacionesPaletteId,
+  getEvaluacionesColorTheme,
+} from './evaluacionesColorThemes';
 
 export type EvaluacionesBannerVariant = 'compact' | 'expanded';
 
@@ -87,6 +96,19 @@ export interface EvaluacionesHeroBannerProps {
   onResetTexts?: () => Promise<boolean | void>;
   /** Estado de guardado de los textos */
   isSavingTexts?: boolean;
+  /** Paleta cromática seleccionada (11 tonos × 11 tonalidades 50–950) */
+  paletteId?: EvaluacionesPaletteId;
+  /** Callback al cambiar la paleta cromática oficial */
+  onPaletteChange?: (nextPaletteId: EvaluacionesPaletteId) => Promise<void> | void;
+  /** Mapa opcional de paletas por rol para configurar todos los roles desde Admin */
+  rolePalettes?: Partial<Record<EvaluacionesBannerRouteKey, EvaluacionesPaletteId>>;
+  /** Callback al cambiar la paleta de un rol específico */
+  onRolePaletteChange?: (
+    targetRouteKey: EvaluacionesBannerRouteKey,
+    nextPaletteId: EvaluacionesPaletteId
+  ) => Promise<void> | void;
+  /** Estado de guardado de la paleta en Firestore */
+  isSavingPalette?: boolean;
   /** Badge temático opcional sobre el título en la vista expandida (ej: "Panel de Monitoreo") */
   badgeTema?: string;
 
@@ -104,8 +126,10 @@ export interface EvaluacionesHeroBannerProps {
   periodoLabel?: string;
   /** Badges adicionales en la barra contextual superior */
   extraBadges?: React.ReactNode;
-  /** Acciones o controles adicionales (botones, exportación, etc.) */
+  /** Acciones o controles secundarios (barra superior derecha) */
   actions?: React.ReactNode;
+  /** Acción primaria destacada (se ubica junto al bloque principal/KPIs) */
+  primaryAction?: React.ReactNode;
 
   /** Lista dinámica de métricas tipo cápsula o tarjeta */
   metrics?: HeroBannerMetricItem[];
@@ -193,6 +217,11 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
   onUpdateTexts,
   onResetTexts,
   isSavingTexts = false,
+  paletteId = DEFAULT_EVALUACIONES_PALETTE_ID,
+  onPaletteChange,
+  rolePalettes,
+  onRolePaletteChange,
+  isSavingPalette = false,
   badgeTema,
   colegio,
   institucion,
@@ -202,6 +231,7 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
   periodoLabel,
   extraBadges,
   actions,
+  primaryAction,
   metrics,
   totalEvaluaciones,
   totalActivas,
@@ -212,6 +242,7 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
 }) => {
   const institucionNombre = colegio || institucion;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeTheme = useMemo(() => getEvaluacionesColorTheme(paletteId), [paletteId]);
 
   // Textos efectivos (prioridad: personalizado de Firestore > valor por prop > valor por defecto)
   const displayTitle =
@@ -354,31 +385,32 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
 
     return (
       <div
-        className="inline-flex items-center gap-1.5 p-1 bg-black/40 backdrop-blur-md rounded-xl border border-white/20 shadow-xs shrink-0 flex-wrap"
+        className="inline-flex items-center gap-1 p-1 bg-black/35 backdrop-blur-md rounded-xl border border-white/15 shadow-xs shrink-0 flex-wrap"
         role="group"
         aria-label="Control de vista de banner para auditoría"
       >
         {/* Badge de Identificación de Auditor */}
         <div
-          className="inline-flex items-center gap-1 pl-1.5 pr-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 border-r border-white/15"
+          className="inline-flex items-center gap-1 pl-1.5 pr-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 border-r border-white/15"
           title="Modo auditoría: la configuración seleccionada se guardará para todos los usuarios de esta ruta"
         >
           <RiShieldCheckLine className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span className="hidden sm:inline">Auditoría</span>
+          <span className="hidden 2xl:inline">Auditoría</span>
         </div>
 
         {/* Botones de Variante (Compacta / Grande) */}
         {onVariantChange && (
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-0.5">
             <button
               type="button"
               disabled={isSavingVariant || isUploadingImage}
               onClick={() => onVariantChange('compact')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-all duration-150 cursor-pointer ${
                 variant === 'compact'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                  ? 'bg-white shadow-xs font-bold'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
               } ${isSavingVariant ? 'opacity-60 cursor-not-allowed' : ''}`}
+              style={variant === 'compact' ? { color: 'var(--eva-900, #0c367a)' } : undefined}
               title="Vista Compacta: Diseño horizontal de alta densidad"
               aria-pressed={variant === 'compact'}
             >
@@ -390,11 +422,12 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
               type="button"
               disabled={isSavingVariant || isUploadingImage}
               onClick={() => onVariantChange('expanded')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-all duration-150 cursor-pointer ${
                 variant === 'expanded'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                  ? 'bg-white shadow-xs font-bold'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
               } ${isSavingVariant ? 'opacity-60 cursor-not-allowed' : ''}`}
+              style={variant === 'expanded' ? { color: 'var(--eva-900, #0c367a)' } : undefined}
               title="Vista Grande: Diseño hero amplio con tarjetas KPI destacadas"
               aria-pressed={variant === 'expanded'}
             >
@@ -424,11 +457,20 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
               type="button"
               disabled={isUploadingImage || isSavingVariant}
               onClick={() => fileInputRef.current?.click()}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-all duration-150 cursor-pointer ${
                 backgroundImage
-                  ? 'bg-blue-500/25 text-blue-100 border border-blue-400/35 hover:bg-blue-500/35'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                  ? 'border hover:brightness-110'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
               } ${isUploadingImage ? 'opacity-60 cursor-not-allowed' : ''}`}
+              style={
+                backgroundImage
+                  ? {
+                      backgroundColor: 'rgba(var(--eva-500-rgb, 59, 130, 246), 0.25)',
+                      color: 'var(--eva-100, #dbeafe)',
+                      borderColor: 'rgba(var(--eva-300-rgb, 147, 197, 253), 0.35)',
+                    }
+                  : undefined
+              }
               title={
                 backgroundImage
                   ? 'Cambiar imagen de fondo (se comprime a <= 100 KB)'
@@ -438,9 +480,9 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
               {isUploadingImage ? (
                 <RiLoader4Line className="w-3.5 h-3.5 animate-spin text-amber-300" />
               ) : backgroundImage ? (
-                <RiImageEditLine className="w-3.5 h-3.5 text-blue-200" />
+                <RiImageEditLine className="w-3.5 h-3.5" style={{ color: 'var(--eva-200, #bfdbfe)' }} />
               ) : (
-                <RiImageAddLine className="w-3.5 h-3.5 text-blue-200" />
+                <RiImageAddLine className="w-3.5 h-3.5" style={{ color: 'var(--eva-200, #bfdbfe)' }} />
               )}
               <span className="hidden md:inline">
                 {isUploadingImage
@@ -466,31 +508,32 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
           </div>
         )}
 
-        {/* Controles de Textos Personalizados */}
-        {onUpdateTexts && (
-          <div className="inline-flex items-center pl-1 border-l border-white/15">
-            <button
-              type="button"
-              disabled={isUploadingImage || isSavingVariant || isSavingTexts}
-              onClick={handleOpenEditModal}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                customTitle || customSubtitle
-                  ? 'bg-teal-500/25 text-teal-100 border border-teal-400/35 hover:bg-teal-500/35'
-                  : 'text-blue-100/80 hover:text-white hover:bg-white/10'
-              } ${isSavingTexts ? 'opacity-60 cursor-not-allowed' : ''}`}
-              title="Personalizar título y subtítulo institucional del banner"
-              aria-label="Personalizar textos del banner"
-            >
-              {isSavingTexts ? (
-                <RiLoader4Line className="w-3.5 h-3.5 animate-spin text-teal-300" />
-              ) : (
-                <RiEdit2Line className="w-3.5 h-3.5 text-teal-200" />
-              )}
-              <span className="hidden md:inline">
-                {customTitle || customSubtitle ? 'Editar Textos' : 'Textos'}
-              </span>
-            </button>
-          </div>
+        {/* Selector de Paleta Cromática (11 tonos × 11 tonalidades 50–950) */}
+        {(onPaletteChange || onRolePaletteChange) && (
+          <BannerPaletteControl
+            paletteId={paletteId}
+            onPaletteChange={onPaletteChange}
+            roleOptions={
+              rolePalettes && onRolePaletteChange
+                ? EVALUACIONES_BANNER_ROUTE_KEYS.map((key) => ({
+                    key,
+                    label: EVALUACIONES_BANNER_ROLE_LABELS[key],
+                  }))
+                : undefined
+            }
+            defaultRoleKey="admin"
+            rolePalettes={rolePalettes}
+            onRolePaletteChange={
+              onRolePaletteChange
+                ? (targetKey, nextPalette) =>
+                    onRolePaletteChange(
+                      targetKey as EvaluacionesBannerRouteKey,
+                      nextPalette
+                    )
+                : undefined
+            }
+            isSavingPalette={isSavingPalette}
+          />
         )}
       </div>
     );
@@ -514,21 +557,45 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
       >
         <div
           className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden text-slate-800 transition-all"
+          style={activeTheme.cssVars}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Barra superior de acento degradado */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-indigo-600 to-teal-400" />
+          <div
+            className="h-1.5 w-full"
+            style={{
+              background:
+                'linear-gradient(to right, var(--eva-500), var(--eva-600), var(--eva-400))',
+            }}
+          />
 
           {/* Cabecera del Modal */}
           <div className="flex items-start justify-between p-6 pb-4 border-b border-slate-100 bg-slate-50/50">
             <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-blue-500/25 shrink-0">
+              <div
+                className="w-11 h-11 rounded-2xl text-white flex items-center justify-center shadow-md shrink-0"
+                style={{
+                  background:
+                    'linear-gradient(to top right, var(--eva-600), var(--eva-800))',
+                  boxShadow: '0 8px 18px -4px rgba(var(--eva-600-rgb), 0.35)',
+                }}
+              >
                 <RiEdit2Line className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200/60">
-                    <RiSparklingLine className="w-3 h-3 text-blue-600" />
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
+                    style={{
+                      backgroundColor: 'var(--eva-50)',
+                      color: 'var(--eva-700)',
+                      borderColor: 'var(--eva-200)',
+                    }}
+                  >
+                    <RiSparklingLine
+                      className="w-3 h-3"
+                      style={{ color: 'var(--eva-600)' }}
+                    />
                     Configuración Oficial
                   </span>
                 </div>
@@ -555,22 +622,41 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
           {/* Formulario */}
           <form onSubmit={handleSaveTexts} className="p-6 space-y-5">
             {/* Vista Previa en Vivo */}
-            <div className="relative rounded-2xl bg-gradient-to-r from-[#071e4a] via-[#0c367a] to-[#163297] text-white p-4 shadow-xs border border-blue-900/40 overflow-hidden">
+            <div
+              className="relative rounded-2xl text-white p-4 shadow-xs border overflow-hidden"
+              style={{
+                background:
+                  'linear-gradient(to right, var(--eva-950), var(--eva-900), var(--eva-800))',
+                borderColor: 'rgba(var(--eva-700-rgb), 0.45)',
+              }}
+            >
               <div className="absolute inset-0 opacity-[0.06] bg-[radial-gradient(#ffffff_1.5px,transparent_1.5px)] [background-size:16px_16px] pointer-events-none" />
               <div className="relative z-10 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-teal-200/90 mb-1">
+                <div
+                  className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider mb-1"
+                  style={{ color: 'var(--eva-200)' }}
+                >
                   <span className="inline-flex items-center gap-1">
-                    <RiEyeLine className="w-3.5 h-3.5 text-teal-300" />
+                    <RiEyeLine
+                      className="w-3.5 h-3.5"
+                      style={{ color: 'var(--eva-300)' }}
+                    />
                     <span>Vista Previa en Vivo</span>
                   </span>
-                  <span className="text-blue-200/70 font-medium normal-case text-[11px]">
+                  <span
+                    className="font-medium normal-case text-[11px] opacity-80"
+                    style={{ color: 'var(--eva-100)' }}
+                  >
                     Así se verá en pantalla
                   </span>
                 </div>
                 <h3 className="text-base sm:text-lg font-bold tracking-tight text-white line-clamp-1">
                   {tempTitle.trim() || 'GESTIÓN DE EVALUACIONES'}
                 </h3>
-                <p className="text-xs text-blue-100/80 line-clamp-2 leading-relaxed">
+                <p
+                  className="text-xs leading-relaxed line-clamp-2 opacity-85"
+                  style={{ color: 'var(--eva-100)' }}
+                >
                   {tempSubtitle.trim() || 'Supervisión directiva de pruebas diagnósticas y logros de aprendizaje'}
                 </p>
               </div>
@@ -580,7 +666,7 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="banner-modal-title" className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  <RiHeading className="w-3.5 h-3.5 text-colorSegundo" />
+                  <RiHeading className="w-3.5 h-3.5" style={{ color: 'var(--eva-600)' }} />
                   <span>Título Principal</span>
                 </label>
                 <span className="text-[11px] font-medium text-slate-400">
@@ -603,7 +689,7 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="banner-modal-subtitle" className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  <RiFileTextLine className="w-3.5 h-3.5 text-colorSegundo" />
+                  <RiFileTextLine className="w-3.5 h-3.5" style={{ color: 'var(--eva-600)' }} />
                   <span>Subtítulo Descriptivo</span>
                 </label>
                 <span className="text-[11px] font-medium text-slate-400">
@@ -657,7 +743,11 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
                 <button
                   type="submit"
                   disabled={isSavingTexts || (!tempTitle.trim() && !tempSubtitle.trim())}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-colorSegundo hover:bg-colorSegundo/90 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-colorSegundo focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 shadow-md shadow-colorSegundo/25 cursor-pointer"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 shadow-md cursor-pointer hover:brightness-110"
+                  style={{
+                    backgroundColor: 'var(--eva-600)',
+                    boxShadow: '0 8px 18px -4px rgba(var(--eva-600-rgb), 0.35)',
+                  }}
                 >
                   {isSavingTexts ? (
                     <>
@@ -698,7 +788,14 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
     return (
       <div
         role="banner"
-        className={`relative rounded-2xl bg-gradient-to-r from-[#071e4a] via-[#0c367a] to-[#163297] text-white px-4 py-3 sm:px-5 sm:py-3.5 shadow-lg border border-blue-900/40 transition-all duration-300 overflow-hidden ${className}`}
+        data-palette={activeTheme.id}
+        style={{
+          ...activeTheme.cssVars,
+          background:
+            'linear-gradient(to right, var(--eva-950), var(--eva-900), var(--eva-800))',
+          borderColor: 'rgba(var(--eva-700-rgb), 0.45)',
+        }}
+        className={`relative rounded-2xl text-white px-4 py-3 sm:px-5 sm:py-3.5 shadow-lg border transition-all duration-300 overflow-hidden ${className}`}
       >
         {/* Capa de efectos decorativos y fondo */}
         <div
@@ -720,32 +817,49 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
           {/* Overlay Protector de Contraste (WCAG AA) */}
           {backgroundImage && (
             <div
-              className="absolute inset-0 bg-gradient-to-r from-[#071e4a]/90 via-[#0c367a]/85 to-[#163297]/90 pointer-events-none"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(to right, rgba(var(--eva-950-rgb), 0.90), rgba(var(--eva-900-rgb), 0.85), rgba(var(--eva-800-rgb), 0.90))',
+              }}
               aria-hidden="true"
             />
           )}
 
           <div className="absolute inset-0 opacity-[0.05] bg-[radial-gradient(#ffffff_1.5px,transparent_1.5px)] [background-size:16px_16px]" />
-          <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-blue-400/15 blur-2xl" />
+          <div
+            className="absolute -right-12 -top-12 w-48 h-48 rounded-full blur-2xl"
+            style={{ backgroundColor: 'rgba(var(--eva-400-rgb), 0.18)' }}
+          />
         </div>
 
-        <div className="relative z-10 flex flex-col gap-2 sm:gap-2.5">
-          {/* Fila 1 (Superior): Badges Institucionales, Controles de Auditoría y Contexto */}
+        <div className="relative z-10 flex flex-col gap-2.5 sm:gap-3">
+          {/* Fila 1 (Superior): Contexto Institucional (izq) + Configuración y Apariencia (der) */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {textoPeriodo && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-                  <RiCalendarLine className="w-3 h-3 text-teal-200" />
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs whitespace-nowrap"
+                  style={{ color: 'var(--eva-100)' }}
+                >
+                  <RiCalendarLine
+                    className="w-3 h-3 shrink-0"
+                    style={{ color: 'var(--eva-300)' }}
+                  />
                   <span>{textoPeriodo}</span>
                 </span>
               )}
 
               {institucionNombre && (
                 <span
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs max-w-[320px] truncate"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs max-w-[260px] truncate"
+                  style={{ color: 'var(--eva-100)' }}
                   title={institucionNombre}
                 >
-                  <InstitucionIcon className="w-3 h-3 text-purple-200 shrink-0" />
+                  <InstitucionIcon
+                    className="w-3 h-3 shrink-0"
+                    style={{ color: 'var(--eva-200)' }}
+                  />
                   <span className="truncate">{institucionNombre}</span>
                 </span>
               )}
@@ -753,16 +867,18 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
               {extraBadges}
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              {renderAuditControls()}
-              {actions}
-            </div>
+            {(actions || isAuditing || showVariantSwitch) && (
+              <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                {actions}
+                {renderAuditControls()}
+              </div>
+            )}
           </div>
 
-          {/* Fila 2 (Principal): Título (izq) y Micro-Cápsulas de Métricas (der) */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1 sm:pt-1.5 border-t border-white/10">
-            <div className="min-w-0 flex-1 pr-0 lg:pr-4">
-              <div className="flex items-center gap-2">
+          {/* Fila 2 (Principal): Identidad con lápiz inline (izq) + KPIs unificados y Acción Primaria (der) */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-2.5 border-t border-white/12">
+            <div className="min-w-0 flex-1 pr-0 xl:pr-4">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <h1 className="text-base sm:text-lg lg:text-xl font-bold tracking-tight text-white leading-snug drop-shadow-2xs">
                   {displayTitle}
                 </h1>
@@ -770,55 +886,97 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenEditModal}
-                    className="p-1 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                    title="Personalizar título y subtítulo"
-                    aria-label="Editar título y subtítulo"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-lg text-white/70 hover:text-white bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    title="Editar título y subtítulo del banner"
+                    aria-label="Personalizar textos del banner"
                   >
-                    <RiEdit2Line className="w-3.5 h-3.5 text-teal-200" />
+                    {isSavingTexts ? (
+                      <RiLoader4Line
+                        className="w-3.5 h-3.5 animate-spin"
+                        style={{ color: 'var(--eva-200)' }}
+                      />
+                    ) : (
+                      <RiEdit2Line
+                        className="w-3.5 h-3.5"
+                        style={{ color: 'var(--eva-200)' }}
+                      />
+                    )}
                   </button>
                 )}
               </div>
               {displaySubtitle && (
-                <p className="text-xs text-blue-100/75 leading-tight mt-0.5">
+                <p
+                  className="text-xs leading-snug mt-0.5 opacity-85"
+                  style={{ color: 'var(--eva-100)' }}
+                >
                   {displaySubtitle}
                 </p>
               )}
             </div>
 
-            {activeMetrics.length > 0 && (
-              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
-                {activeMetrics.map((metrica, idx) => {
-                  const Icon = metrica.icon;
-                  const theme =
-                    COLOR_THEMES[metrica.colorTheme || 'blue'] ||
-                    COLOR_THEMES.blue;
+            {(activeMetrics.length > 0 || primaryAction) && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between xl:justify-end gap-2.5 shrink-0">
+                {activeMetrics.length > 0 && (
+                  <div className="grid grid-cols-2 sm:inline-flex sm:items-stretch bg-white/10 backdrop-blur-md rounded-xl border border-white/15 divide-y sm:divide-y-0 sm:divide-x divide-white/10 shadow-2xs overflow-hidden">
+                    {activeMetrics.map((metrica, idx) => {
+                      const Icon = metrica.icon;
+                      const useDynamicPrimary = idx === 0 && (!metrica.colorTheme || metrica.colorTheme === 'blue');
+                      const theme =
+                        COLOR_THEMES[metrica.colorTheme || 'blue'] ||
+                        COLOR_THEMES.blue;
 
-                  return (
-                    <div
-                      key={metrica.id || `${metrica.label}-${idx}`}
-                      className="bg-white/10 backdrop-blur-md rounded-xl px-2.5 py-1.5 border border-white/15 flex items-center gap-2 shadow-2xs"
-                      title={metrica.tooltip}
-                    >
-                      {Icon && (
+                      return (
                         <div
-                          className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 ${theme.iconBg}`}
+                          key={metrica.id || `${metrica.label}-${idx}`}
+                          className="px-2.5 sm:px-3 py-1.5 flex items-center gap-2 hover:bg-white/5 transition-colors"
+                          title={metrica.tooltip}
                         >
-                          <Icon className="w-3.5 h-3.5" />
+                          {Icon && (
+                            <div
+                              className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 ${
+                                useDynamicPrimary ? '' : theme.iconBg
+                              }`}
+                              style={
+                                useDynamicPrimary
+                                  ? {
+                                      backgroundColor: 'rgba(var(--eva-400-rgb), 0.22)',
+                                      borderColor: 'rgba(var(--eva-300-rgb), 0.35)',
+                                      color: 'var(--eva-200)',
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <span
+                              className={`block text-[10px] uppercase tracking-wider font-semibold leading-none ${
+                                useDynamicPrimary ? '' : theme.labelColor
+                              }`}
+                              style={
+                                useDynamicPrimary
+                                  ? { color: 'var(--eva-200)', opacity: 0.9 }
+                                  : undefined
+                              }
+                            >
+                              {metrica.label}
+                            </span>
+                            <span className="text-xs sm:text-sm font-bold text-white tracking-tight leading-tight mt-0.5 block">
+                              {metrica.value}
+                            </span>
+                          </div>
                         </div>
-                      )}
-                      <div className="min-w-0">
-                        <span
-                          className={`block text-[10px] uppercase tracking-wider font-semibold leading-none ${theme.labelColor}`}
-                        >
-                          {metrica.label}
-                        </span>
-                        <span className="text-xs sm:text-sm font-bold text-white tracking-tight leading-tight mt-0.5 block">
-                          {metrica.value}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                )}
+
+                {primaryAction && (
+                  <div className="flex items-center shrink-0">
+                    {primaryAction}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -834,7 +992,14 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
   return (
     <div
       role="banner"
-      className={`relative rounded-3xl bg-gradient-to-br from-[#05173c] via-[#0a2e6b] to-[#143694] text-white p-5 sm:p-7 lg:p-8 shadow-xl border border-blue-800/40 transition-all duration-300 overflow-hidden ${className}`}
+      data-palette={activeTheme.id}
+      style={{
+        ...activeTheme.cssVars,
+        background:
+          'linear-gradient(135deg, var(--eva-950), var(--eva-900), var(--eva-700))',
+        borderColor: 'rgba(var(--eva-700-rgb), 0.45)',
+      }}
+      className={`relative rounded-3xl text-white p-5 sm:p-7 lg:p-8 shadow-xl border transition-all duration-300 overflow-hidden ${className}`}
     >
       {/* Capa de efectos decorativos luminosos inmersivos y fondo */}
       <div
@@ -856,14 +1021,24 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
         {/* Overlay Protector de Contraste para garantizar legibilidad WCAG AA */}
         {backgroundImage && (
           <div
-            className="absolute inset-0 bg-gradient-to-br from-[#05173c]/92 via-[#0a2e6b]/85 to-[#143694]/88 pointer-events-none"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(var(--eva-950-rgb), 0.92), rgba(var(--eva-900-rgb), 0.85), rgba(var(--eva-800-rgb), 0.88))',
+            }}
             aria-hidden="true"
           />
         )}
 
         <div className="absolute inset-0 opacity-[0.06] bg-[radial-gradient(#ffffff_1.5px,transparent_1.5px)] [background-size:20px_20px]" />
-        <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-blue-400/20 blur-3xl" />
-        <div className="absolute -left-16 -bottom-16 w-72 h-72 rounded-full bg-indigo-500/15 blur-3xl" />
+        <div
+          className="absolute -right-16 -top-16 w-80 h-80 rounded-full blur-3xl"
+          style={{ backgroundColor: 'rgba(var(--eva-400-rgb), 0.22)' }}
+        />
+        <div
+          className="absolute -left-16 -bottom-16 w-72 h-72 rounded-full blur-3xl"
+          style={{ backgroundColor: 'rgba(var(--eva-500-rgb), 0.16)' }}
+        />
       </div>
 
       <div className="relative z-10 flex flex-col gap-5 sm:gap-6">
@@ -871,18 +1046,28 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {textoPeriodo && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs">
-                <RiCalendarLine className="w-3.5 h-3.5 text-teal-200" />
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs"
+                style={{ color: 'var(--eva-100)' }}
+              >
+                <RiCalendarLine
+                  className="w-3.5 h-3.5"
+                  style={{ color: 'var(--eva-300)' }}
+                />
                 <span>{textoPeriodo}</span>
               </span>
             )}
 
             {institucionNombre && (
               <span
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 text-blue-100 shadow-2xs max-w-[360px] truncate"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/15 shadow-2xs max-w-[360px] truncate"
+                style={{ color: 'var(--eva-100)' }}
                 title={institucionNombre}
               >
-                <InstitucionIcon className="w-3.5 h-3.5 text-purple-200 shrink-0" />
+                <InstitucionIcon
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--eva-200)' }}
+                />
                 <span className="truncate">{institucionNombre}</span>
               </span>
             )}
@@ -890,21 +1075,30 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
             {extraBadges}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {renderAuditControls()}
-            {actions}
-          </div>
+          {(actions || isAuditing || showVariantSwitch) && (
+            <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+              {actions}
+              {renderAuditControls()}
+            </div>
+          )}
         </div>
 
-        {/* Fila 2: Bloque de Identidad y Presentación Institucional */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Fila 2: Bloque de Identidad y Presentación Institucional + Acción Primaria */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
             {badgeTema && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-200 border border-blue-400/30 mb-2.5">
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border mb-2.5"
+                style={{
+                  backgroundColor: 'rgba(var(--eva-500-rgb), 0.22)',
+                  color: 'var(--eva-200)',
+                  borderColor: 'rgba(var(--eva-400-rgb), 0.35)',
+                }}
+              >
                 {badgeTema}
               </span>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-white leading-tight drop-shadow-sm">
                 {displayTitle}
               </h1>
@@ -912,20 +1106,39 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenEditModal}
-                  className="p-1 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  title="Personalizar título y subtítulo"
-                  aria-label="Editar título y subtítulo"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-white/70 hover:text-white bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/25 transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  title="Editar título y subtítulo del banner"
+                  aria-label="Personalizar textos del banner"
                 >
-                  <RiEdit2Line className="w-4 h-4 text-teal-200" />
+                  {isSavingTexts ? (
+                    <RiLoader4Line
+                      className="w-4 h-4 animate-spin"
+                      style={{ color: 'var(--eva-200)' }}
+                    />
+                  ) : (
+                    <RiEdit2Line
+                      className="w-4 h-4"
+                      style={{ color: 'var(--eva-200)' }}
+                    />
+                  )}
                 </button>
               )}
             </div>
             {displaySubtitle && (
-              <p className="text-xs sm:text-sm text-blue-100/80 leading-relaxed mt-2 max-w-2xl">
+              <p
+                className="text-xs sm:text-sm leading-relaxed mt-2 max-w-2xl opacity-85"
+                style={{ color: 'var(--eva-100)' }}
+              >
                 {displaySubtitle}
               </p>
             )}
           </div>
+
+          {primaryAction && (
+            <div className="flex items-center shrink-0">
+              {primaryAction}
+            </div>
+          )}
         </div>
 
         {/* Fila 3: Grilla de Tarjetas KPI Destacadas (Vista Grande) */}
@@ -933,19 +1146,33 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 pt-4 sm:pt-5 border-t border-white/15">
             {activeMetrics.map((metrica, idx) => {
               const Icon = metrica.icon;
+              const useDynamicPrimary = idx === 0 && (!metrica.colorTheme || metrica.colorTheme === 'blue');
               const theme =
                 COLOR_THEMES[metrica.colorTheme || 'blue'] || COLOR_THEMES.blue;
 
               return (
                 <div
                   key={metrica.id || `${metrica.label}-${idx}`}
-                  className={`relative bg-white/10 hover:bg-white/15 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/15 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 group ${theme.cardBorder}`}
+                  className={`relative bg-white/10 hover:bg-white/15 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/15 transition-all duration-200 shadow-xs hover:shadow-md hover:-translate-y-0.5 group ${
+                    useDynamicPrimary ? '' : theme.cardBorder
+                  }`}
                   title={metrica.tooltip}
                 >
                   <div className="flex items-center justify-between gap-2 mb-3">
                     {Icon && (
                       <div
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform duration-200 ${theme.iconBg}`}
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform duration-200 ${
+                          useDynamicPrimary ? '' : theme.iconBg
+                        }`}
+                        style={
+                          useDynamicPrimary
+                            ? {
+                                backgroundColor: 'rgba(var(--eva-400-rgb), 0.22)',
+                                borderColor: 'rgba(var(--eva-300-rgb), 0.35)',
+                                color: 'var(--eva-200)',
+                              }
+                            : undefined
+                        }
                       >
                         <Icon className="w-5 h-5" />
                       </div>
@@ -953,7 +1180,18 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
 
                     {metrica.badgeText && (
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${theme.badgeBg}`}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                          useDynamicPrimary ? '' : theme.badgeBg
+                        }`}
+                        style={
+                          useDynamicPrimary
+                            ? {
+                                backgroundColor: 'rgba(var(--eva-400-rgb), 0.16)',
+                                borderColor: 'rgba(var(--eva-300-rgb), 0.3)',
+                                color: 'var(--eva-200)',
+                              }
+                            : undefined
+                        }
                       >
                         {metrica.badgeText}
                       </span>
@@ -962,7 +1200,14 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
 
                   <div>
                     <span
-                      className={`block text-[11px] uppercase tracking-wider font-bold ${theme.labelColor}`}
+                      className={`block text-[11px] uppercase tracking-wider font-bold ${
+                        useDynamicPrimary ? '' : theme.labelColor
+                      }`}
+                      style={
+                        useDynamicPrimary
+                          ? { color: 'var(--eva-200)', opacity: 0.9 }
+                          : undefined
+                      }
                     >
                       {metrica.label}
                     </span>
@@ -970,7 +1215,10 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
                       {metrica.value}
                     </span>
                     {metrica.helperText && (
-                      <span className="block text-[11px] text-blue-100/70 line-clamp-1 mt-1.5 font-medium">
+                      <span
+                        className="block text-[11px] line-clamp-1 mt-1.5 font-medium opacity-75"
+                        style={{ color: 'var(--eva-100)' }}
+                      >
                         {metrica.helperText}
                       </span>
                     )}

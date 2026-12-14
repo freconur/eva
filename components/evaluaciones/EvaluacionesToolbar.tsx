@@ -286,7 +286,7 @@ const EvaluacionesToolbar = ({
       {/* Barra de Filtros Segmentada Modular (Patrón oficial de Directores y Especialistas) */}
       <SegmentedFilterBar
         title="Filtrar por"
-        className="w-full xl:w-auto xl:flex-1 min-w-0"
+        className={`w-full min-[1367px]:w-auto min-[1367px]:flex-1 min-w-0 ${styles.toolbarFilterBar}`}
         filters={filters}
         onReset={handleResetFilters}
         showReset={hasActiveFilters}
