@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { InicioBienvenida } from '../InicioBienvenida';
-import { buildCustomInicioPalette, INICIO_PALETTES } from '../inicioPalettes';
+import { buildCustomInicioPalette, getInicioPalette } from '../inicioPalettes';
+import { EVALUACIONES_COLOR_THEMES } from '@/components/evaluaciones/evaluacionesColorThemes';
 import { DEFAULT_WELCOME_MESSAGES_BY_ROLE } from '../inicioWelcomeMessages';
 
 const mockSetDoc = jest.fn().mockResolvedValue(undefined);
@@ -164,13 +165,16 @@ describe('InicioBienvenida (/inicio)', () => {
 
       const { unmount } = render(<InicioBienvenida />);
 
+      const defaultPalette = getInicioPalette('blue');
       const heroTitle = screen.getByText('Hola, María Elena Quispe Mamani');
       expect(heroTitle).toBeInTheDocument();
-      expect(heroTitle).toHaveStyle({ color: INICIO_PALETTES[0].cardSurfaceHex });
+      expect(heroTitle).toHaveStyle({ color: defaultPalette.cardSurfaceHex });
       const misDatosLink = screen.getByRole('link', { name: /Ir a Mis datos/i });
       expect(misDatosLink).toHaveAttribute('href', '/mi-cuenta');
-      expect(misDatosLink).toHaveClass('bg-blue-700');
-      expect(screen.getByTestId('inicio-backdrop')).toHaveStyle({ backgroundColor: '#effbfe' });
+      expect(misDatosLink).toHaveStyle({ backgroundColor: defaultPalette.btnBgHex });
+      expect(screen.getByTestId('inicio-backdrop')).toHaveStyle({
+        backgroundColor: defaultPalette.pageBgHex,
+      });
       const topBanner = screen.getByTestId('inicio-top-banner-bg');
       expect(topBanner.querySelector('img')).toHaveAttribute('src', '/picture-welcome.webp');
       expect(screen.getByTestId('inicio-ugel-badge')).toHaveTextContent(roleCase.expectedUgel);
@@ -187,9 +191,8 @@ describe('InicioBienvenida (/inicio)', () => {
     }
   });
 
-  it('expone una paleta de 10 colores y permite al rol Admin/DREP cambiarla y guardarla en Firestore', async () => {
-    expect(INICIO_PALETTES).toHaveLength(10);
-    expect(new Set(INICIO_PALETTES.map((p) => p.ugelBarHex)).size).toBe(10);
+  it('expone la paleta cromática de 11 temas por rol y permite al rol Admin/DREP guardarla en Firestore', async () => {
+    expect(EVALUACIONES_COLOR_THEMES).toHaveLength(11);
 
     // Un docente no debe ver el botón de configuración de paleta
     mockCurrentUserData.rol = 3;
@@ -198,26 +201,29 @@ describe('InicioBienvenida (/inicio)', () => {
     expect(screen.queryByRole('button', { name: /paleta/i })).not.toBeInTheDocument();
     unmountDocente();
 
-    // Admin / DREP sí puede abrir la paleta de 10 colores y seleccionar una
+    // Admin / DREP sí puede abrir la paleta de 11 tonos y configurar cada rol
     mockCurrentUserData.rol = 4;
     mockCurrentUserData.perfil = { rol: 4, nombre: 'Especialista DREP' };
     render(<InicioBienvenida />);
 
-    const paletteBtn = screen.getByRole('button', { name: /paleta/i });
+    const paletteBtn = screen.getByRole('button', { name: /Cambiar paleta cromática/i });
     fireEvent.click(paletteBtn);
 
     const paletteDialog = screen.getByRole('dialog', {
-      name: /Selector de paleta de colores de inicio/i,
+      name: /Selector de paleta cromática de 11 tonalidades/i,
     });
-    expect(paletteDialog).toHaveClass('fixed', 'inset-x-3', 'sm:absolute', 'sm:left-0');
-    expect(screen.getByText('Paletas de color (10)')).toBeInTheDocument();
-    const tealOption = screen.getByRole('button', { name: /Teal Territorial/i });
-    fireEvent.click(tealOption);
+    expect(paletteDialog).toBeInTheDocument();
+    expect(screen.getByText('11 tonos')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('palette-role-tab-docente'));
+    fireEvent.click(screen.getByTestId('palette-option-teal'));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
         expect.objectContaining({ path: 'configuraciones/inicio_bienvenida' }),
-        expect.objectContaining({ paletteId: 'teal-territorial' }),
+        expect.objectContaining({
+          paletteIds: { docente: 'teal' },
+        }),
         { merge: true }
       );
     });
@@ -425,12 +431,12 @@ describe('InicioBienvenida (/inicio)', () => {
     );
   });
 
-  it('permite seleccionar y aplicar un color personalizado con vista previa en vivo y persistencia en Firestore', async () => {
+  it('permite seleccionar y aplicar un color personalizado por rol con vista previa en vivo y persistencia en Firestore', async () => {
     mockCurrentUserData.rol = 4;
     mockCurrentUserData.perfil = { rol: 4, nombre: 'Especialista DREP' };
-    render(<InicioBienvenida />);
+    const { unmount: unmountAdmin } = render(<InicioBienvenida />);
 
-    fireEvent.click(screen.getByRole('button', { name: /paleta/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Cambiar paleta cromática/i }));
 
     const hexInput = screen.getByLabelText('Código hexadecimal personalizado');
     fireEvent.change(hexInput, { target: { value: '#1a8b5d' } });
@@ -443,17 +449,145 @@ describe('InicioBienvenida (/inicio)', () => {
       color: expectedCustom.cardSurfaceHex,
     });
 
-    fireEvent.click(screen.getByTestId('inicio-apply-custom-color-btn'));
+    fireEvent.click(screen.getByTestId('palette-apply-custom-color-btn'));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
         expect.objectContaining({ path: 'configuraciones/inicio_bienvenida' }),
         expect.objectContaining({
-          paletteId: 'custom',
-          customColor: '#1a8b5d',
+          paletteIds: { admin: 'custom' },
+          customColors: { admin: '#1a8b5d' },
         }),
         { merge: true }
       );
     });
+
+    // Configurar un color distinto para Director
+    mockSetDoc.mockClear();
+    fireEvent.click(screen.getByTestId('palette-role-tab-director'));
+    fireEvent.change(screen.getByLabelText('Código hexadecimal personalizado'), {
+      target: { value: '#e11d48' },
+    });
+    fireEvent.click(screen.getByTestId('palette-apply-custom-color-btn'));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'configuraciones/inicio_bienvenida' }),
+        expect.objectContaining({
+          paletteIds: { director: 'custom' },
+          customColors: { director: '#e11d48' },
+        }),
+        { merge: true }
+      );
+    });
+    unmountAdmin();
+
+    // Un Director recibe su paleta personalizada mientras un Docente conserva la suya
+    mockCurrentUserData.rol = 2;
+    mockCurrentUserData.perfil = { rol: 2, nombre: 'Director' };
+    render(<InicioBienvenida />);
+    act(() => {
+      snapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          paletteId: 'blue',
+          paletteIds: {
+            admin: 'custom',
+            director: 'custom',
+            docente: 'emerald',
+          },
+          customColors: {
+            admin: '#1a8b5d',
+            director: '#e11d48',
+          },
+        }),
+      });
+    });
+
+    const expectedDirector = buildCustomInicioPalette('#e11d48');
+    expect(screen.getByTestId('inicio-backdrop')).toHaveStyle({
+      backgroundColor: expectedDirector.pageBgHex,
+    });
+  });
+
+  it('permite aplicar negrita (**texto**) y negrita con color ([[texto]]) desde el modal con vista previa y renderizado en /inicio', async () => {
+    mockCurrentUserData.rol = 4;
+    mockCurrentUserData.perfil = { rol: 4, nombre: 'Especialista DREP' };
+    const { unmount } = render(<InicioBienvenida />);
+
+    fireEvent.click(screen.getByTestId('inicio-edit-welcome-btn'));
+    fireEvent.click(screen.getByRole('tab', { name: /Docente/i }));
+
+    const textarea = screen.getByLabelText(/Mensaje para Docente/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, {
+      target: {
+        value: 'Bienvenido a nuestra comunidad pedagógica de aprendizaje.',
+      },
+    });
+
+    // Seleccionar "comunidad pedagógica" y pulsar botón Negrita
+    textarea.setSelectionRange(21, 41);
+    fireEvent.click(screen.getByTestId('inicio-format-bold-btn'));
+    expect(textarea.value).toBe(
+      'Bienvenido a nuestra **comunidad pedagógica** de aprendizaje.'
+    );
+
+    // Seleccionar "aprendizaje" y aplicar Negrita con color
+    const startIdx = textarea.value.indexOf('aprendizaje');
+    textarea.setSelectionRange(startIdx, startIdx + 'aprendizaje'.length);
+    fireEvent.click(screen.getByTestId('inicio-format-accent-btn'));
+    expect(textarea.value).toBe(
+      'Bienvenido a nuestra **comunidad pedagógica** de [[aprendizaje]].'
+    );
+
+    // Vista previa en vivo dentro del modal renderiza <strong> sin marcadores crudos
+    const preview = screen.getByTestId('inicio-welcome-live-preview');
+    expect(preview).toHaveTextContent(
+      'Bienvenido a nuestra comunidad pedagógica de aprendizaje.'
+    );
+    const previewStrongs = preview.querySelectorAll('strong');
+    expect(previewStrongs).toHaveLength(2);
+    expect(previewStrongs[0]).toHaveTextContent('comunidad pedagógica');
+    expect(previewStrongs[1]).toHaveTextContent('aprendizaje');
+
+    // Guardar y verificar persistencia
+    fireEvent.click(screen.getByRole('button', { name: /Guardar mensajes/i }));
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'configuraciones/inicio_bienvenida' }),
+        expect.objectContaining({
+          welcomeMessages: expect.objectContaining({
+            docente: 'Bienvenido a nuestra **comunidad pedagógica** de [[aprendizaje]].',
+          }),
+        }),
+        { merge: true }
+      );
+    });
+    unmount();
+
+    // Renderizar como Docente y verificar el formato en /inicio
+    mockCurrentUserData.rol = 3;
+    mockCurrentUserData.perfil = { rol: 3, nombre: 'Docente' };
+    render(<InicioBienvenida />);
+    act(() => {
+      snapshotCallback?.({
+        exists: () => true,
+        data: () => ({
+          paletteId: 'blue',
+          welcomeMessages: {
+            docente: 'Bienvenido a nuestra **comunidad pedagógica** de [[aprendizaje]].',
+          },
+        }),
+      });
+    });
+
+    const msgEl = screen.getByTestId('inicio-welcome-message');
+    expect(msgEl).toHaveTextContent(
+      'Bienvenido a nuestra comunidad pedagógica de aprendizaje.'
+    );
+    const renderedStrongs = msgEl.querySelectorAll('strong');
+    expect(renderedStrongs).toHaveLength(2);
+    expect(renderedStrongs[0]).toHaveTextContent('comunidad pedagógica');
+    expect(renderedStrongs[1]).toHaveTextContent('aprendizaje');
   });
 });

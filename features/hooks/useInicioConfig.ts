@@ -8,21 +8,58 @@ import {
   DEFAULT_CUSTOM_INICIO_COLOR,
   DEFAULT_INICIO_PALETTE_ID,
   getInicioPalette,
-  INICIO_PALETTES,
   isValidInicioHexColor,
   normalizeInicioHexColor,
+  normalizeInicioPaletteSelection,
 } from '@/components/inicio/inicioPalettes';
 import {
+  INICIO_WELCOME_ROLES,
   InicioRoleKey,
   normalizeWelcomeMessages,
+  resolveInicioRoleKey,
   WelcomeMessagesByRole,
 } from '@/components/inicio/inicioWelcomeMessages';
 
 const INICIO_CONFIG_COLLECTION = 'configuraciones';
 const INICIO_CONFIG_DOC_ID = 'inicio_bienvenida';
-const INICIO_PALETTE_STORAGE_KEY = 'eva_inicio_palette_id';
-const INICIO_CUSTOM_COLOR_STORAGE_KEY = 'eva_inicio_custom_color';
+const INICIO_PALETTES_BY_ROLE_STORAGE_KEY = 'eva_inicio_palette_ids_by_role';
+const INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY = 'eva_inicio_custom_colors_by_role';
 const INICIO_WELCOME_STORAGE_KEY = 'eva_inicio_welcome_messages';
+
+const INICIO_ROLE_KEYS: InicioRoleKey[] = INICIO_WELCOME_ROLES.map((r) => r.key);
+
+const buildDefaultRoleMap = (fallback: string): Record<InicioRoleKey, string> => ({
+  admin: fallback,
+  especialista: fallback,
+  director: fallback,
+  docente: fallback,
+  regional: fallback,
+});
+
+const readCachedRoleMap = (
+  storageKey: string,
+  fallback: string,
+  validator?: (v: string) => boolean
+): Record<InicioRoleKey, string> => {
+  const defaults = buildDefaultRoleMap(fallback);
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    const result = { ...defaults };
+    INICIO_ROLE_KEYS.forEach((role) => {
+      const val = parsed[role];
+      if (typeof val === 'string' && val.trim() && (!validator || validator(val))) {
+        result[role] = val.trim();
+      }
+    });
+    return result;
+  } catch {
+    return defaults;
+  }
+};
 
 const serializeWelcomeMessages = (
   messages: WelcomeMessagesByRole
@@ -36,25 +73,27 @@ const serializeWelcomeMessages = (
 
 export const useInicioConfig = () => {
   const { currentUserData } = useGlobalContext();
-  const [paletteId, setPaletteId] = useState<string>(() => {
-    if (typeof window === 'undefined') return DEFAULT_INICIO_PALETTE_ID;
-    try {
-      return window.localStorage.getItem(INICIO_PALETTE_STORAGE_KEY) || DEFAULT_INICIO_PALETTE_ID;
-    } catch {
-      return DEFAULT_INICIO_PALETTE_ID;
-    }
-  });
-  const [customColor, setCustomColor] = useState<string>(() => {
-    if (typeof window === 'undefined') return DEFAULT_CUSTOM_INICIO_COLOR;
-    try {
-      const cached = window.localStorage.getItem(INICIO_CUSTOM_COLOR_STORAGE_KEY);
-      return isValidInicioHexColor(cached || undefined)
-        ? normalizeInicioHexColor(cached || undefined)
-        : DEFAULT_CUSTOM_INICIO_COLOR;
-    } catch {
-      return DEFAULT_CUSTOM_INICIO_COLOR;
-    }
-  });
+
+  const rolRaw =
+    currentUserData?.perfil?.rol !== undefined
+      ? currentUserData.perfil.rol
+      : currentUserData?.rol;
+  const rolNum =
+    rolRaw !== undefined && rolRaw !== null && !Number.isNaN(Number(rolRaw))
+      ? Number(rolRaw)
+      : undefined;
+  const roleKey = resolveInicioRoleKey(rolNum);
+
+  const [paletteIds, setPaletteIds] = useState<Record<InicioRoleKey, string>>(() =>
+    readCachedRoleMap(INICIO_PALETTES_BY_ROLE_STORAGE_KEY, DEFAULT_INICIO_PALETTE_ID)
+  );
+  const [customColors, setCustomColors] = useState<Record<InicioRoleKey, string>>(() =>
+    readCachedRoleMap(
+      INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY,
+      DEFAULT_CUSTOM_INICIO_COLOR,
+      isValidInicioHexColor
+    )
+  );
   const [welcomeMessages, setWelcomeMessages] = useState<WelcomeMessagesByRole>(() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -78,31 +117,59 @@ export const useInicioConfig = () => {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          const remotePaletteId =
+          const legacyPaletteRaw =
             typeof data?.paletteId === 'string' && data.paletteId.trim()
               ? data.paletteId.trim()
               : DEFAULT_INICIO_PALETTE_ID;
-          const isValid =
-            remotePaletteId === CUSTOM_INICIO_PALETTE_ID ||
-            INICIO_PALETTES.some((p) => p.id === remotePaletteId);
-          const resolvedId = isValid ? remotePaletteId : DEFAULT_INICIO_PALETTE_ID;
-          setPaletteId(resolvedId);
+          const legacyCustomColor = isValidInicioHexColor(data?.customColor)
+            ? normalizeInicioHexColor(data.customColor)
+            : DEFAULT_CUSTOM_INICIO_COLOR;
 
-          if (isValidInicioHexColor(data?.customColor)) {
-            const resolvedCustom = normalizeInicioHexColor(data.customColor);
-            setCustomColor(resolvedCustom);
-            try {
-              window.localStorage.setItem(INICIO_CUSTOM_COLOR_STORAGE_KEY, resolvedCustom);
-            } catch {
-              // Ignorar si localStorage no está disponible
-            }
-          }
+          const remotePaletteIds =
+            data?.paletteIds && typeof data.paletteIds === 'object'
+              ? (data.paletteIds as Record<string, unknown>)
+              : null;
+          const remoteCustomColors =
+            data?.customColors && typeof data.customColors === 'object'
+              ? (data.customColors as Record<string, unknown>)
+              : null;
+
+          const nextPaletteIds = {} as Record<InicioRoleKey, string>;
+          const nextCustomColors = {} as Record<InicioRoleKey, string>;
+
+          INICIO_ROLE_KEYS.forEach((targetRole) => {
+            const rawRolePalette = remotePaletteIds?.[targetRole];
+            const rawPalette =
+              typeof rawRolePalette === 'string' && rawRolePalette.trim()
+                ? rawRolePalette.trim()
+                : legacyPaletteRaw;
+            const rawRoleColor = remoteCustomColors?.[targetRole];
+            const normalized = normalizeInicioPaletteSelection(
+              rawPalette,
+              typeof rawRoleColor === 'string' ? rawRoleColor : legacyCustomColor
+            );
+            nextPaletteIds[targetRole] = normalized.paletteId;
+            nextCustomColors[targetRole] =
+              typeof rawRoleColor === 'string' && isValidInicioHexColor(rawRoleColor)
+                ? normalizeInicioHexColor(rawRoleColor)
+                : normalized.customColor || legacyCustomColor;
+          });
+
+          setPaletteIds(nextPaletteIds);
+          setCustomColors(nextCustomColors);
 
           const normalizedWelcome = normalizeWelcomeMessages(data?.welcomeMessages);
           setWelcomeMessages(normalizedWelcome);
 
           try {
-            window.localStorage.setItem(INICIO_PALETTE_STORAGE_KEY, resolvedId);
+            window.localStorage.setItem(
+              INICIO_PALETTES_BY_ROLE_STORAGE_KEY,
+              JSON.stringify(nextPaletteIds)
+            );
+            window.localStorage.setItem(
+              INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY,
+              JSON.stringify(nextCustomColors)
+            );
             window.localStorage.setItem(
               INICIO_WELCOME_STORAGE_KEY,
               JSON.stringify(normalizedWelcome)
@@ -122,18 +189,26 @@ export const useInicioConfig = () => {
     return () => unsub();
   }, []);
 
-  const savePaletteId = useCallback(
-    async (nextPaletteId: string): Promise<boolean> => {
-      const trimmed = nextPaletteId.trim();
-      const isValid =
-        trimmed === CUSTOM_INICIO_PALETTE_ID ||
-        INICIO_PALETTES.some((p) => p.id === trimmed);
-      if (!trimmed || !isValid) return false;
+  const paletteId = paletteIds[roleKey] || DEFAULT_INICIO_PALETTE_ID;
+  const customColor = customColors[roleKey] || DEFAULT_CUSTOM_INICIO_COLOR;
 
-      const prevPalette = paletteId;
-      setPaletteId(trimmed);
+  const savePaletteForRole = useCallback(
+    async (targetRole: InicioRoleKey, nextPaletteId: string): Promise<boolean> => {
+      const trimmed = nextPaletteId.trim();
+      if (!trimmed) return false;
+      const normalized = normalizeInicioPaletteSelection(trimmed);
+
+      const prevPalettes = paletteIds;
+      const nextPalettes = {
+        ...paletteIds,
+        [targetRole]: normalized.paletteId,
+      };
+      setPaletteIds(nextPalettes);
       try {
-        window.localStorage.setItem(INICIO_PALETTE_STORAGE_KEY, trimmed);
+        window.localStorage.setItem(
+          INICIO_PALETTES_BY_ROLE_STORAGE_KEY,
+          JSON.stringify(nextPalettes)
+        );
       } catch {
         // Ignorar error de almacenamiento
       }
@@ -143,7 +218,9 @@ export const useInicioConfig = () => {
         await setDoc(
           doc(db, INICIO_CONFIG_COLLECTION, INICIO_CONFIG_DOC_ID),
           {
-            paletteId: trimmed,
+            paletteIds: {
+              [targetRole]: normalized.paletteId,
+            },
             updatedAt: new Date().toISOString(),
             updatedBy: String(currentUserData?.dni || 'usuario'),
           },
@@ -153,28 +230,43 @@ export const useInicioConfig = () => {
         return true;
       } catch (error) {
         console.error('Error al guardar paleta de colores de inicio:', error);
-        setPaletteId(prevPalette);
+        setPaletteIds(prevPalettes);
         toast.error('No se pudo guardar la paleta de colores.');
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [currentUserData?.dni, paletteId]
+    [currentUserData?.dni, paletteIds]
   );
 
-  const saveCustomColor = useCallback(
-    async (nextColor: string): Promise<boolean> => {
+  const saveCustomColorForRole = useCallback(
+    async (targetRole: InicioRoleKey, nextColor: string): Promise<boolean> => {
       if (!isValidInicioHexColor(nextColor)) return false;
       const normalized = normalizeInicioHexColor(nextColor);
-      const prevPalette = paletteId;
-      const prevCustom = customColor;
+      const prevPalettes = paletteIds;
+      const prevCustomColors = customColors;
 
-      setPaletteId(CUSTOM_INICIO_PALETTE_ID);
-      setCustomColor(normalized);
+      const nextPalettes = {
+        ...paletteIds,
+        [targetRole]: CUSTOM_INICIO_PALETTE_ID,
+      };
+      const nextColors = {
+        ...customColors,
+        [targetRole]: normalized,
+      };
+
+      setPaletteIds(nextPalettes);
+      setCustomColors(nextColors);
       try {
-        window.localStorage.setItem(INICIO_PALETTE_STORAGE_KEY, CUSTOM_INICIO_PALETTE_ID);
-        window.localStorage.setItem(INICIO_CUSTOM_COLOR_STORAGE_KEY, normalized);
+        window.localStorage.setItem(
+          INICIO_PALETTES_BY_ROLE_STORAGE_KEY,
+          JSON.stringify(nextPalettes)
+        );
+        window.localStorage.setItem(
+          INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY,
+          JSON.stringify(nextColors)
+        );
       } catch {
         // Ignorar error de almacenamiento
       }
@@ -184,8 +276,12 @@ export const useInicioConfig = () => {
         await setDoc(
           doc(db, INICIO_CONFIG_COLLECTION, INICIO_CONFIG_DOC_ID),
           {
-            paletteId: CUSTOM_INICIO_PALETTE_ID,
-            customColor: normalized,
+            paletteIds: {
+              [targetRole]: CUSTOM_INICIO_PALETTE_ID,
+            },
+            customColors: {
+              [targetRole]: normalized,
+            },
             updatedAt: new Date().toISOString(),
             updatedBy: String(currentUserData?.dni || 'usuario'),
           },
@@ -195,15 +291,27 @@ export const useInicioConfig = () => {
         return true;
       } catch (error) {
         console.error('Error al guardar color personalizado de inicio:', error);
-        setPaletteId(prevPalette);
-        setCustomColor(prevCustom);
+        setPaletteIds(prevPalettes);
+        setCustomColors(prevCustomColors);
         toast.error('No se pudo guardar el color personalizado.');
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [currentUserData?.dni, customColor, paletteId]
+    [currentUserData?.dni, customColors, paletteIds]
+  );
+
+  const savePaletteId = useCallback(
+    async (nextPaletteId: string): Promise<boolean> =>
+      savePaletteForRole(roleKey, nextPaletteId),
+    [roleKey, savePaletteForRole]
+  );
+
+  const saveCustomColor = useCallback(
+    async (nextColor: string): Promise<boolean> =>
+      saveCustomColorForRole(roleKey, nextColor),
+    [roleKey, saveCustomColorForRole]
   );
 
   const saveWelcomeMessages = useCallback(
@@ -255,14 +363,19 @@ export const useInicioConfig = () => {
   );
 
   return {
+    roleKey,
     paletteId,
+    paletteIds,
     customColor,
+    customColors,
     palette,
     welcomeMessages,
     loading,
     isSaving,
     savePaletteId,
     saveCustomColor,
+    savePaletteForRole,
+    saveCustomColorForRole,
     saveWelcomeMessages,
   };
 };

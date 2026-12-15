@@ -10,7 +10,10 @@ import {
   EMPTY_ARBOL_OBJETIVOS,
   EMPTY_ARBOL_PROBLEMAS,
 } from '../exportGestionEstrategicaMatrices';
-import { GESTION_ESTRATEGICA_PALETTES } from '../gestionEstrategicaPalettes';
+import {
+  GESTION_ESTRATEGICA_PALETTES,
+  getGestionEstrategicaPalette,
+} from '../gestionEstrategicaPalettes';
 
 const mockAddPage = jest.fn();
 const mockSave = jest.fn();
@@ -341,5 +344,31 @@ describe('exportGestionEstrategicaMatrices', () => {
     const proyValues = JSON.stringify(proySheet?.getSheetValues() || []);
     expect(proyValues).toContain('PROYECCIÓN POR SECCIÓN / REGIONAL');
     expect(proyValues).toContain('Regional 2026 (4°)');
+  });
+
+  it('resuelve correctamente colores de paleta personalizada con variables CSS en Excel y PDF', async () => {
+    const customPalette = getGestionEstrategicaPalette('custom', '#8B5CF6');
+    const customPayload: ExportMatricesPayload = {
+      ...samplePayload,
+      palette: customPalette,
+    };
+
+    await exportGestionEstrategicaToExcel(customPayload);
+    const arrayBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(capturedBlobs[0]);
+    });
+    const loadedWb = new ExcelJS.Workbook();
+    await loadedWb.xlsx.load(arrayBuffer);
+
+    const fodaSheet = loadedWb.getWorksheet('Matriz FODA');
+    const bannerFill = fodaSheet?.getCell(1, 1).fill as ExcelJS.FillPattern | undefined;
+    const expectedHeroHex = `FF${customPalette.shades!['700'].replace('#', '').toUpperCase()}`;
+    expect(bannerFill?.fgColor?.argb).toBe(expectedHeroHex);
+
+    await exportGestionEstrategicaToPDF(customPayload);
+    expect(mockSave).toHaveBeenCalledTimes(1);
   });
 });

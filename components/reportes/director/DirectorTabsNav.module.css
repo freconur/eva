@@ -141,9 +141,9 @@
 }
 
 .tabBtnActive .tabBadge {
-  background-color: #eff6ff;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
+  background-color: var(--eva-50, #eff6ff);
+  color: var(--eva-700, #1d4ed8);
+  border-color: var(--eva-200, #bfdbfe);
 }
 
 .tabBadgeAlert {

@@ -188,6 +188,22 @@
   opacity: 1;
 }
 
+.subtitleDialog {
+  margin: auto;
+  max-height: calc(100vh - 2rem);
+}
+
+.subtitleDialog:modal {
+  overscroll-behavior: contain;
+}
+
+.subtitleDialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bannerReveal,
   .fadeDown,

@@ -345,8 +345,11 @@ service cloud.firestore {
 
     function isValidGestionEstrategicaTabs(data) {
       let tabs = data.get('tabs', {});
-      return isValidDocMap(data, 10)
-        && data.keys().hasOnly(['tabs', 'heroTitle', 'paletteId', 'updatedAt', 'updatedBy'])
+      let heroTitles = data.get('heroTitles', {});
+      let paletteIds = data.get('paletteIds', {});
+      let customColors = data.get('customColors', {});
+      return isValidDocMap(data, 12)
+        && data.keys().hasOnly(['tabs', 'heroTitle', 'heroTitles', 'paletteId', 'paletteIds', 'customColors', 'updatedAt', 'updatedBy'])
         && tabs is map
         && tabs.keys().size() <= 10
         && tabs.keys().hasOnly([
@@ -366,7 +369,28 @@ service cloud.firestore {
         && isValidNullableString(tabs, 'arbol-objetivos', 100)
         && isValidNullableString(tabs, 'proyeccion', 100)
         && isValidNullableString(data, 'heroTitle', 200)
+        && heroTitles is map
+        && heroTitles.keys().size() <= 10
+        && heroTitles.keys().hasOnly(['admin', 'especialista', 'director', 'docente'])
+        && isValidNullableString(heroTitles, 'admin', 200)
+        && isValidNullableString(heroTitles, 'especialista', 200)
+        && isValidNullableString(heroTitles, 'director', 200)
+        && isValidNullableString(heroTitles, 'docente', 200)
         && isValidNullableString(data, 'paletteId', 64)
+        && paletteIds is map
+        && paletteIds.keys().size() <= 10
+        && paletteIds.keys().hasOnly(['admin', 'especialista', 'director', 'docente'])
+        && isValidNullableString(paletteIds, 'admin', 64)
+        && isValidNullableString(paletteIds, 'especialista', 64)
+        && isValidNullableString(paletteIds, 'director', 64)
+        && isValidNullableString(paletteIds, 'docente', 64)
+        && customColors is map
+        && customColors.keys().size() <= 10
+        && customColors.keys().hasOnly(['admin', 'especialista', 'director', 'docente'])
+        && isValidNullableString(customColors, 'admin', 32)
+        && isValidNullableString(customColors, 'especialista', 32)
+        && isValidNullableString(customColors, 'director', 32)
+        && isValidNullableString(customColors, 'docente', 32)
         && isValidNullableString(data, 'updatedAt', 64)
         && isValidNullableString(data, 'updatedBy', 64);
     }

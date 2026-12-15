@@ -1,3 +1,11 @@
+import type { CSSProperties } from 'react';
+import {
+  CustomEvaluacionesColorTheme,
+  PaletteShadesMap,
+  getEvaluacionesColorTheme,
+  isValidEvaluacionesPaletteId,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
+
 export interface GestionEstrategicaTreeColors {
   topBar: string;
   upperBar: string;
@@ -57,6 +65,8 @@ export interface GestionEstrategicaPalette {
   proyTendenciaTh: string;
   proyTendenciaTd: string;
   proyChartBtn: string;
+  shades?: PaletteShadesMap;
+  cssVars?: CSSProperties & Record<string, string>;
 }
 
 export const DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID = 'teal-institucional';
@@ -674,11 +684,120 @@ export const GESTION_ESTRATEGICA_PALETTES: GestionEstrategicaPalette[] = [
   },
 ];
 
+const LEGACY_GESTION_ESTRATEGICA_PALETTE_MAP: Record<
+  string,
+  { paletteId: string; customColor?: string }
+> = {
+  'teal-institucional': { paletteId: 'teal' },
+  'azul-academico': { paletteId: 'blue' },
+  'indigo-ejecutivo': { paletteId: 'indigo' },
+  'esmeralda-natural': { paletteId: 'emerald' },
+  'ambar-calido': { paletteId: 'amber' },
+  'violeta-innovacion': { paletteId: 'violet' },
+  'oceano-profundo': { paletteId: 'cyan' },
+  'terracota-sobrio': { paletteId: 'orange' },
+  'pizarra-minimalista': { paletteId: 'custom', customColor: '#475569' },
+  'grafito-corporativo': { paletteId: 'custom', customColor: '#334155' },
+};
+
+export const normalizeGestionEstrategicaPaletteSelection = (
+  paletteId?: string | null,
+  customColor?: string | null
+): { paletteId: string; customColor?: string } => {
+  if (paletteId === 'custom') {
+    return { paletteId: 'custom', customColor: customColor || undefined };
+  }
+  if (isValidEvaluacionesPaletteId(paletteId)) {
+    return { paletteId };
+  }
+  if (paletteId && LEGACY_GESTION_ESTRATEGICA_PALETTE_MAP[paletteId]) {
+    return LEGACY_GESTION_ESTRATEGICA_PALETTE_MAP[paletteId];
+  }
+  return { paletteId: 'teal' };
+};
+
+export const buildGestionEstrategicaPaletteFromTheme = (
+  theme: CustomEvaluacionesColorTheme
+): GestionEstrategicaPalette => ({
+  id: theme.id,
+  name: theme.name,
+  description: theme.description,
+  swatches: [
+    theme.shades['700'],
+    theme.shades['500'],
+    theme.shades['300'],
+    theme.shades['900'],
+  ],
+  heroGradient: 'from-[var(--eva-700)] via-[var(--eva-600)] to-[var(--eva-800)]',
+  heroBorder: 'border-[rgba(var(--eva-400-rgb),0.4)]',
+  heroPrimaryBtn: 'bg-white hover:bg-[var(--eva-50)] text-[var(--eva-800)]',
+  objetivoTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  objetivoTd: 'bg-[var(--eva-50)]',
+  objetivoFocusRing: 'focus:ring-[var(--eva-500)]',
+  indicadoresTh: 'bg-[var(--eva-50)] text-[var(--eva-900)]',
+  indicadoresTd: 'bg-[var(--eva-50)]',
+  gradoTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  gradoTd: 'bg-[var(--eva-50)]',
+  gradoBadge: 'bg-[var(--eva-100)] text-[var(--eva-800)] border-[var(--eva-200)]',
+  evalHeaderTh: 'bg-[var(--eva-200)] text-[var(--eva-950)]',
+  evalSubTh: 'bg-[var(--eva-100)] text-[var(--eva-900)]',
+  fodaFortalezasTh: 'bg-emerald-50 text-emerald-800',
+  fodaFortalezasTd: 'bg-emerald-50/30 focus:ring-emerald-500',
+  fodaDebilidadesTh: 'bg-amber-50 text-amber-800',
+  fodaDebilidadesTd: 'bg-amber-50/30 focus:ring-amber-500',
+  fodaAmenazasTh: 'bg-rose-50 text-rose-800',
+  fodaAmenazasTd: 'bg-rose-50/30 focus:ring-rose-500',
+  fodaOportunidadesTh: 'bg-[var(--eva-100)] text-[var(--eva-900)]',
+  fodaOportunidadesTd: 'bg-[rgba(var(--eva-50-rgb),0.45)] focus:ring-[var(--eva-500)]',
+  arbolProblemasTh: 'bg-rose-50 text-rose-900',
+  arbolObjetivosTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  matrizCameTh: 'bg-amber-100 text-amber-950',
+  treeProblemas: {
+    topBar: 'bg-amber-200 text-amber-950',
+    upperBar: 'bg-amber-50 text-amber-900',
+    centerBar: 'bg-rose-600 text-white',
+    centerBody: 'bg-rose-50/60',
+    lowerUpperBar: 'bg-[var(--eva-900)] text-white',
+    lowerBottomBar: 'bg-[var(--eva-700)] text-white',
+    focusRing: 'focus:ring-[var(--eva-500)]',
+  },
+  treeObjetivos: {
+    topBar: 'bg-[var(--eva-200)] text-[var(--eva-950)]',
+    upperBar: 'bg-[var(--eva-50)] text-[var(--eva-900)]',
+    centerBar: 'bg-[var(--eva-700)] text-white',
+    centerBody: 'bg-[rgba(var(--eva-50-rgb),0.6)]',
+    lowerUpperBar: 'bg-[var(--eva-800)] text-white',
+    lowerBottomBar: 'bg-[var(--eva-600)] text-white',
+    focusRing: 'focus:ring-[var(--eva-500)]',
+  },
+  proyHeaderTh: 'bg-[var(--eva-50)] text-[var(--eva-950)]',
+  proyMetasHeaderTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  proyHitoSubTh: 'bg-[var(--eva-50)] text-[var(--eva-900)]',
+  proyHitoMesText: 'text-[var(--eva-700)]',
+  proySubRowTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  proyYear1Bg: 'bg-slate-50',
+  proyYear2Bg: 'bg-[rgba(var(--eva-50-rgb),0.6)]',
+  proyYear2Text: 'text-[var(--eva-800)]',
+  proyInputClass: 'border-[var(--eva-200)] focus:ring-[var(--eva-500)]',
+  proyActividadesBg: 'bg-[rgba(var(--eva-50-rgb),0.4)]',
+  proyTendenciaTh: 'bg-[var(--eva-100)] text-[var(--eva-950)]',
+  proyTendenciaTd: 'bg-[rgba(var(--eva-50-rgb),0.3)]',
+  proyChartBtn: 'bg-[var(--eva-600)] hover:bg-[var(--eva-700)] text-white',
+  shades: theme.shades,
+  cssVars: theme.cssVars,
+});
+
 export const getGestionEstrategicaPalette = (
-  paletteId?: string
+  paletteId?: string,
+  customColorHex?: string
 ): GestionEstrategicaPalette => {
-  return (
-    GESTION_ESTRATEGICA_PALETTES.find((p) => p.id === paletteId) ||
-    GESTION_ESTRATEGICA_PALETTES[0]
+  const normalized = normalizeGestionEstrategicaPaletteSelection(
+    paletteId,
+    customColorHex
   );
+  const theme = getEvaluacionesColorTheme(
+    normalized.paletteId,
+    normalized.customColor
+  );
+  return buildGestionEstrategicaPaletteFromTheme(theme);
 };

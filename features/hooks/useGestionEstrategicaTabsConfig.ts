@@ -3,6 +3,13 @@ import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '@/firebase/firebase.config';
 import { toast } from 'react-toastify';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import {
+  CUSTOM_EVALUACIONES_PALETTE_ID,
+  DEFAULT_CUSTOM_EVALUACIONES_COLOR,
+  isValidPaletteHexColor,
+  normalizePaletteHexColor,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
+import { normalizeGestionEstrategicaPaletteSelection } from '@/components/gestion-estrategica/gestionEstrategicaPalettes';
 
 export type GestionEstrategicaTabKey =
   | 'general'
@@ -47,21 +54,57 @@ export const DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS: Record<
 
 export const DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE =
   'Mediación pedagógica e innovación con IA';
-export const DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID = 'teal-institucional';
+export const DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID = 'teal';
+
+export type GestionEstrategicaHeroRole =
+  | 'admin'
+  | 'especialista'
+  | 'director'
+  | 'docente';
+
+export const GESTION_ESTRATEGICA_HERO_ROLES: GestionEstrategicaHeroRole[] = [
+  'admin',
+  'especialista',
+  'director',
+  'docente',
+];
+
+const buildDefaultHeroTitles = (
+  fallbackTitle: string = DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE
+): Record<GestionEstrategicaHeroRole, string> => ({
+  admin: fallbackTitle,
+  especialista: fallbackTitle,
+  director: fallbackTitle,
+  docente: fallbackTitle,
+});
+
+const buildDefaultRoleMap = (
+  fallbackValue: string
+): Record<GestionEstrategicaHeroRole, string> => ({
+  admin: fallbackValue,
+  especialista: fallbackValue,
+  director: fallbackValue,
+  docente: fallbackValue,
+});
 
 const TABS_CONFIG_COLLECTION = 'configuraciones';
 const TABS_CONFIG_DOC_ID = 'gestion_estrategica_tabs';
 
-export const useGestionEstrategicaTabsConfig = () => {
+export const useGestionEstrategicaTabsConfig = (
+  role: GestionEstrategicaHeroRole = 'director'
+) => {
   const { currentUserData } = useGlobalContext();
   const [tabLabels, setTabLabels] = useState<Record<GestionEstrategicaTabKey, string>>(
     DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS
   );
-  const [heroTitle, setHeroTitle] = useState<string>(
-    DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE
+  const [heroTitles, setHeroTitles] = useState<Record<GestionEstrategicaHeroRole, string>>(() =>
+    buildDefaultHeroTitles()
   );
-  const [paletteId, setPaletteId] = useState<string>(
-    DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID
+  const [paletteIds, setPaletteIds] = useState<Record<GestionEstrategicaHeroRole, string>>(() =>
+    buildDefaultRoleMap(DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID)
+  );
+  const [customColors, setCustomColors] = useState<Record<GestionEstrategicaHeroRole, string>>(() =>
+    buildDefaultRoleMap(DEFAULT_CUSTOM_EVALUACIONES_COLOR)
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -73,16 +116,64 @@ export const useGestionEstrategicaTabsConfig = () => {
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          setHeroTitle(
+          const legacyHeroTitle =
             typeof data?.heroTitle === 'string' && data.heroTitle.trim()
               ? data.heroTitle
-              : DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE
-          );
-          setPaletteId(
+              : DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE;
+          const remoteHeroTitles =
+            data?.heroTitles && typeof data.heroTitles === 'object'
+              ? (data.heroTitles as Record<string, unknown>)
+              : null;
+
+          const resolveRoleTitle = (targetRole: GestionEstrategicaHeroRole): string => {
+            const candidate = remoteHeroTitles?.[targetRole];
+            return typeof candidate === 'string' && candidate.trim()
+              ? candidate
+              : legacyHeroTitle;
+          };
+
+          setHeroTitles({
+            admin: resolveRoleTitle('admin'),
+            especialista: resolveRoleTitle('especialista'),
+            director: resolveRoleTitle('director'),
+            docente: resolveRoleTitle('docente'),
+          });
+          const legacyPaletteRaw =
             typeof data?.paletteId === 'string' && data.paletteId.trim()
               ? data.paletteId
-              : DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID
-          );
+              : DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID;
+          const remotePaletteIds =
+            data?.paletteIds && typeof data.paletteIds === 'object'
+              ? (data.paletteIds as Record<string, unknown>)
+              : null;
+          const remoteCustomColors =
+            data?.customColors && typeof data.customColors === 'object'
+              ? (data.customColors as Record<string, unknown>)
+              : null;
+
+          const nextPaletteIds = {} as Record<GestionEstrategicaHeroRole, string>;
+          const nextCustomColors = {} as Record<GestionEstrategicaHeroRole, string>;
+
+          GESTION_ESTRATEGICA_HERO_ROLES.forEach((targetRole) => {
+            const rawRolePalette = remotePaletteIds?.[targetRole];
+            const rawPalette =
+              typeof rawRolePalette === 'string' && rawRolePalette.trim()
+                ? rawRolePalette
+                : legacyPaletteRaw;
+            const rawRoleColor = remoteCustomColors?.[targetRole];
+            const normalized = normalizeGestionEstrategicaPaletteSelection(
+              rawPalette,
+              typeof rawRoleColor === 'string' ? rawRoleColor : undefined
+            );
+            nextPaletteIds[targetRole] = normalized.paletteId;
+            nextCustomColors[targetRole] =
+              typeof rawRoleColor === 'string' && isValidPaletteHexColor(rawRoleColor)
+                ? normalizePaletteHexColor(rawRoleColor)
+                : normalized.customColor || DEFAULT_CUSTOM_EVALUACIONES_COLOR;
+          });
+
+          setPaletteIds(nextPaletteIds);
+          setCustomColors(nextCustomColors);
           const remoteTabs = data?.tabs;
           if (remoteTabs && typeof remoteTabs === 'object') {
             setTabLabels({
@@ -124,8 +215,9 @@ export const useGestionEstrategicaTabsConfig = () => {
           }
         } else {
           setTabLabels(DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS);
-          setHeroTitle(DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE);
-          setPaletteId(DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID);
+          setHeroTitles(buildDefaultHeroTitles());
+          setPaletteIds(buildDefaultRoleMap(DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID));
+          setCustomColors(buildDefaultRoleMap(DEFAULT_CUSTOM_EVALUACIONES_COLOR));
         }
         setLoading(false);
       },
@@ -137,6 +229,10 @@ export const useGestionEstrategicaTabsConfig = () => {
 
     return () => unsub();
   }, []);
+
+  const heroTitle = heroTitles[role] || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE;
+  const paletteId = paletteIds[role] || DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID;
+  const customColor = customColors[role] || DEFAULT_CUSTOM_EVALUACIONES_COLOR;
 
   const saveTabLabel = useCallback(
     async (tabKey: GestionEstrategicaTabKey, newLabel: string): Promise<boolean> => {
@@ -179,83 +275,186 @@ export const useGestionEstrategicaTabsConfig = () => {
     [currentUserData?.dni, tabLabels]
   );
 
-  const saveHeroTitle = useCallback(
-    async (newTitle: string): Promise<boolean> => {
-      const trimmed = newTitle.trim();
-      if (!trimmed) {
-        toast.warning('El título no puede estar vacío.');
-        return false;
+  const saveHeroTitles = useCallback(
+    async (
+      nextTitles: Partial<Record<GestionEstrategicaHeroRole, string>>
+    ): Promise<boolean> => {
+      const updates: Partial<Record<GestionEstrategicaHeroRole, string>> = {};
+      for (const targetRole of GESTION_ESTRATEGICA_HERO_ROLES) {
+        if (nextTitles[targetRole] === undefined) continue;
+        const trimmed = nextTitles[targetRole]!.trim();
+        if (!trimmed) {
+          toast.warning('El título no puede estar vacío.');
+          return false;
+        }
+        if (trimmed.length > 200) {
+          toast.warning('Cada título puede tener como máximo 200 caracteres.');
+          return false;
+        }
+        updates[targetRole] = trimmed;
       }
 
-      const prevTitle = heroTitle;
-      setHeroTitle(trimmed);
+      if (Object.keys(updates).length === 0) return false;
+
+      const prevTitles = heroTitles;
+      setHeroTitles((prev) => ({
+        ...prev,
+        ...updates,
+      }));
       setIsSaving(true);
 
       try {
         await setDoc(
           doc(db, TABS_CONFIG_COLLECTION, TABS_CONFIG_DOC_ID),
           {
-            heroTitle: trimmed,
+            heroTitles: updates,
             updatedAt: new Date().toISOString(),
             updatedBy: String(currentUserData?.dni || 'usuario'),
           },
           { merge: true }
         );
-        toast.success('Título actualizado correctamente.');
+        toast.success(
+          Object.keys(updates).length > 1
+            ? 'Títulos por rol actualizados correctamente.'
+            : 'Título actualizado correctamente.'
+        );
         return true;
       } catch (error: any) {
-        console.error('Error al guardar el título:', error);
-        setHeroTitle(prevTitle);
-        toast.error('No se pudo guardar el título en la base de datos.');
+        console.error('Error al guardar los títulos del hero:', error);
+        setHeroTitles(prevTitles);
+        toast.error('No se pudieron guardar los títulos en la base de datos.');
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [currentUserData?.dni, heroTitle]
+    [currentUserData?.dni, heroTitles]
   );
 
-  const savePaletteId = useCallback(
-    async (newPaletteId: string): Promise<boolean> => {
+  const saveHeroTitle = useCallback(
+    async (
+      newTitle: string,
+      targetRole: GestionEstrategicaHeroRole = role
+    ): Promise<boolean> => saveHeroTitles({ [targetRole]: newTitle }),
+    [role, saveHeroTitles]
+  );
+
+  const savePaletteForRole = useCallback(
+    async (
+      targetRole: GestionEstrategicaHeroRole,
+      newPaletteId: string
+    ): Promise<boolean> => {
       const trimmed = newPaletteId.trim();
       if (!trimmed) return false;
+      const normalized = normalizeGestionEstrategicaPaletteSelection(trimmed);
 
-      const prevPalette = paletteId;
-      setPaletteId(trimmed);
+      const prevPalettes = paletteIds;
+      setPaletteIds((prev) => ({
+        ...prev,
+        [targetRole]: normalized.paletteId,
+      }));
       setIsSaving(true);
 
       try {
         await setDoc(
           doc(db, TABS_CONFIG_COLLECTION, TABS_CONFIG_DOC_ID),
           {
-            paletteId: trimmed,
+            paletteIds: {
+              [targetRole]: normalized.paletteId,
+            },
             updatedAt: new Date().toISOString(),
             updatedBy: String(currentUserData?.dni || 'usuario'),
           },
           { merge: true }
         );
-        toast.success('Paleta de colores actualizada para toda la matriz.');
+        toast.success('Paleta de colores actualizada correctamente.');
         return true;
       } catch (error: any) {
         console.error('Error al guardar la paleta de colores:', error);
-        setPaletteId(prevPalette);
+        setPaletteIds(prevPalettes);
         toast.error('No se pudo guardar la paleta de colores en la base de datos.');
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [currentUserData?.dni, paletteId]
+    [currentUserData?.dni, paletteIds]
+  );
+
+  const saveCustomColorForRole = useCallback(
+    async (
+      targetRole: GestionEstrategicaHeroRole,
+      rawHex: string
+    ): Promise<boolean> => {
+      if (!isValidPaletteHexColor(rawHex)) {
+        toast.warning('Ingresa un código de color hexadecimal válido (ej. #0D9488).');
+        return false;
+      }
+      const cleanHex = normalizePaletteHexColor(rawHex);
+      const prevPalettes = paletteIds;
+      const prevCustomColors = customColors;
+
+      setPaletteIds((prev) => ({
+        ...prev,
+        [targetRole]: CUSTOM_EVALUACIONES_PALETTE_ID,
+      }));
+      setCustomColors((prev) => ({
+        ...prev,
+        [targetRole]: cleanHex,
+      }));
+      setIsSaving(true);
+
+      try {
+        await setDoc(
+          doc(db, TABS_CONFIG_COLLECTION, TABS_CONFIG_DOC_ID),
+          {
+            paletteIds: {
+              [targetRole]: CUSTOM_EVALUACIONES_PALETTE_ID,
+            },
+            customColors: {
+              [targetRole]: cleanHex,
+            },
+            updatedAt: new Date().toISOString(),
+            updatedBy: String(currentUserData?.dni || 'usuario'),
+          },
+          { merge: true }
+        );
+        toast.success('Color personalizado aplicado y guardado correctamente.');
+        return true;
+      } catch (error: any) {
+        console.error('Error al guardar el color personalizado:', error);
+        setPaletteIds(prevPalettes);
+        setCustomColors(prevCustomColors);
+        toast.error('No se pudo guardar el color personalizado en la base de datos.');
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [currentUserData?.dni, customColors, paletteIds]
+  );
+
+  const savePaletteId = useCallback(
+    async (newPaletteId: string): Promise<boolean> =>
+      savePaletteForRole(role, newPaletteId),
+    [role, savePaletteForRole]
   );
 
   return {
     tabLabels,
     heroTitle,
+    heroTitles,
     paletteId,
+    paletteIds,
+    customColor,
+    customColors,
     loading,
     isSaving,
     saveTabLabel,
     saveHeroTitle,
+    saveHeroTitles,
     savePaletteId,
+    savePaletteForRole,
+    saveCustomColorForRole,
   };
 };

@@ -5,7 +5,13 @@ import { useGlobalContext, useGlobalContextDispatch } from '@/features/context/G
 import { AppAction } from '@/features/actions/appAction';
 import useUsuario from '@/features/hooks/useUsuario';
 import { useInicioConfig } from '@/features/hooks/useInicioConfig';
+import { useMiCuentaConfig } from '@/features/hooks/useMiCuentaConfig';
 import { MiCuentaView } from '@/components/mi-cuenta/MiCuentaView';
+import { ProfileSubtitleEditorModal } from '@/components/mi-cuenta/ProfileSubtitleEditorModal';
+import {
+  resolveEffectiveProfileSubtitle,
+  resolveMiCuentaRoleKey,
+} from '@/components/mi-cuenta/miCuentaProfileSubtitles';
 import ModalUpdateCliente from '@/modals/ModalUpdateCliente';
 import ModalEncuadreFoto from '@/modals/ModalEncuadreFoto';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
@@ -33,7 +39,13 @@ const MiCuenta = () => {
   const { currentUserData } = useGlobalContext();
   const dispatch = useGlobalContextDispatch();
   const { palette } = useInicioConfig();
+  const {
+    profileSubtitles,
+    isSaving: isSavingSubtitle,
+    saveProfileSubtitles,
+  } = useMiCuentaConfig();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSubtitleEditorOpen, setIsSubtitleEditorOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [selectedFileForCrop, setSelectedFileForCrop] = useState<File | null>(null);
@@ -308,7 +320,17 @@ const MiCuenta = () => {
     // Escucha cambios en el DNI de usuario para asegurar datos actualizados
   }, [currentUserData?.dni]);
 
-  const rolNum = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol);
+  const rolRaw =
+    currentUserData?.perfil?.rol !== undefined
+      ? currentUserData.perfil.rol
+      : currentUserData?.rol;
+  const rolNum =
+    rolRaw !== undefined && rolRaw !== null && !Number.isNaN(Number(rolRaw))
+      ? Number(rolRaw)
+      : undefined;
+  const isDrep = rolNum === 4;
+  const roleKey = resolveMiCuentaRoleKey(rolNum);
+  const profileSubtitle = resolveEffectiveProfileSubtitle(roleKey, profileSubtitles);
   const isClient = currentUserData?.perfil?.rol === 4;
   const isDocenteOrDirector = rolNum === 2 || rolNum === 3;
   const isAdminOrClient = isClient || rolNum === 4 || rolNum === 5 || rolNum === 0;
@@ -338,12 +360,29 @@ const MiCuenta = () => {
         copiedKey={copiedKey}
         isUploadingPhoto={isUploadingPhoto}
         canEdit={canEdit}
+        profileSubtitle={profileSubtitle}
+        isDrep={isDrep}
+        isSavingSubtitle={isSavingSubtitle}
         fileInputRef={fileInputRef}
         onCopy={handleCopy}
         onOpenEditModal={() => setIsModalOpen(true)}
+        onOpenSubtitleEditor={() => setIsSubtitleEditorOpen(true)}
         onPhotoSelect={handlePhotoSelect}
         onRemovePhoto={handleRemovePhoto}
       />
+
+      {/* MODAL DE EDICIÓN DE PERFIL INSTITUCIONAL POR ROL (SOLO DREP) */}
+      {isDrep && (
+        <ProfileSubtitleEditorModal
+          isOpen={isSubtitleEditorOpen}
+          initialRoleKey={roleKey}
+          savedSubtitles={profileSubtitles}
+          palette={palette}
+          isSaving={isSavingSubtitle}
+          onClose={() => setIsSubtitleEditorOpen(false)}
+          onSave={saveProfileSubtitles}
+        />
+      )}
 
       {/* MODAL DE EDICIÓN DE DATOS */}
       {isModalOpen && (

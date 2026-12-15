@@ -1,5 +1,6 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { DEFAULT_PROFILE_SUBTITLE } from '@/components/mi-cuenta/miCuentaProfileSubtitles'
 
 const mockDispatch = jest.fn()
 const mockGetUserData = jest.fn()
@@ -18,6 +19,7 @@ jest.mock('firebase/auth', () => ({
 const mockSetDoc = jest.fn().mockResolvedValue(undefined)
 const mockGetDoc = jest.fn()
 const mockGetDocs = jest.fn()
+const snapshotCallbacks: Record<string, (snap: any) => void> = {}
 
 jest.mock('firebase/firestore', () => ({
   getFirestore: jest.fn(() => ({})),
@@ -30,6 +32,12 @@ jest.mock('firebase/firestore', () => ({
   where: jest.fn((field, op, val) => ({ field, op, val })),
   limit: jest.fn((num) => ({ limit: num })),
   serverTimestamp: jest.fn(() => 'MOCK_SERVER_TIMESTAMP'),
+  onSnapshot: jest.fn((ref, onNext) => {
+    if (ref?.path) {
+      snapshotCallbacks[ref.path] = onNext
+    }
+    return jest.fn()
+  }),
   setDoc: (...args: any[]) => mockSetDoc(...args),
   getDoc: (...args: any[]) => mockGetDoc(...args),
   getDocs: (...args: any[]) => mockGetDocs(...args),
@@ -154,6 +162,28 @@ import MiCuenta from '@/pages/mi-cuenta'
 describe('MiCuenta Component (UI/UX Redesign)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    window.localStorage.removeItem('eva_mi_cuenta_profile_subtitles')
+    Object.keys(snapshotCallbacks).forEach((k) => delete snapshotCallbacks[k])
+    mockUserData = {
+      id: 'doc_id_non_dni_999',
+      nombres: 'Carlos',
+      apellidos: 'Mamani Flores',
+      dni: '70894512',
+      email: 'carlos.mamani@ugel.edu.pe',
+      celular: '951234567',
+      region: 1,
+      institucion: 'I.E. Glorioso San Carlos',
+      modular: '0234567',
+      perfil: {
+        nombre: 'Especialista DREP',
+        rol: 4,
+      },
+      seguridad: {
+        configurado: true,
+        pin: '1234',
+        preguntaId: 'p1',
+      },
+    }
     Object.assign(navigator, {
       clipboard: {
         writeText: jest.fn().mockImplementation(() => Promise.resolve()),
@@ -167,7 +197,7 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
     expect(screen.getByText('Carlos Mamani Flores')).toBeInTheDocument()
     expect(screen.getAllByText('70894512').length).toBeGreaterThan(0)
     expect(screen.getByText('Cuenta Activa')).toBeInTheDocument()
-    expect(screen.getAllByText('Especialista DREP').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('DREP').length).toBeGreaterThan(0)
   })
 
   it('renderiza la información institucional y canales de contacto correctamente', () => {
@@ -177,7 +207,7 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
     expect(screen.getByText('0234567')).toBeInTheDocument()
     expect(screen.getByText('carlos.mamani@ugel.edu.pe')).toBeInTheDocument()
     expect(screen.getByText('951234567')).toBeInTheDocument()
-    expect(screen.getAllByText('UGEL Puno').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Dirección Regional de Educación de Puno').length).toBeGreaterThan(0)
   })
 
   it('muestra el estado de seguridad como Protegida cuando tiene pregunta configurada', () => {
@@ -316,7 +346,9 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
     expect(screen.getByTestId('mi-cuenta-role-badge')).toHaveStyle({
       backgroundColor: '#0f766e',
     })
-    expect(screen.getByTestId('mi-cuenta-ugel-badge')).toHaveTextContent('UGELPuno')
+    expect(screen.getByTestId('mi-cuenta-ugel-badge')).toHaveTextContent(
+      'Dirección Regional de Educación de Puno'
+    )
     expect(screen.getByTestId('mi-cuenta-bottom-right-chevrons')).toBeInTheDocument()
     expect(screen.getByTestId('mi-cuenta-bento-rings')).toBeInTheDocument()
     expect(screen.queryByText(/identidad digital y credenciales vinculadas/i)).not.toBeInTheDocument()
@@ -365,5 +397,132 @@ describe('MiCuenta Component (UI/UX Redesign)', () => {
     document.body.removeChild(scrollContainer)
     ;(global as any).CSS = origCss
     window.requestAnimationFrame = origRaf
+  })
+
+  it('permite solo al rol DREP ver el icono de lápiz y editar "Mi perfil institucional" por rol con persistencia en Firestore', async () => {
+    for (const nonDrepRol of [1, 2, 3, 5]) {
+      mockUserData = {
+        ...mockUserData,
+        rol: nonDrepRol,
+        perfil: { rol: nonDrepRol, nombre: 'Otro rol' },
+      }
+      const { unmount } = render(<MiCuenta />)
+      expect(screen.queryByTestId('mi-cuenta-edit-subtitle-btn')).not.toBeInTheDocument()
+      expect(screen.getByTestId('mi-cuenta-profile-subtitle')).toHaveTextContent(
+        DEFAULT_PROFILE_SUBTITLE
+      )
+      unmount()
+    }
+
+    // DREP (rol 4) ve el botón de lápiz junto a "Mi perfil institucional"
+    mockUserData = {
+      ...mockUserData,
+      rol: 4,
+      perfil: { rol: 4, nombre: 'Especialista DREP' },
+    }
+    const { unmount: unmountDrep } = render(<MiCuenta />)
+
+    const editBtn = screen.getByTestId('mi-cuenta-edit-subtitle-btn')
+    expect(editBtn).toBeInTheDocument()
+    fireEvent.click(editBtn)
+
+    // Selecciona pestaña Docente, edita el texto y guarda
+    const docenteTab = screen.getByRole('tab', { name: /Docente/i })
+    fireEvent.click(docenteTab)
+
+    const input = screen.getByLabelText(/Texto para Docente/i)
+    fireEvent.change(input, {
+      target: { value: 'Mi perfil docente institucional' },
+    })
+
+    const saveBtn = screen.getByRole('button', { name: /Guardar cambios/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'configuraciones/mi_cuenta' }),
+        expect.objectContaining({
+          profileSubtitles: expect.objectContaining({
+            docente: 'Mi perfil docente institucional',
+          }),
+        }),
+        { merge: true }
+      )
+    })
+
+    expect(
+      JSON.parse(window.localStorage.getItem('eva_mi_cuenta_profile_subtitles') || '{}')
+    ).toEqual({
+      docente: 'Mi perfil docente institucional',
+    })
+    unmountDrep()
+
+    // Un Docente recibe su subtítulo personalizado desde Firestore sin alterar otros roles
+    mockUserData = {
+      ...mockUserData,
+      rol: 3,
+      perfil: { rol: 3, nombre: 'Docente' },
+    }
+    const { unmount: unmountDocente } = render(<MiCuenta />)
+
+    act(() => {
+      snapshotCallbacks['configuraciones/mi_cuenta']?.({
+        exists: () => true,
+        data: () => ({
+          profileSubtitles: {
+            docente: 'Mi perfil docente institucional',
+          },
+        }),
+      })
+    })
+
+    expect(screen.getByTestId('mi-cuenta-profile-subtitle')).toHaveTextContent(
+      'Mi perfil docente institucional'
+    )
+    unmountDocente()
+
+    // Un Director sin texto personalizado mantiene el texto predeterminado
+    mockUserData = {
+      ...mockUserData,
+      rol: 2,
+      perfil: { rol: 2, nombre: 'Director' },
+    }
+    render(<MiCuenta />)
+    expect(screen.getByTestId('mi-cuenta-profile-subtitle')).toHaveTextContent(
+      DEFAULT_PROFILE_SUBTITLE
+    )
+  })
+
+  it('valida campos vacíos y permite restablecer al valor predeterminado en el editor de perfil institucional', async () => {
+    render(<MiCuenta />)
+
+    fireEvent.click(screen.getByTestId('mi-cuenta-edit-subtitle-btn'))
+
+    const input = screen.getByLabelText(/Texto para Especialista DREP/i)
+    fireEvent.change(input, { target: { value: '   ' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar cambios/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /no puede quedar vacío/i
+    )
+    expect(mockSetDoc).not.toHaveBeenCalled()
+
+    // Restablecer al valor predeterminado
+    fireEvent.click(screen.getByRole('button', { name: /Restablecer predeterminado/i }))
+    expect(input).toHaveValue(DEFAULT_PROFILE_SUBTITLE)
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar cambios/i }))
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'configuraciones/mi_cuenta' }),
+        expect.objectContaining({
+          profileSubtitles: expect.objectContaining({
+            admin: '',
+          }),
+        }),
+        { merge: true }
+      )
+    })
   })
 })

@@ -31,6 +31,7 @@ import {
   getAreaTexto,
   getCaracteristicasDirectivoTexto,
 } from '@/fuctions/regiones';
+import { DEFAULT_PROFILE_SUBTITLE } from './miCuentaProfileSubtitles';
 import animStyles from './MiCuenta.module.css';
 
 const CARD_NOISE_BG = `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
@@ -41,9 +42,13 @@ interface MiCuentaViewProps {
   copiedKey: string | null;
   isUploadingPhoto: boolean;
   canEdit: boolean;
+  profileSubtitle?: string;
+  isDrep?: boolean;
+  isSavingSubtitle?: boolean;
   fileInputRef: React.RefObject<HTMLInputElement>;
   onCopy: (text: string, key: string) => void;
   onOpenEditModal: () => void;
+  onOpenSubtitleEditor?: () => void;
   onPhotoSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemovePhoto: () => void;
 }
@@ -60,9 +65,13 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
   copiedKey,
   isUploadingPhoto,
   canEdit,
+  profileSubtitle = DEFAULT_PROFILE_SUBTITLE,
+  isDrep = false,
+  isSavingSubtitle = false,
   fileInputRef,
   onCopy,
   onOpenEditModal,
+  onOpenSubtitleEditor,
   onPhotoSelect,
   onRemovePhoto,
 }) => {
@@ -473,9 +482,36 @@ export const MiCuentaView: React.FC<MiCuentaViewProps> = ({
 
                 {/* Tipografía editorial del perfil */}
                 <div className="space-y-2 min-w-0">
-                  <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.18em] text-slate-600">
-                    MI PERFIL INSTITUCIONAL
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p
+                      data-testid="mi-cuenta-profile-subtitle"
+                      className="text-xs sm:text-sm font-bold uppercase tracking-[0.18em] text-slate-600"
+                    >
+                      {profileSubtitle || DEFAULT_PROFILE_SUBTITLE}
+                    </p>
+                    {isDrep && onOpenSubtitleEditor && (
+                      <button
+                        type="button"
+                        data-testid="mi-cuenta-edit-subtitle-btn"
+                        onClick={onOpenSubtitleEditor}
+                        disabled={isSavingSubtitle}
+                        aria-label="Editar texto de perfil institucional por rol"
+                        title="Editar texto por rol"
+                        className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-700 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${palette.paletteBtnClass}`}
+                        style={
+                          palette.isCustom
+                            ? { borderColor: palette.accentBorderHex }
+                            : undefined
+                        }
+                      >
+                        <FiEdit3
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 ${palette.accentText}`}
+                          style={palette.isCustom ? { color: palette.accentHex } : undefined}
+                        />
+                      </button>
+                    )}
+                  </div>
                   <h1
                     data-testid="mi-cuenta-hero-title"
                     className="text-2xl sm:text-4xl lg:text-[2.65rem] font-black tracking-tight uppercase leading-[1.06] transition-colors duration-300 break-words"

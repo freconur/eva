@@ -253,7 +253,89 @@ const TAILWIND_HEX: Record<string, Record<string, string>> = {
   },
 };
 
+function resolvePaletteTokenStr(
+  str: string,
+  shades?: Record<string, string>
+): string {
+  if (!shades || typeof str !== 'string') return str;
+  return str
+    .replace(/\[rgba\(var\(--eva-(\d{2,3})-rgb\),\s*[\d.]+\)\]/g, (_m, shade) => {
+      const hex = shades[shade];
+      return hex ? `[${hex}]` : _m;
+    })
+    .replace(/var\(--eva-(\d{2,3})\)/g, (_m, shade) => shades[shade] || _m);
+}
+
+function resolvePaletteForExport(
+  palette: GestionEstrategicaPalette
+): GestionEstrategicaPalette {
+  const shades = palette.shades;
+  if (!shades) return palette;
+
+  const mapStr = (s: string) => resolvePaletteTokenStr(s, shades);
+  return {
+    ...palette,
+    heroGradient: mapStr(palette.heroGradient),
+    heroBorder: mapStr(palette.heroBorder),
+    heroPrimaryBtn: mapStr(palette.heroPrimaryBtn),
+    objetivoTh: mapStr(palette.objetivoTh),
+    objetivoTd: mapStr(palette.objetivoTd),
+    objetivoFocusRing: mapStr(palette.objetivoFocusRing),
+    indicadoresTh: mapStr(palette.indicadoresTh),
+    indicadoresTd: mapStr(palette.indicadoresTd),
+    gradoTh: mapStr(palette.gradoTh),
+    gradoTd: mapStr(palette.gradoTd),
+    gradoBadge: mapStr(palette.gradoBadge),
+    evalHeaderTh: mapStr(palette.evalHeaderTh),
+    evalSubTh: mapStr(palette.evalSubTh),
+    fodaFortalezasTh: mapStr(palette.fodaFortalezasTh),
+    fodaFortalezasTd: mapStr(palette.fodaFortalezasTd),
+    fodaDebilidadesTh: mapStr(palette.fodaDebilidadesTh),
+    fodaDebilidadesTd: mapStr(palette.fodaDebilidadesTd),
+    fodaAmenazasTh: mapStr(palette.fodaAmenazasTh),
+    fodaAmenazasTd: mapStr(palette.fodaAmenazasTd),
+    fodaOportunidadesTh: mapStr(palette.fodaOportunidadesTh),
+    fodaOportunidadesTd: mapStr(palette.fodaOportunidadesTd),
+    arbolProblemasTh: mapStr(palette.arbolProblemasTh),
+    arbolObjetivosTh: mapStr(palette.arbolObjetivosTh),
+    matrizCameTh: mapStr(palette.matrizCameTh),
+    treeProblemas: {
+      topBar: mapStr(palette.treeProblemas.topBar),
+      upperBar: mapStr(palette.treeProblemas.upperBar),
+      centerBar: mapStr(palette.treeProblemas.centerBar),
+      centerBody: mapStr(palette.treeProblemas.centerBody),
+      lowerUpperBar: mapStr(palette.treeProblemas.lowerUpperBar),
+      lowerBottomBar: mapStr(palette.treeProblemas.lowerBottomBar),
+      focusRing: mapStr(palette.treeProblemas.focusRing),
+    },
+    treeObjetivos: {
+      topBar: mapStr(palette.treeObjetivos.topBar),
+      upperBar: mapStr(palette.treeObjetivos.upperBar),
+      centerBar: mapStr(palette.treeObjetivos.centerBar),
+      centerBody: mapStr(palette.treeObjetivos.centerBody),
+      lowerUpperBar: mapStr(palette.treeObjetivos.lowerUpperBar),
+      lowerBottomBar: mapStr(palette.treeObjetivos.lowerBottomBar),
+      focusRing: mapStr(palette.treeObjetivos.focusRing),
+    },
+    proyHeaderTh: mapStr(palette.proyHeaderTh),
+    proyMetasHeaderTh: mapStr(palette.proyMetasHeaderTh),
+    proyHitoSubTh: mapStr(palette.proyHitoSubTh),
+    proyHitoMesText: mapStr(palette.proyHitoMesText),
+    proySubRowTh: mapStr(palette.proySubRowTh),
+    proyYear1Bg: mapStr(palette.proyYear1Bg),
+    proyYear2Bg: mapStr(palette.proyYear2Bg),
+    proyYear2Text: mapStr(palette.proyYear2Text),
+    proyInputClass: mapStr(palette.proyInputClass),
+    proyActividadesBg: mapStr(palette.proyActividadesBg),
+    proyTendenciaTh: mapStr(palette.proyTendenciaTh),
+    proyTendenciaTd: mapStr(palette.proyTendenciaTd),
+    proyChartBtn: mapStr(palette.proyChartBtn),
+  };
+}
+
 function resolveTwBgHex(classStr: string, fallback = 'F1F5F9'): string {
+  const hexMatch = classStr.match(/(?:^|\s)(?:bg|from)-\[#([0-9A-Fa-f]{6})\]/);
+  if (hexMatch) return hexMatch[1].toUpperCase();
   const match = classStr.match(/(?:^|\s)(?:bg|from)-([a-z]+)-(\d{2,3})(?:\/\d+)?/);
   if (!match) return fallback;
   return TAILWIND_HEX[match[1]]?.[match[2]] || fallback;
@@ -261,6 +343,8 @@ function resolveTwBgHex(classStr: string, fallback = 'F1F5F9'): string {
 
 function resolveTwTextHex(classStr: string, fallback = '0F172A'): string {
   if (/(?:^|\s)text-white(?:\s|$)/.test(classStr)) return 'FFFFFF';
+  const hexMatch = classStr.match(/(?:^|\s)text-\[#([0-9A-Fa-f]{6})\]/);
+  if (hexMatch) return hexMatch[1].toUpperCase();
   const match = classStr.match(/(?:^|\s)text-([a-z]+)-(\d{2,3})(?:\/\d+)?/);
   if (!match) return fallback;
   return TAILWIND_HEX[match[1]]?.[match[2]] || fallback;
@@ -532,8 +616,12 @@ function addExcelBanner(
 // 1. EXPORTAR A EXCEL (.xlsx) — 1 HOJA POR PESTAÑA MANTENIENDO ESTILO Y ESTRUCTURA
 // ---------------------------------------------------------------------------
 export async function exportGestionEstrategicaToExcel(
-  payload: ExportMatricesPayload
+  rawPayload: ExportMatricesPayload
 ): Promise<void> {
+  const payload: ExportMatricesPayload = {
+    ...rawPayload,
+    palette: resolvePaletteForExport(rawPayload.palette),
+  };
   const ExcelJSMod = await import('exceljs');
   const ExcelJSRuntime = ExcelJSMod.default || ExcelJSMod;
   const workbook = new ExcelJSRuntime.Workbook();
@@ -1638,8 +1726,12 @@ export async function exportGestionEstrategicaToExcel(
 // 2. EXPORTAR A PDF (.pdf) — TODO HORIZONTAL, UNA MATRIZ POR HOJA CON ESTILOS
 // ---------------------------------------------------------------------------
 export async function exportGestionEstrategicaToPDF(
-  payload: ExportMatricesPayload
+  rawPayload: ExportMatricesPayload
 ): Promise<void> {
+  const payload: ExportMatricesPayload = {
+    ...rawPayload,
+    palette: resolvePaletteForExport(rawPayload.palette),
+  };
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -2103,8 +2195,12 @@ export async function exportGestionEstrategicaToPDF(
 // 3. EXPORTAR A WORD (.docx) — TODO HORIZONTAL, UNA MATRIZ POR HOJA CON ESTILOS
 // ---------------------------------------------------------------------------
 export async function exportGestionEstrategicaToWord(
-  payload: ExportMatricesPayload
+  rawPayload: ExportMatricesPayload
 ): Promise<void> {
+  const payload: ExportMatricesPayload = {
+    ...rawPayload,
+    palette: resolvePaletteForExport(rawPayload.palette),
+  };
   const {
     AlignmentType,
     BorderStyle,

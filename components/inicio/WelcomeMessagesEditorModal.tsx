@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MdClose, MdEdit, MdRestartAlt, MdSave } from 'react-icons/md';
+import {
+  MdClose,
+  MdEdit,
+  MdFormatBold,
+  MdRestartAlt,
+  MdSave,
+} from 'react-icons/md';
 import {
   buildEditableWelcomeDrafts,
   getDefaultWelcomeText,
@@ -7,6 +13,7 @@ import {
   InicioRoleKey,
   WelcomeMessagesByRole,
 } from './inicioWelcomeMessages';
+import { renderFormattedWelcomeMessage } from './renderWelcomeMessage';
 import { InicioPalette } from './inicioPalettes';
 import styles from './InicioBienvenida.module.css';
 
@@ -130,6 +137,81 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
     textareaRef.current?.focus();
   };
 
+  const toggleInlineMarker = (markerStart: string, markerEnd: string) => {
+    if (isSaving) return;
+    const el = textareaRef.current;
+    const raw = currentDraft;
+    const selStart = el?.selectionStart ?? raw.length;
+    const selEnd = el?.selectionEnd ?? raw.length;
+
+    let nextText = raw;
+    let nextSelStart = selStart;
+    let nextSelEnd = selEnd;
+
+    if (selStart !== selEnd) {
+      const selected = raw.slice(selStart, selEnd);
+      const hasOuterMarkers =
+        selStart >= markerStart.length &&
+        raw.slice(selStart - markerStart.length, selStart) === markerStart &&
+        raw.slice(selEnd, selEnd + markerEnd.length) === markerEnd;
+
+      if (
+        selected.startsWith(markerStart) &&
+        selected.endsWith(markerEnd) &&
+        selected.length > markerStart.length + markerEnd.length
+      ) {
+        const unwrapped = selected.slice(markerStart.length, -markerEnd.length);
+        nextText = raw.slice(0, selStart) + unwrapped + raw.slice(selEnd);
+        nextSelStart = selStart;
+        nextSelEnd = selStart + unwrapped.length;
+      } else if (hasOuterMarkers) {
+        nextText =
+          raw.slice(0, selStart - markerStart.length) +
+          selected +
+          raw.slice(selEnd + markerEnd.length);
+        nextSelStart = selStart - markerStart.length;
+        nextSelEnd = nextSelStart + selected.length;
+      } else {
+        const leadingMatch = selected.match(/^\s*/)?.[0] ?? '';
+        const trailingMatch = selected.match(/\s*$/)?.[0] ?? '';
+        const core = selected.slice(
+          leadingMatch.length,
+          selected.length - trailingMatch.length
+        );
+        if (!core) return;
+        const wrapped = `${leadingMatch}${markerStart}${core}${markerEnd}${trailingMatch}`;
+        nextText = raw.slice(0, selStart) + wrapped + raw.slice(selEnd);
+        nextSelStart = selStart + leadingMatch.length + markerStart.length;
+        nextSelEnd = nextSelStart + core.length;
+      }
+    } else {
+      const placeholder = 'texto';
+      const insertion = `${markerStart}${placeholder}${markerEnd}`;
+      nextText = raw.slice(0, selStart) + insertion + raw.slice(selEnd);
+      nextSelStart = selStart + markerStart.length;
+      nextSelEnd = nextSelStart + placeholder.length;
+    }
+
+    if (nextText.length > MAX_MESSAGE_LENGTH) {
+      setValidationError(
+        `No hay espacio suficiente para agregar formato (máximo ${MAX_MESSAGE_LENGTH} caracteres).`
+      );
+      return;
+    }
+
+    setValidationError('');
+    setDrafts((prev) => ({
+      ...prev,
+      [activeRole]: nextText,
+    }));
+
+    window.setTimeout(() => {
+      if (!textareaRef.current) return;
+      textareaRef.current.focus();
+      textareaRef.current.setSelectionRange(nextSelStart, nextSelEnd);
+    }, 0);
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -249,6 +331,45 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
               </span>
             </div>
 
+            {/* Barra de formato para negrita y color de acento */}
+            <div className="flex items-center justify-between gap-2 flex-wrap rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="inicio-format-bold-btn"
+                  disabled={isSaving}
+                  onClick={() => toggleInlineMarker('**', '**')}
+                  title="Negrita (Ctrl+B): envuelve la selección con **texto**"
+                  aria-label="Aplicar negrita"
+                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-xs font-extrabold shadow-2xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-50"
+                >
+                  <MdFormatBold className="w-4 h-4 shrink-0" />
+                  <span>Negrita</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="inicio-format-accent-btn"
+                  disabled={isSaving}
+                  onClick={() => toggleInlineMarker('[[', ']]')}
+                  title="Negrita con color de la paleta: envuelve la selección con [[texto]]"
+                  aria-label="Aplicar negrita con color"
+                  className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold shadow-2xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-50"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                    style={{
+                      backgroundColor: palette.accentHex || palette.ugelStrokeHex,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span>Negrita con color</span>
+                </button>
+              </div>
+              <span className="text-xs text-slate-500">
+                Selecciona texto y pulsa <kbd className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[11px]">Ctrl+B</kbd> o usa <code className="font-mono text-slate-700">**texto**</code>
+              </span>
+            </div>
+
             <textarea
               ref={textareaRef}
               id="inicio-welcome-textarea"
@@ -257,6 +378,12 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
               maxLength={MAX_MESSAGE_LENGTH}
               disabled={isSaving}
               value={currentDraft}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                  e.preventDefault();
+                  toggleInlineMarker('**', '**');
+                }
+              }}
               onChange={(e) => {
                 const nextValue = e.target.value;
                 setValidationError('');
@@ -268,6 +395,32 @@ export const WelcomeMessagesEditorModal: React.FC<WelcomeMessagesEditorModalProp
               placeholder="Escribe el mensaje de bienvenida para este rol..."
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 leading-relaxed shadow-2xs focus:border-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500/30 disabled:bg-slate-50 disabled:text-slate-500"
             />
+
+            <div
+              data-testid="inicio-welcome-live-preview"
+              className="rounded-xl border px-3.5 py-2.5 space-y-1"
+              style={{
+                backgroundColor: palette.pageBgHex,
+                borderColor: palette.accentBorderHex,
+              }}
+            >
+              <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                Vista previa en /inicio
+              </span>
+              <p className="text-sm leading-relaxed font-medium text-slate-800 whitespace-pre-line">
+                {currentDraft.trim() ? (
+                  renderFormattedWelcomeMessage(
+                    currentDraft,
+                    palette.accentText,
+                    palette.isCustom ? palette.accentHex : undefined
+                  )
+                ) : (
+                  <span className="text-slate-400 italic">
+                    El mensaje aparecerá aquí...
+                  </span>
+                )}
+              </p>
+            </div>
 
             <p className="text-xs text-slate-500">{activeMeta.helper}</p>
 

@@ -24,7 +24,6 @@ import { getSeccionTexto, regiones } from '@/fuctions/regiones';
 import { categoriaTransform } from '@/fuctions/categorias';
 import { toast } from 'react-toastify';
 import {
-  MdCheck,
   MdCompareArrows,
   MdDeleteOutline,
   MdDescription,
@@ -33,14 +32,13 @@ import {
   MdFullscreen,
   MdFullscreenExit,
   MdHelpOutline,
-  MdPalette,
   MdPictureAsPdf,
   MdTableView,
 } from 'react-icons/md';
-import {
-  GESTION_ESTRATEGICA_PALETTES,
-  getGestionEstrategicaPalette,
-} from '@/components/gestion-estrategica/gestionEstrategicaPalettes';
+import { getGestionEstrategicaPalette } from '@/components/gestion-estrategica/gestionEstrategicaPalettes';
+import BannerPaletteControl, {
+  PaletteRoleOption,
+} from '@/components/common/BannerPaletteControl';
 import {
   exportGestionEstrategicaToExcel,
   exportGestionEstrategicaToPDF,
@@ -61,13 +59,17 @@ import {
   RiShieldCheckLine,
 } from 'react-icons/ri';
 import SegmentedFilterBar, { FilterItem } from '@/components/common/SegmentedFilterBar';
-import { useGestionEstrategicaTabsConfig } from '@/features/hooks/useGestionEstrategicaTabsConfig';
+import {
+  ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER,
+  GestionEstrategicaHeroRole,
+  useGestionEstrategicaTabsConfig,
+} from '@/features/hooks/useGestionEstrategicaTabsConfig';
 import {
   GestionEstrategicaTabsNav,
   GestionEstrategicaTabKey,
   GESTION_ESTRATEGICA_TAB_ORDER,
 } from '@/components/gestion-estrategica/GestionEstrategicaTabsNav';
-import { ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER } from '@/features/hooks/useGestionEstrategicaTabsConfig';
+import { HeroTitlesByRoleModal } from '@/components/gestion-estrategica/HeroTitlesByRoleModal';
 import {
   CameAxisEntry,
   CameAxisKey,
@@ -803,29 +805,47 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const {
     tabLabels,
     heroTitle,
+    heroTitles,
     paletteId,
+    paletteIds,
+    customColor,
+    customColors,
     saveTabLabel,
-    saveHeroTitle,
-    savePaletteId,
+    saveHeroTitles,
+    savePaletteForRole,
+    saveCustomColorForRole,
     isSaving: isSavingTabLabel,
-  } = useGestionEstrategicaTabsConfig();
-  const palette = useMemo(() => getGestionEstrategicaPalette(paletteId), [paletteId]);
-  const [paletteMenuOpen, setPaletteMenuOpen] = useState(false);
-  const paletteMenuRef = useRef<HTMLDivElement | null>(null);
+  } = useGestionEstrategicaTabsConfig(role);
+  const [livePreviewColor, setLivePreviewColor] = useState<{
+    roleKey: string;
+    hexColor: string;
+  } | null>(null);
+  const effectivePaletteId =
+    livePreviewColor && livePreviewColor.roleKey === role ? 'custom' : paletteId;
+  const effectiveCustomColor =
+    livePreviewColor && livePreviewColor.roleKey === role
+      ? livePreviewColor.hexColor
+      : customColor;
+  const palette = useMemo(
+    () => getGestionEstrategicaPalette(effectivePaletteId, effectiveCustomColor),
+    [effectivePaletteId, effectiveCustomColor]
+  );
+  const paletteRoleOptions: readonly PaletteRoleOption[] = useMemo(
+    () => [
+      { key: 'admin', label: 'Admin' },
+      { key: 'especialista', label: 'Especialistas' },
+      { key: 'director', label: 'Director' },
+      { key: 'docente', label: 'Docentes' },
+    ],
+    []
+  );
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | 'word' | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!paletteMenuOpen && !exportMenuOpen) return;
+    if (!exportMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (
-        paletteMenuOpen &&
-        paletteMenuRef.current &&
-        !paletteMenuRef.current.contains(e.target as Node)
-      ) {
-        setPaletteMenuOpen(false);
-      }
       if (
         exportMenuOpen &&
         exportMenuRef.current &&
@@ -836,7 +856,6 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setPaletteMenuOpen(false);
         setExportMenuOpen(false);
       }
     };
@@ -846,9 +865,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [paletteMenuOpen, exportMenuOpen]);
-  const [isEditingHeroTitle, setIsEditingHeroTitle] = useState(false);
-  const [heroTitleDraft, setHeroTitleDraft] = useState('');
+  }, [exportMenuOpen]);
+  const [heroTitlesModalOpen, setHeroTitlesModalOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
   const canEditHeroTitle = isAdminRole;
 
@@ -3938,7 +3956,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         <title>Gestión Estratégica (Matriz FODA) | EVA</title>
       </Head>
 
-      <div className="p-4 sm:p-6 max-w-[1600px] mx-auto min-h-screen space-y-6">
+      <div
+        className="p-4 sm:p-6 max-w-[1600px] mx-auto min-h-screen space-y-6"
+        style={palette.cssVars}
+      >
         {/* Cabecera */}
         <header
           className={`relative z-[450] rounded-2xl bg-gradient-to-r ${palette.heroGradient} text-white p-4 sm:p-6 shadow-md border ${palette.heroBorder} flex flex-col gap-4`}
@@ -3965,65 +3986,22 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             </div>
             <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap" data-tour="tour-ge-hero-title">
-                  {canEditHeroTitle && isEditingHeroTitle ? (
-                    <div className="flex items-center gap-2 flex-wrap w-full max-w-2xl">
-                      <input
-                        type="text"
-                        value={heroTitleDraft}
-                        onChange={(e) => setHeroTitleDraft(e.target.value)}
-                        onKeyDown={async (e) => {
-                          if (e.key === 'Enter') {
-                            const ok = await saveHeroTitle(heroTitleDraft);
-                            if (ok) setIsEditingHeroTitle(false);
-                          } else if (e.key === 'Escape') {
-                            setIsEditingHeroTitle(false);
-                          }
-                        }}
-                        autoFocus
-                        aria-label="Editar título principal"
-                        className="flex-1 min-w-[200px] px-3 py-1 rounded-lg bg-white/20 border border-white/40 text-white placeholder-white/70 text-base sm:text-xl font-bold focus:outline-none focus:ring-2 focus:ring-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await saveHeroTitle(heroTitleDraft);
-                          if (ok) setIsEditingHeroTitle(false);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white text-teal-800 hover:bg-teal-50 text-xs font-bold transition-colors"
-                      >
-                        Guardar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingHeroTitle(false)}
-                        className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-snug">
-                        {heroTitle}
-                      </h1>
-                      {canEditHeroTitle && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeroTitleDraft(heroTitle);
-                            setIsEditingHeroTitle(true);
-                          }}
-                          title="Editar título"
-                          aria-label="Editar título"
-                          className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors shrink-0"
-                        >
-                          <MdEdit className="text-base" />
-                        </button>
-                      )}
-                    </>
+                  <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-snug">
+                    {heroTitle}
+                  </h1>
+                  {canEditHeroTitle && (
+                    <button
+                      type="button"
+                      onClick={() => setHeroTitlesModalOpen(true)}
+                      title="Editar título por rol"
+                      aria-label="Editar título por rol"
+                      className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    >
+                      <MdEdit className="text-base" />
+                    </button>
                   )}
                 </div>
-                <p className="text-teal-50/90 text-xs sm:text-sm mt-1 leading-relaxed max-w-4xl">
+                <p className="text-white/90 text-xs sm:text-sm mt-1 leading-relaxed max-w-4xl">
                   {isEspecialista
                     ? `${activeUgelDisplayName} · `
                     : currentUserData?.institucion
@@ -4064,87 +4042,30 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 ml-auto">
             {canEditHeroTitle && (
-              <div ref={paletteMenuRef} className="relative z-30">
-                <button
-                  type="button"
-                  onClick={() => setPaletteMenuOpen((prev) => !prev)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm transition-all inline-flex items-center gap-2 backdrop-blur-sm"
-                  title="Configurar paleta de colores de las matrices"
-                >
-                  <MdPalette className="text-base" />
-                  <span>Paleta</span>
-                  <span className="flex items-center gap-0.5 ml-0.5">
-                    {palette.swatches.slice(0, 3).map((hex, i) => (
-                      <span
-                        key={i}
-                        className="w-2.5 h-2.5 rounded-full border border-white/60"
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </span>
-                </button>
-                {paletteMenuOpen && (
-                  <div
-                    role="dialog"
-                    aria-label="Selector de paleta de colores"
-                    className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] max-h-[420px] overflow-y-auto rounded-2xl bg-white text-slate-800 shadow-xl border border-slate-200 p-3 z-[600]"
-                  >
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                        Paletas de color (10)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPaletteMenuOpen(false)}
-                        className="text-xs font-semibold text-slate-400 hover:text-slate-600"
-                      >
-                        Cerrar
-                      </button>
-                    </div>
-                    <div className="space-y-1.5">
-                      {GESTION_ESTRATEGICA_PALETTES.map((p) => {
-                        const isSelected = p.id === palette.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={async () => {
-                              await savePaletteId(p.id);
-                              setPaletteMenuOpen(false);
-                            }}
-                            className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
-                              isSelected
-                                ? 'border-teal-500 bg-teal-50/70'
-                                : 'border-slate-200 hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                                <span>{p.name}</span>
-                                {isSelected && (
-                                  <MdCheck className="text-teal-600 text-sm shrink-0" />
-                                )}
-                              </div>
-                              <p className="text-[11px] text-slate-500 truncate">
-                                {p.description}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {p.swatches.map((hex, idx) => (
-                                <span
-                                  key={idx}
-                                  className="w-3.5 h-3.5 rounded-full border border-black/10"
-                                  style={{ backgroundColor: hex }}
-                                />
-                              ))}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <BannerPaletteControl
+                triggerVariant="hero-pill"
+                paletteId={effectivePaletteId}
+                roleOptions={paletteRoleOptions}
+                defaultRoleKey={role}
+                rolePalettes={paletteIds}
+                onRolePaletteChange={async (targetRoleKey, nextPalette) => {
+                  await savePaletteForRole(
+                    targetRoleKey as GestionEstrategicaHeroRole,
+                    nextPalette
+                  );
+                }}
+                enableCustomColor={true}
+                customColor={effectiveCustomColor}
+                roleCustomColors={customColors}
+                onRoleCustomColorChange={async (targetRoleKey, hexColor) => {
+                  await saveCustomColorForRole(
+                    targetRoleKey as GestionEstrategicaHeroRole,
+                    hexColor
+                  );
+                }}
+                onLivePreviewColorChange={setLivePreviewColor}
+                isSavingPalette={isSavingTabLabel}
+              />
             )}
             <div ref={exportMenuRef} className="relative z-30">
               <button
@@ -4340,7 +4261,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             />
           </div>
 
-          <div className="bg-white border-x-2 border-b-2 border-blue-600 rounded-b-3xl shadow-xs -mt-[2px] overflow-hidden">
+          <div className="bg-white border-x-2 border-b-2 border-[var(--eva-600,#2563eb)] rounded-b-3xl shadow-xs -mt-[2px] overflow-hidden">
             {loadingConfig || loadingRows ? (
               <div className="p-8 sm:p-10 space-y-4 animate-pulse">
                 <div className="h-6 w-64 bg-slate-200 rounded" />
@@ -4362,7 +4283,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
               </div>
             ) : isAdminRole && (!filterArea || !filterUgel) ? (
               <div className="p-10 text-center max-w-xl mx-auto">
-                <div className="w-12 h-12 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mx-auto mb-3">
+                <div className="w-12 h-12 rounded-full bg-[var(--eva-50)] text-[var(--eva-600)] flex items-center justify-center mx-auto mb-3">
                   <RiCompass3Line className="text-2xl" />
                 </div>
                 <h2 className="text-lg font-bold text-slate-800">
@@ -6022,6 +5943,16 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           propuestas={propuestasList}
           loading={loadingPropuestas}
           onWithdraw={handleWithdrawPropuesta}
+        />
+      )}
+
+      {canEditHeroTitle && (
+        <HeroTitlesByRoleModal
+          isOpen={heroTitlesModalOpen}
+          onClose={() => setHeroTitlesModalOpen(false)}
+          heroTitles={heroTitles}
+          isSaving={isSavingTabLabel}
+          onSave={saveHeroTitles}
         />
       )}
 

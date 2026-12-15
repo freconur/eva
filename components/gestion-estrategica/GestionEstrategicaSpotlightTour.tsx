@@ -178,12 +178,12 @@ const buildAdminMatrizCoreSteps = (params: {
         badge: 'PERSONALIZACIÓN',
         badgeColor: '#4f46e5',
         icon: <MdEdit style={{ color: '#4f46e5' }} />,
-        actionHint: 'Haz clic en el lápiz para renombrar',
+        actionHint: 'Haz clic en el lápiz para personalizar por rol',
         pointerText: 'Edita el título aquí',
         instruction:
-          'Puedes personalizar el título principal del módulo con el lápiz y elegir entre 10 paletas de colores en el botón "Paleta".',
+          'Puedes personalizar el título principal del hero para cada rol (DREP, Especialista, Director y Docente) desde el lápiz y elegir entre 11 paletas cromáticas de 11 tonalidades o un color manual personalizado por rol en el botón "Paleta".',
         whatItDoes:
-          'Los cambios de título y estilo se sincronizan en la nube para todos los perfiles.',
+          'Cada rol verá su título y su paleta aplicada en toda la vista (hero, pestañas, tablas y árboles) y en los reportes exportados.',
         preferredPosition: 'bottom',
       })
     );

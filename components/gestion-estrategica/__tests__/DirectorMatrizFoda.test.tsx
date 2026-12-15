@@ -1798,6 +1798,183 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     ).toBeInTheDocument();
   });
 
+  it('muestra y permite editar el título del hero de forma independiente por rol desde DREP (admin)', async () => {
+    const prevOnSnapshotImpl = mockOnSnapshot.getMockImplementation();
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'configuraciones/gestion_estrategica_tabs') {
+        cb({
+          exists: () => true,
+          data: () => ({
+            heroTitle: 'Título legado común',
+            heroTitles: {
+              admin: 'Gestión Regional DREP',
+              especialista: 'Acompañamiento Territorial UGEL',
+              director: 'Liderazgo Directivo Institucional',
+            },
+          }),
+        });
+        return jest.fn();
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    try {
+      // Cada rol muestra su título configurado y docente hereda el título legado si aún no tiene uno propio
+      const { unmount: unmountDoc } = render(<DirectorMatrizFoda role="docente" />);
+      expect(await screen.findByText('Título legado común')).toBeInTheDocument();
+      unmountDoc();
+
+      const { unmount: unmountDir } = render(<DirectorMatrizFoda role="director" />);
+      expect(
+        await screen.findByText('Liderazgo Directivo Institucional')
+      ).toBeInTheDocument();
+      unmountDir();
+
+      const { unmount: unmountEsp } = render(<DirectorMatrizFoda role="especialista" />);
+      expect(
+        await screen.findByText('Acompañamiento Territorial UGEL')
+      ).toBeInTheDocument();
+      unmountEsp();
+
+      render(<DirectorMatrizFoda role="admin" />);
+      expect(await screen.findByText('Gestión Regional DREP')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Editar título por rol/i }));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toBeInTheDocument();
+
+      const docenteInput = screen.getByLabelText(/Docente/i);
+      const directorInput = screen.getByLabelText(/Director/i);
+      expect(docenteInput).toHaveValue('Título legado común');
+      expect(directorInput).toHaveValue('Liderazgo Directivo Institucional');
+
+      fireEvent.change(docenteInput, {
+        target: { value: 'Mediación Pedagógica Docente' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Guardar títulos/i }));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'configuraciones/gestion_estrategica_tabs',
+          }),
+          expect.objectContaining({
+            heroTitles: {
+              admin: 'Gestión Regional DREP',
+              especialista: 'Acompañamiento Territorial UGEL',
+              director: 'Liderazgo Directivo Institucional',
+              docente: 'Mediación Pedagógica Docente',
+            },
+          }),
+          { merge: true }
+        );
+      });
+    } finally {
+      if (prevOnSnapshotImpl) {
+        mockOnSnapshot.mockImplementation(prevOnSnapshotImpl);
+      }
+    }
+  });
+
+  it('permite configurar la paleta de 11 tonos y color personalizado por rol desde admin y tiñe cada rol con su configuración', async () => {
+    const prevOnSnapshotImpl = mockOnSnapshot.getMockImplementation();
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'configuraciones/gestion_estrategica_tabs') {
+        cb({
+          exists: () => true,
+          data: () => ({
+            paletteId: 'teal-institucional',
+            paletteIds: {
+              admin: 'indigo',
+              especialista: 'emerald',
+              director: 'custom',
+            },
+            customColors: {
+              director: '#8b5cf6',
+            },
+          }),
+        });
+        return jest.fn();
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    try {
+      // Docente sin entrada propia hereda la paleta legada (teal-institucional -> teal #0d9488)
+      const { container: docContainer, unmount: unmountDoc } = render(
+        <DirectorMatrizFoda role="docente" />
+      );
+      await screen.findByText('Mediación pedagógica e innovación con IA');
+      const docRoot = docContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
+      expect(docRoot?.style.getPropertyValue('--eva-600')).toBe('#0d9488');
+      expect(screen.queryByRole('button', { name: /Cambiar paleta cromática/i })).not.toBeInTheDocument();
+      unmountDoc();
+
+      // Director usa su color personalizado (#8b5cf6)
+      const { container: dirContainer, unmount: unmountDir } = render(
+        <DirectorMatrizFoda role="director" />
+      );
+      await screen.findByText('Mediación pedagógica e innovación con IA');
+      const dirRoot = dirContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
+      expect(dirRoot?.style.getPropertyValue('--eva-600')).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(dirRoot?.style.getPropertyValue('--eva-600')).not.toBe('#0d9488');
+      unmountDir();
+
+      // Admin ve el botón Paleta completo con pestañas por rol y color personalizado
+      const { container: adminContainer } = render(<DirectorMatrizFoda role="admin" />);
+      await screen.findByText('Mediación pedagógica e innovación con IA');
+      const adminRoot = adminContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
+      expect(adminRoot?.style.getPropertyValue('--eva-600')).toBe('#4f46e5');
+
+      const paletteBtn = await screen.findByRole('button', {
+        name: /Cambiar paleta cromática/i,
+      });
+      fireEvent.click(paletteBtn);
+
+      // Cambiar a pestaña Docentes y elegir paleta Violeta
+      fireEvent.click(screen.getByTestId('palette-role-tab-docente'));
+      fireEvent.click(screen.getByTestId('palette-option-violet'));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'configuraciones/gestion_estrategica_tabs',
+          }),
+          expect.objectContaining({
+            paletteIds: { docente: 'violet' },
+          }),
+          { merge: true }
+        );
+      });
+
+      // Cambiar a pestaña Director, ingresar color manual y pulsar Aplicar
+      mockSetDoc.mockClear();
+      fireEvent.click(screen.getByTestId('palette-role-tab-director'));
+      const hexInput = screen.getByLabelText(/Código hexadecimal personalizado/i);
+      fireEvent.change(hexInput, { target: { value: '#E11D48' } });
+      fireEvent.click(screen.getByTestId('palette-apply-custom-color-btn'));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'configuraciones/gestion_estrategica_tabs',
+          }),
+          expect.objectContaining({
+            paletteIds: { director: 'custom' },
+            customColors: { director: '#e11d48' },
+          }),
+          { merge: true }
+        );
+      });
+    } finally {
+      if (prevOnSnapshotImpl) {
+        mockOnSnapshot.mockImplementation(prevOnSnapshotImpl);
+      }
+    }
+  });
+
   it('muestra el lápiz de edición de pestañas únicamente al rol admin/DREP y lo oculta para docente, director y especialista', async () => {
     for (const nonAdminRole of ['docente', 'director', 'especialista'] as const) {
       const { unmount } = render(<DirectorMatrizFoda role={nonAdminRole} />);

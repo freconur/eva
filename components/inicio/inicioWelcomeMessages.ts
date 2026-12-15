@@ -103,3 +103,46 @@ export const resolveEffectiveWelcomeText = (
   }
   return getDefaultWelcomeText(roleKey);
 };
+
+export interface WelcomeTextSegment {
+  text: string;
+  kind: 'plain' | 'bold' | 'accent';
+}
+
+const DEFAULT_HIGHLIGHT_RE = /(GestorLaB|CompetenceLaB)/g;
+const INLINE_FORMAT_RE = /(\*\*[^*\n]+\*\*|\[\[[^\]\n]+\]\])/g;
+
+const splitDefaultHighlights = (plainChunk: string): WelcomeTextSegment[] => {
+  if (!plainChunk) return [];
+  return plainChunk
+    .split(DEFAULT_HIGHLIGHT_RE)
+    .filter(Boolean)
+    .map((part) => {
+      if (part === 'GestorLaB') {
+        return { text: part, kind: 'accent' as const };
+      }
+      if (part === 'CompetenceLaB') {
+        return { text: part, kind: 'bold' as const };
+      }
+      return { text: part, kind: 'plain' as const };
+    });
+};
+
+export const parseWelcomeMessageSegments = (text: string): WelcomeTextSegment[] => {
+  if (!text) return [];
+  const rawParts = text.split(INLINE_FORMAT_RE);
+  const segments: WelcomeTextSegment[] = [];
+
+  for (const part of rawParts) {
+    if (!part) continue;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      segments.push({ text: part.slice(2, -2), kind: 'bold' });
+    } else if (part.startsWith('[[') && part.endsWith(']]') && part.length > 4) {
+      segments.push({ text: part.slice(2, -2), kind: 'accent' });
+    } else {
+      segments.push(...splitDefaultHighlights(part));
+    }
+  }
+
+  return segments;
+};

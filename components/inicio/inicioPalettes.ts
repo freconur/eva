@@ -1,3 +1,12 @@
+import type { CSSProperties } from 'react';
+import {
+  CustomEvaluacionesColorTheme,
+  PaletteShadesMap,
+  buildCustomEvaluacionesColorTheme,
+  getEvaluacionesColorTheme,
+  isValidEvaluacionesPaletteId,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
+
 export interface InicioPalette {
   id: string;
   name: string;
@@ -30,9 +39,11 @@ export interface InicioPalette {
   accentBorderHex?: string;
   btnBgHex?: string;
   btnTextHex?: string;
+  shades?: PaletteShadesMap;
+  cssVars?: CSSProperties & Record<string, string>;
 }
 
-export const DEFAULT_INICIO_PALETTE_ID = 'azul-institucional';
+export const DEFAULT_INICIO_PALETTE_ID = 'blue';
 export const CUSTOM_INICIO_PALETTE_ID = 'custom';
 export const DEFAULT_CUSTOM_INICIO_COLOR = '#2563eb';
 
@@ -370,93 +381,105 @@ export const normalizeInicioHexColor = (rawHex?: string): string => {
   return toHex(r, g, b);
 };
 
-export const buildCustomInicioPalette = (rawHex?: string): InicioPalette => {
-  const normalized = normalizeInicioHexColor(rawHex || DEFAULT_CUSTOM_INICIO_COLOR);
-  const rgb = parseHexRgb(normalized);
-  const yiq = getYiq(rgb);
-  const isNearGray = Math.max(...rgb) - Math.min(...rgb) < 16;
+export const buildCustomInicioPalette = (rawHex?: string): InicioPalette =>
+  buildInicioPaletteFromTheme(
+    buildCustomEvaluacionesColorTheme(rawHex || DEFAULT_CUSTOM_INICIO_COLOR)
+  );
 
-  // Fondo suave pastel coordinado con el color seleccionado
-  const pageBgHex =
-    isNearGray && yiq > 225 ? '#f4f6f9' : toHex(...mixRgb(rgb, [255, 255, 255], 0.92));
+const LEGACY_INICIO_PALETTE_MAP: Record<
+  string,
+  { paletteId: string; customColor?: string }
+> = {
+  'azul-institucional': { paletteId: 'blue' },
+  'teal-territorial': { paletteId: 'teal' },
+  'esmeralda-pedagogico': { paletteId: 'emerald' },
+  'oliva-andino': { paletteId: 'custom', customColor: '#4d7c0f' },
+  'ambar-solar': { paletteId: 'amber' },
+  'terracota-sur': { paletteId: 'orange' },
+  'carmesi-institucional': { paletteId: 'crimson' },
+  'fucsia-creativo': { paletteId: 'fuchsia' },
+  'violeta-innovacion': { paletteId: 'violet' },
+  'pizarra-ejecutiva': { paletteId: 'custom', customColor: '#475569' },
+};
 
-  // Trazo sutil para chevrones de fondo
-  const gridStrokeHex =
-    isNearGray && yiq > 225 ? '#cbd5e1' : toHex(...mixRgb(rgb, [255, 255, 255], 0.74));
-
-  // Acento institucional con contraste WCAG AA sobre fondo pastel y para texto blanco en badges/botones
-  let ugelStrokeHex: string;
-  if (isNearGray && yiq > 175) {
-    ugelStrokeHex = '#334155';
-  } else if (yiq < 20) {
-    ugelStrokeHex = '#1e293b';
-  } else if (yiq > 122) {
-    const scale = 112 / yiq;
-    ugelStrokeHex = toHex(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
-  } else {
-    ugelStrokeHex = normalized;
+export const normalizeInicioPaletteSelection = (
+  paletteId?: string | null,
+  customColor?: string | null
+): { paletteId: string; customColor?: string } => {
+  if (paletteId === CUSTOM_INICIO_PALETTE_ID) {
+    return {
+      paletteId: CUSTOM_INICIO_PALETTE_ID,
+      customColor: customColor || DEFAULT_CUSTOM_INICIO_COLOR,
+    };
   }
-
-  // Superficie profunda para tarjetas Bento y título hero
-  let cardSurfaceHex: string;
-  if (isNearGray && yiq > 180) {
-    cardSurfaceHex = '#1e293b';
-  } else if (yiq < 20) {
-    cardSurfaceHex = '#0f172a';
-  } else {
-    const targetSurfaceYiq = 48;
-    const scale = yiq > targetSurfaceYiq ? targetSurfaceYiq / yiq : 0.78;
-    cardSurfaceHex = toHex(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
+  if (isValidEvaluacionesPaletteId(paletteId)) {
+    return { paletteId };
   }
+  if (paletteId && LEGACY_INICIO_PALETTE_MAP[paletteId]) {
+    return LEGACY_INICIO_PALETTE_MAP[paletteId];
+  }
+  return { paletteId: DEFAULT_INICIO_PALETTE_ID };
+};
 
-  const cardSurfaceRgb = parseHexRgb(cardSurfaceHex);
-  const accentRgb = parseHexRgb(ugelStrokeHex);
-  const cardRingHex = toHex(...mixRgb(cardSurfaceRgb, mixRgb(accentRgb, [255, 255, 255], 0.35), 0.42));
-  const softRgb = mixRgb(rgb, [255, 255, 255], 0.9);
-  const accentSoftHex = toHex(...softRgb);
+export const buildInicioPaletteFromTheme = (
+  theme: CustomEvaluacionesColorTheme
+): InicioPalette => {
+  const accentHex = theme.shades['700'];
+  const accentRgb = parseHexRgb(theme.shades['600']);
   const accentBorderHex = `rgba(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}, 0.28)`;
 
   return {
-    id: CUSTOM_INICIO_PALETTE_ID,
-    name: 'Color Personalizado',
-    description: `Tono elegido (${normalized.toUpperCase()}) adaptado al portal`,
-    swatches: [pageBgHex, normalized, ugelStrokeHex, cardSurfaceHex],
-    pageBgHex,
-    gridStrokeHex,
-    blobColors: [normalized, ugelStrokeHex, cardRingHex],
-    ugelStrokeHex,
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    swatches: [
+      theme.shades['50'],
+      theme.shades['600'],
+      theme.shades['700'],
+      theme.shades['900'],
+    ],
+    pageBgHex: theme.shades['50'],
+    gridStrokeHex: theme.shades['200'],
+    blobColors: [theme.shades['500'], theme.shades['600'], theme.shades['300']],
+    ugelStrokeHex: theme.shades['700'],
     ugelFillHex: 'rgba(255, 255, 255, 0.72)',
-    ugelBarHex: normalized,
-    cardSurfaceHex,
-    cardRingHex,
-    kickerText: 'text-slate-700',
-    accentText: 'text-slate-800',
+    ugelBarHex: theme.shades['600'],
+    cardSurfaceHex: theme.shades['900'],
+    cardRingHex: theme.shades['700'],
+    kickerText: 'text-[var(--eva-700)]',
+    accentText: 'text-[var(--eva-700)]',
     badgeClass: 'bg-white/90 text-slate-800 border-slate-200/90',
-    ugelPillClass: 'text-white shadow-xs',
-    institucionPillClass: 'bg-white/85 text-slate-700 border-slate-200/90',
-    quoteBorder: 'border-l-slate-700',
-    accentBgSoft: 'bg-slate-100',
-    accentBorder: 'border-slate-200/80',
+    ugelPillClass: 'bg-[var(--eva-600)] text-white border-[var(--eva-700)] shadow-xs',
+    institucionPillClass: 'bg-white/85 text-slate-700 border-[var(--eva-200)]',
+    quoteBorder: 'border-l-[var(--eva-600)]',
+    accentBgSoft: 'bg-[var(--eva-50)]',
+    accentBorder: 'border-[var(--eva-200)]',
     primaryBtn:
-      'text-white shadow-sm hover:brightness-95 focus-visible:ring-slate-700',
+      'text-white shadow-sm hover:brightness-95 focus-visible:ring-[var(--eva-600)]',
     paletteBtnClass:
-      'bg-white/90 hover:bg-white text-slate-800 border-slate-200/90 shadow-xs',
-    selectedOptionClass: 'border-slate-500 bg-slate-50/80',
-    selectedCheckClass: 'text-slate-700',
+      'bg-white/90 hover:bg-white text-slate-800 border-[var(--eva-200)] shadow-xs',
+    selectedOptionClass: 'border-[var(--eva-500)] bg-[var(--eva-50)]',
+    selectedCheckClass: 'text-[var(--eva-600)]',
     isCustom: true,
-    customColorHex: normalized,
-    accentHex: ugelStrokeHex,
-    accentSoftHex,
+    customColorHex: theme.customColorHex || theme.shades['600'],
+    accentHex,
+    accentSoftHex: theme.shades['50'],
     accentBorderHex,
-    btnBgHex: ugelStrokeHex,
+    btnBgHex: theme.shades['700'],
     btnTextHex: '#ffffff',
+    shades: theme.shades,
+    cssVars: theme.cssVars,
   };
 };
 
-export const getInicioPalette = (paletteId?: string, customColor?: string): InicioPalette => {
-  if (paletteId === CUSTOM_INICIO_PALETTE_ID) {
-    return buildCustomInicioPalette(customColor);
-  }
-  if (!paletteId) return INICIO_PALETTES[0];
-  return INICIO_PALETTES.find((p) => p.id === paletteId) || INICIO_PALETTES[0];
+export const getInicioPalette = (
+  paletteId?: string,
+  customColor?: string
+): InicioPalette => {
+  const normalized = normalizeInicioPaletteSelection(paletteId, customColor);
+  const theme = getEvaluacionesColorTheme(
+    normalized.paletteId,
+    normalized.customColor
+  );
+  return buildInicioPaletteFromTheme(theme);
 };
