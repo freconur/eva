@@ -47,6 +47,7 @@ export { leerEvaluacionesParaAdmin } from './leerEvaluacionesParaAdmin';
 export { getReporteDirector } from './getReporteDirector';
 export { getResumenDirectorMatriz } from './getResumenDirectorMatriz';
 export { getReporteEspecialista } from './getReporteEspecialista';
+export { getPadronEstudiantesTerritorial } from './getPadronEstudiantesTerritorial';
 export { getDataToDirectoresFromBarGraphics } from './getDataToDirectoresFromBarGraphics';
 export { getDataToProfesoresFromBarGraphics } from './getDataToProfesoresFromBarGraphics';
 export { getDataReporteEvaluacionPorPreguntas } from './getDataReporteEvaluacionPorPreguntas';

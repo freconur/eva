@@ -452,7 +452,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
                 problema: '__deleteField__',
               },
               metasProximoAnio: {
-                0: { cantidad: '18' },
+                0: { cantidad: '18', porcentaje: '100' },
               },
             },
           },
@@ -460,6 +460,75 @@ describe('DirectorMatrizFoda (role="docente")', () => {
         { merge: true }
       );
     });
+  });
+
+  it('muestra evaluados y total de estudiantes en Grado (Opción B) y calcula automáticamente % al ingresar N° en Docente', async () => {
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2027',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 16, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'usuarios/87654321/estudiantes-docentes') {
+        return {
+          empty: false,
+          docs: Array.from({ length: 25 }, (_, idx) => ({
+            id: `roster_${idx + 1}`,
+            data: () => ({
+              dni: `roster_${idx + 1}`,
+              grado: 4,
+              seccion: 'A',
+            }),
+          })),
+        };
+      }
+      return {
+        empty: false,
+        docs: Array.from({ length: 18 }, (_, idx) => ({
+          id: `eval_est_${idx + 1}`,
+          data: () => ({
+            seccion: 'A',
+            puntaje: idx < 10 ? 18 : 12,
+          }),
+        })),
+      };
+    });
+
+    render(<DirectorMatrizFoda role="docente" />);
+
+    expect(await screen.findByText('4° A')).toBeInTheDocument();
+
+    const docCounts = await screen.findByTestId('doc-sec-counts-4_1__A');
+    await waitFor(() => {
+      expect(docCounts).toHaveTextContent('Evaluados: 18');
+      expect(docCounts).toHaveTextContent('Estudiantes: 25');
+    });
+
+    const metaNInput = screen.getByLabelText(/meta n° 2028 inicio/i);
+    const metaPctInput = screen.getByLabelText(/meta % 2028 inicio/i);
+
+    // 15 / 25 = 60%
+    fireEvent.change(metaNInput, { target: { value: '15' } });
+    expect(metaPctInput).toHaveValue(60);
+
+    // Limpiar N° limpia el %
+    fireEvent.change(metaNInput, { target: { value: '' } });
+    expect(metaPctInput).toHaveValue(null);
   });
 });
 
@@ -536,7 +605,7 @@ describe('DirectorMatrizFoda (role="director")', () => {
 
     expect(screen.getByText('A')).toBeInTheDocument();
     expect(screen.getByText('B')).toBeInTheDocument();
-    expect(screen.getByText('P')).toBeInTheDocument();
+    expect(screen.getByText('Proy.')).toBeInTheDocument();
     expect(screen.getAllByText('2026 (4°)')).toHaveLength(2);
     expect(screen.getAllByText('2027 (5°)')).toHaveLength(2);
     expect(screen.getByText('Institución al 2026 (4°)')).toBeInTheDocument();
@@ -584,8 +653,8 @@ describe('DirectorMatrizFoda (role="director")', () => {
               actividadesOperativas: 'Jornadas de interaprendizaje',
               cronogramaResponsable: 'Marzo - Diciembre / Dirección',
               metasDirectorPorSeccion: {
-                A: { 0: { cantidad: '12' } },
-                B: { 0: { cantidad: '15' } },
+                A: { 0: { cantidad: '12', porcentaje: '100' } },
+                B: { 0: { cantidad: '15', porcentaje: '100' } },
               },
             }),
           },
@@ -763,6 +832,125 @@ describe('DirectorMatrizFoda (role="director")', () => {
       mockCampanas[0].grados = origGrados;
     }
   });
+
+  it('muestra evaluados y total de estudiantes en Sección y calcula automáticamente % al ingresar N° en Director', async () => {
+    const buildRosterDocs = (
+      count: number,
+      grado: number,
+      seccion: string,
+      prefix: string
+    ) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `${prefix}_${idx + 1}`,
+        data: () => ({
+          dni: `${prefix}_${idx + 1}`,
+          grado,
+          seccion,
+        }),
+      }));
+
+    mockGetDocs.mockImplementation(async (target: any) => {
+      const targetPath = target?.path || target?.ref?.path || '';
+      if (targetPath === 'usuarios') {
+        return {
+          empty: false,
+          docs: [
+            { id: 'doc_1', data: () => ({ dni: 'doc_1' }) },
+            { id: 'doc_2', data: () => ({ dni: 'doc_2' }) },
+          ],
+        };
+      }
+      if (targetPath === 'usuarios/doc_1/estudiantes-docentes') {
+        return {
+          empty: false,
+          docs: [
+            ...buildRosterDocs(20, 4, 'A', 'est_a'),
+            ...buildRosterDocs(10, 4, 'B', 'est_b'),
+          ],
+        };
+      }
+      if (targetPath === 'usuarios/doc_2/estudiantes-docentes') {
+        return {
+          empty: false,
+          docs: [
+            // Incluye un estudiante repetido (est_a_1) para validar deduplicación y 15 adicionales en B (total B = 25)
+            ...buildRosterDocs(1, 4, 'A', 'est_a'),
+            ...buildRosterDocs(15, 4, 'B', 'est_b2'),
+          ],
+        };
+      }
+      return { empty: true, docs: [] };
+    });
+
+    mockHttpsCallable.mockReturnValue(async () => ({
+      data: {
+        success: true,
+        cached: false,
+        totalEstudiantes: 31,
+        buckets: [
+          {
+            seccion: 'A',
+            count: 16,
+            sumPuntaje: 272,
+            satCount: 10,
+            nivelCounts: { Satisfactorio: 10, Proceso: 6 },
+          },
+          {
+            seccion: 'B',
+            count: 15,
+            sumPuntaje: 210,
+            satCount: 5,
+            nivelCounts: { Satisfactorio: 5, Proceso: 10 },
+          },
+        ],
+      },
+    }));
+
+    render(<DirectorMatrizFoda role="director" />);
+
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+
+    const secACounts = await screen.findByTestId(
+      'dir-sec-counts-4_1__PROMEDIO_GRADO-A'
+    );
+    await waitFor(() => {
+      expect(secACounts).toHaveTextContent('Evaluados: 16');
+      expect(secACounts).toHaveTextContent('Estudiantes: 20');
+    });
+
+    const secBCounts = screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B');
+    expect(secBCounts).toHaveTextContent('Evaluados: 15');
+    expect(secBCounts).toHaveTextContent('Estudiantes: 25');
+
+    const secPCounts = screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-Proy');
+    expect(secPCounts).toHaveTextContent('Evaluados: 31');
+    expect(secPCounts).toHaveTextContent('Estudiantes: 45');
+
+    // Ingresar N° = 12 en A (12/20 = 60%) y N° = 15 en B (15/25 = 60%)
+    const metaNAInput = screen.getByLabelText(/meta n° 2027 4° a inicio/i);
+    const metaPctAInput = screen.getByLabelText(/meta % 2027 4° a inicio/i);
+    fireEvent.change(metaNAInput, { target: { value: '12' } });
+    expect(metaPctAInput).toHaveValue(60);
+
+    const metaNBInput = screen.getByLabelText(/meta n° 2027 4° b inicio/i);
+    const metaPctBInput = screen.getByLabelText(/meta % 2027 4° b inicio/i);
+    fireEvent.change(metaNBInput, { target: { value: '15' } });
+    expect(metaPctBInput).toHaveValue(60);
+
+    // La fila consolidada P calcula placeholders: N° = 27 y % = 60 (27/45)
+    const metaNPInput = screen.getByLabelText(/meta n° institucional 2027 4° inicio/i);
+    const metaPctPInput = screen.getByLabelText(/meta % institucional 2027 4° inicio/i);
+    expect(metaNPInput).toHaveAttribute('placeholder', '27');
+    expect(metaPctPInput).toHaveAttribute('placeholder', '60');
+
+    // Al editar N° directamente en P (36 / 45 = 80%), actualiza su % automáticamente
+    fireEvent.change(metaNPInput, { target: { value: '36' } });
+    expect(metaPctPInput).toHaveValue(80);
+
+    // Al limpiar N° en A, se limpia su % automáticamente
+    fireEvent.change(metaNAInput, { target: { value: '' } });
+    expect(metaPctAInput).toHaveValue(null);
+  });
 });
 
 describe('DirectorMatrizFoda (role="especialista")', () => {
@@ -924,6 +1112,15 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     expect(screen.getByText('UGEL 2026 (4°)')).toBeInTheDocument();
     expect(screen.getByText('UGEL 2027 (5°)')).toBeInTheDocument();
     expect(screen.getByText('Proyección por sección / UGEL')).toBeInTheDocument();
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-A')).toHaveTextContent(
+      'Evaluados: 1'
+    );
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B')).toHaveTextContent(
+      'Evaluados: 2'
+    );
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-Proy')).toHaveTextContent(
+      'Evaluados: 3'
+    );
 
     // Pestaña Matriz CAME existe y en General se muestra columna Matriz CAME Puente
     expect(screen.getByRole('tab', { name: /matriz came/i })).toBeInTheDocument();
@@ -936,10 +1133,16 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     expect(screen.getByRole('option', { name: 'Multigrado' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Sin especificar' })).toBeInTheDocument();
 
-    // Filtrar por Multigrado (dir_2 resuelto desde usuarios) -> sección A no debe tener alumnos, B sí
+    // Filtrar por Multigrado (dir_2 resuelto desde usuarios) -> sección A no debe tener alumnos, B sí (1 evaluado)
     fireEvent.click(screen.getByRole('option', { name: 'Multigrado' }));
     expect(screen.getByText('B')).toBeInTheDocument();
     expect(screen.queryByText('A')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B')).toHaveTextContent(
+      'Evaluados: 1'
+    );
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-Proy')).toHaveTextContent(
+      'Evaluados: 1'
+    );
 
     // Volver a Todas las características y probar filtro por Distrito "Sin especificar"
     fireEvent.click(screen.getByRole('button', { name: /característica:/i }));
@@ -953,9 +1156,25 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Sin especificar' }));
     expect(screen.getByText('B')).toBeInTheDocument();
 
-    // Resetear distrito a todos
+    // Resetear distrito a todos (B tiene 2 evaluados) y verificar cálculo automático de % al ingresar N° = 1 -> 50%
     fireEvent.click(screen.getByRole('button', { name: /distrito:/i }));
     fireEvent.click(screen.getByRole('option', { name: /todos los distritos/i }));
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b inicio/i), {
+      target: { value: '1' },
+    });
+    expect(screen.getByLabelText(/meta % 2027 4° b inicio/i)).toHaveValue(50);
+    expect(screen.getByLabelText(/meta n° institucional 2027 4° inicio/i)).toHaveAttribute(
+      'placeholder',
+      '1'
+    );
+    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveAttribute(
+      'placeholder',
+      '33'
+    );
+    // Limpiar para no afectar el envío posterior de propuesta CAME/FODA
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b inicio/i), {
+      target: { value: '' },
+    });
 
     // Llenar SOLO Debilidades en FODA (llenado parcial) y verificar que Matriz CAME lo articula en vivo
     fireEvent.change(screen.getByPlaceholderText('Debilidades internas...'), {
@@ -1064,6 +1283,123 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     expect(screen.getByDisplayValue('Borrador local del especialista')).toBeInTheDocument();
     expect(screen.getByText('Versión oficial v2')).toBeInTheDocument();
   });
+
+  it('consulta getPadronEstudiantesTerritorial en Especialista, muestra Estudiantes + Evaluados y autocalcula % al filtrar', async () => {
+    mockHttpsCallable.mockImplementation((_fn: any, name: string) => {
+      if (name === 'getReporteEspecialista') {
+        return async () => ({
+          data: {
+            success: true,
+            cached: false,
+            totalEstudiantes: 3,
+            buckets: [
+              {
+                seccion: 'A',
+                distrito: 'Tacna',
+                caracteristica: 'Polidocente',
+                count: 1,
+                sumPuntaje: 18,
+                satCount: 1,
+                nivelCounts: { Satisfactorio: 1 },
+              },
+              {
+                seccion: 'B',
+                distrito: 'Pocollay',
+                caracteristica: 'Multigrado',
+                count: 1,
+                sumPuntaje: 17,
+                satCount: 1,
+                nivelCounts: { Satisfactorio: 1 },
+              },
+              {
+                seccion: 'B',
+                distrito: 'Sin especificar',
+                caracteristica: 'Sin especificar',
+                count: 1,
+                sumPuntaje: 10,
+                satCount: 0,
+                nivelCounts: { 'En Inicio': 1 },
+              },
+            ],
+          },
+        });
+      }
+      if (name === 'getPadronEstudiantesTerritorial') {
+        return async () => ({
+          data: {
+            success: true,
+            cached: true,
+            totalEstudiantes: 30,
+            buckets: [
+              {
+                regionId: '1',
+                grado: 4,
+                seccion: 'A',
+                distrito: 'Tacna',
+                caracteristica: 'Polidocente',
+                count: 10,
+              },
+              {
+                regionId: '1',
+                grado: 4,
+                seccion: 'B',
+                distrito: 'Pocollay',
+                caracteristica: 'Multigrado',
+                count: 12,
+              },
+              {
+                regionId: '1',
+                grado: 4,
+                seccion: 'B',
+                distrito: 'Sin especificar',
+                caracteristica: 'Sin especificar',
+                count: 8,
+              },
+            ],
+          },
+        });
+      }
+      return async () => ({ data: { success: false } });
+    });
+
+    render(<DirectorMatrizFoda role="especialista" />);
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+
+    const secACounts = await screen.findByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-A');
+    await waitFor(() => {
+      expect(secACounts).toHaveTextContent('Evaluados: 1');
+      expect(secACounts).toHaveTextContent('Estudiantes: 10');
+    });
+
+    const secBCounts = screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B');
+    expect(secBCounts).toHaveTextContent('Evaluados: 2');
+    expect(secBCounts).toHaveTextContent('Estudiantes: 20');
+
+    const proyCounts = screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-Proy');
+    expect(proyCounts).toHaveTextContent('Evaluados: 3');
+    expect(proyCounts).toHaveTextContent('Estudiantes: 30');
+
+    // Ingresar N° = 15 en B (15 / 20 estudiantes = 75%)
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b inicio/i), {
+      target: { value: '15' },
+    });
+    expect(screen.getByLabelText(/meta % 2027 4° b inicio/i)).toHaveValue(75);
+
+    // Filtrar por Multigrado -> B pasa a tener Estudiantes: 12 y Evaluados: 1
+    fireEvent.click(screen.getByRole('button', { name: /característica:/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'Multigrado' }));
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B')).toHaveTextContent(
+      'Evaluados: 1'
+    );
+    expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B')).toHaveTextContent(
+      'Estudiantes: 12'
+    );
+    // Con el filtro activo (12 estudiantes en Multigrado B), ingresar N° = 6 -> 50%
+    fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b inicio/i), {
+      target: { value: '6' },
+    });
+    expect(screen.getByLabelText(/meta % 2027 4° b inicio/i)).toHaveValue(50);
+  });
 });
 
 describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
@@ -1137,7 +1473,10 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
         ],
       },
     });
-    mockHttpsCallable.mockReturnValue(callableSpy);
+    mockHttpsCallable.mockImplementation((_fn: any, name: string) => {
+      if (name === 'getReporteEspecialista') return callableSpy;
+      return async () => ({ data: { success: true, buckets: [] } });
+    });
     mockSetDoc.mockResolvedValue(undefined);
   });
 
@@ -2155,7 +2494,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
             rows: expect.objectContaining({
               '4_1__A': expect.objectContaining({
                 metasProximoAnio: {
-                  105: { cantidad: '19' },
+                  105: { cantidad: '19', porcentaje: '100' },
                 },
               }),
             }),
@@ -2186,7 +2525,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
             rows: expect.objectContaining({
               '4_1__PROMEDIO_GRADO': expect.objectContaining({
                 metasDirectorPorSeccion: {
-                  A: { 105: { cantidad: '14' } },
+                  A: { 105: { cantidad: '14', porcentaje: '100' } },
                 },
               }),
             }),
@@ -2213,13 +2552,18 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
           }),
           expect.objectContaining({
             autorRol: 'especialista',
-            changes: [
+            changes: expect.arrayContaining([
               expect.objectContaining({
                 path: ['metasDirectorPorSeccion', 'A', '105', 'cantidad'],
                 fieldLabel: 'Metas Sección A · Mayo (MAY) (N°)',
                 afterText: '16',
               }),
-            ],
+              expect.objectContaining({
+                path: ['metasDirectorPorSeccion', 'A', '105', 'porcentaje'],
+                fieldLabel: 'Metas Sección A · Mayo (MAY) (%)',
+                afterText: '100',
+              }),
+            ]),
           })
         );
       });
@@ -2237,9 +2581,18 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       expect(await screen.findByText('May')).toBeInTheDocument();
       expect(screen.getByText('EP1')).toBeInTheDocument();
       expect(screen.getByText('EP2')).toBeInTheDocument();
+      expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-B')).toHaveTextContent(
+        'Evaluados: 2'
+      );
+      expect(screen.getByTestId('dir-sec-counts-4_1__PROMEDIO_GRADO-Proy')).toHaveTextContent(
+        'Evaluados: 2'
+      );
       fireEvent.change(screen.getByLabelText(/meta n° 2027 4° b evaluación progresiva \(mayo\)/i), {
         target: { value: '22' },
       });
+      expect(
+        screen.getByLabelText(/meta % 2027 4° b evaluación progresiva \(mayo\)/i)
+      ).toHaveValue(100);
       fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
@@ -2251,7 +2604,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
             rows: expect.objectContaining({
               '4_1__PROMEDIO_GRADO': expect.objectContaining({
                 metasDirectorPorSeccion: {
-                  B: { 105: { cantidad: '22' } },
+                  B: { 105: { cantidad: '22', porcentaje: '100' } },
                 },
               }),
             }),

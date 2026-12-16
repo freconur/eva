@@ -393,8 +393,15 @@ const useUsuario = () => {
     }
   };
 
-  const crearNuevoDocente = async (data: User) => {
-    if (checkAuditReadOnly()) return;
+  const crearNuevoDocente = async (
+    data: User
+  ): Promise<{ success: boolean; exists?: boolean; warning?: string; message?: string }> => {
+    if (checkAuditReadOnly()) {
+      return {
+        success: false,
+        message: 'Modo de Auditoría: No se permite registrar docentes.',
+      };
+    }
     dispatch({ type: AppAction.LOADER_PAGES, payload: true });
     console.log('data', data);
     try {
@@ -419,21 +426,33 @@ const useUsuario = () => {
 
       const resData = result.data as any;
 
-      if (resData.exists === true) {
+      if (resData?.exists === true || resData?.success === false) {
+        const warningMsg = `${data.dni} ${resData?.warning || 'ya existe'}`;
         console.log('ya existe el usuario');
         dispatch({
           type: AppAction.WARNING_USUARIO_EXISTE,
-          payload: `${data.dni} ${resData.warning || 'ya existe'}`,
+          payload: warningMsg,
         });
+        dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+        return {
+          success: false,
+          exists: Boolean(resData?.exists),
+          warning: warningMsg,
+          message: warningMsg,
+        };
       } else {
         console.log('usuario creado exitosamente via Cloud Function');
         dispatch({ type: AppAction.WARNING_USUARIO_EXISTE, payload: '' });
+        dispatch({ type: AppAction.LOADER_PAGES, payload: false });
+        return { success: true, exists: false };
       }
-      dispatch({ type: AppAction.LOADER_PAGES, payload: false });
     } catch (error: any) {
       console.log('error', error);
       dispatch({ type: AppAction.LOADER_PAGES, payload: false });
-      // Aquí podrías manejar errores de la Cloud Function
+      return {
+        success: false,
+        message: error?.message || 'Error al registrar el docente',
+      };
     }
   };
 

@@ -587,6 +587,144 @@ const extractDirectorBatchResult = (
   return batchRespData;
 };
 
+const parseRosterGradoNumber = (val?: string | number | null): number | null => {
+  if (val === undefined || val === null || val === '') return null;
+  const num = Number(val);
+  if (Number.isFinite(num) && num > 0) return num;
+  const match = String(val).match(/\d+/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+const computeMetaPctFromCantidad = (
+  rawCantidad: string,
+  totalBase: number
+): string => {
+  const trimmed = rawCantidad.trim();
+  if (trimmed === '') return '';
+  const numVal = Number(trimmed);
+  if (!Number.isFinite(numVal) || numVal < 0 || totalBase <= 0) return '';
+  return String(Math.min(100, Math.round((numVal / totalBase) * 100)));
+};
+
+const resolveDirectorStudentCounts = (
+  row: MatrizFodaRow,
+  rosterByGradoSeccion: Record<string, Record<string, number>>
+): {
+  gradoEvaluadosTotal: number;
+  gradoRosterTotal: number;
+  gradoEffectiveDenominator: number;
+  bySeccion: Record<
+    string,
+    { evaluados: number; rosterTotal: number; effectiveDenominator: number }
+  >;
+} => {
+  const gradoKey =
+    Number.isFinite(row.gradoOrder) && row.gradoOrder > 0 && row.gradoOrder < 999
+      ? String(row.gradoOrder)
+      : String(parseRosterGradoNumber(row.gradoLabel) ?? '');
+  const gradeRosterMap = gradoKey ? rosterByGradoSeccion[gradoKey] || {} : {};
+  const bySeccion: Record<
+    string,
+    { evaluados: number; rosterTotal: number; effectiveDenominator: number }
+  > = {};
+
+  let sumSecEvaluados = 0;
+  let sumSecRoster = 0;
+
+  (row.seccionesData || []).forEach((secItem) => {
+    const secIndices = Object.keys(secItem.hitos)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const lastSecIdx = secIndices.length > 0 ? secIndices[secIndices.length - 1] : -1;
+    const evaluados =
+      lastSecIdx >= 0 ? Number(secItem.hitos[lastSecIdx]?.totalEstudiantes ?? 0) : 0;
+    const rosterTotal = Number(gradeRosterMap[secItem.seccion] ?? 0);
+    const effectiveDenominator = rosterTotal > 0 ? rosterTotal : evaluados;
+
+    bySeccion[secItem.seccion] = {
+      evaluados,
+      rosterTotal,
+      effectiveDenominator,
+    };
+    sumSecEvaluados += evaluados;
+    sumSecRoster += rosterTotal;
+  });
+
+  const allGradeRosterSum = Object.values(gradeRosterMap).reduce(
+    (acc, val) => acc + (Number.isFinite(val) && val > 0 ? val : 0),
+    0
+  );
+  const gradoRosterTotal = allGradeRosterSum > 0 ? allGradeRosterSum : sumSecRoster;
+  const gradoEvaluadosTotal =
+    sumSecEvaluados > 0 ? sumSecEvaluados : Number(row.totalEstudiantes ?? 0);
+  const gradoEffectiveDenominator =
+    gradoRosterTotal > 0 ? gradoRosterTotal : gradoEvaluadosTotal;
+
+  return {
+    gradoEvaluadosTotal,
+    gradoRosterTotal,
+    gradoEffectiveDenominator,
+    bySeccion,
+  };
+};
+
+const resolveDocenteStudentCounts = (
+  row: MatrizFodaRow,
+  rosterByGradoSeccion: Record<string, Record<string, number>>
+): { evaluados: number; rosterTotal: number; effectiveDenominator: number } => {
+  const gradoKey =
+    Number.isFinite(row.gradoOrder) && row.gradoOrder > 0 && row.gradoOrder < 999
+      ? String(row.gradoOrder)
+      : String(parseRosterGradoNumber(row.gradoLabel) ?? '');
+  const secKey = row.seccion || '';
+  const rosterTotal =
+    gradoKey && secKey ? Number(rosterByGradoSeccion[gradoKey]?.[secKey] ?? 0) : 0;
+  const evaluados = Number(row.totalEstudiantes ?? 0);
+  return {
+    evaluados,
+    rosterTotal,
+    effectiveDenominator: rosterTotal > 0 ? rosterTotal : evaluados,
+  };
+};
+
+const aggregateRosterSnapsByGradoSeccion = (
+  rosterSnaps: Array<{ docs: Array<{ id: string; data: () => Record<string, any> }> } | null>,
+  formatSeccionFn: (raw: unknown) => string
+): Record<string, Record<string, number>> => {
+  const seenPerGradoSeccion = new Map<string, Set<string>>();
+  rosterSnaps.forEach((snap) => {
+    if (!snap) return;
+    snap.docs.forEach((docSnap) => {
+      const dat = docSnap.data() || {};
+      const gradoNum = parseRosterGradoNumber(dat.grado);
+      if (gradoNum === null) return;
+      const secLabel = formatSeccionFn(dat.seccion);
+      const bucketKey = `${gradoNum}__${secLabel}`;
+      const studentKey = String(dat.dni || docSnap.id || '').trim();
+      if (!studentKey) return;
+      let seenSet = seenPerGradoSeccion.get(bucketKey);
+      if (!seenSet) {
+        seenSet = new Set<string>();
+        seenPerGradoSeccion.set(bucketKey, seenSet);
+      }
+      seenSet.add(studentKey);
+    });
+  });
+
+  const nextRoster: Record<string, Record<string, number>> = {};
+  seenPerGradoSeccion.forEach((seenSet, bucketKey) => {
+    const splitIdx = bucketKey.indexOf('__');
+    if (splitIdx < 0) return;
+    const gradoKey = bucketKey.slice(0, splitIdx);
+    const secLabel = bucketKey.slice(splitIdx + 2);
+    if (!nextRoster[gradoKey]) nextRoster[gradoKey] = {};
+    nextRoster[gradoKey][secLabel] = seenSet.size;
+  });
+  return nextRoster;
+};
+
 const buildConsolidatedRowFromValidStages = ({
   gradoCatKey,
   gradoPart,
@@ -768,6 +906,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const isEspecialista = role === 'especialista';
   const isAdminRole = role === 'admin';
   const isTerritorialRole = isEspecialista || isAdminRole;
+  const isDirectorRole = !isDocente && !isTerritorialRole;
   const visibleTabs = isTerritorialRole
     ? ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER
     : GESTION_ESTRATEGICA_TAB_ORDER;
@@ -893,6 +1032,32 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
   const [hitoColumns, setHitoColumns] = useState<HitoColumn[]>([]);
   const [rows, setRows] = useState<MatrizFodaRow[]>([]);
+  const [directorRosterByGradoSeccion, setDirectorRosterByGradoSeccion] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [territorialRosterBuckets, setTerritorialRosterBuckets] = useState<
+    Array<{
+      regionId: string;
+      grado: number;
+      seccion: string;
+      distrito: string;
+      caracteristica: string;
+      count: number;
+    }>
+  >([]);
+  const territorialPadronCacheRef = useRef<
+    Map<
+      string,
+      Array<{
+        regionId: string;
+        grado: number;
+        seccion: string;
+        distrito: string;
+        caracteristica: string;
+        count: number;
+      }>
+    >
+  >(new Map());
   const [especialistaRawStages, setEspecialistaRawStages] = useState<CompactEspecialistaStage[]>([]);
   const especialistaRawStagesRef = useRef<CompactEspecialistaStage[]>([]);
   const hitoColumnsRef = useRef<HitoColumn[]>([]);
@@ -1753,6 +1918,178 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     loadMatrizData();
   }, [loadMatrizData]);
 
+  // Para Especialista / DREP: obtener padrón territorial cacheado por UGEL / Regional
+  useEffect(() => {
+    if (!isTerritorialRole || !currentUserData?.dni) {
+      setTerritorialRosterBuckets([]);
+      return;
+    }
+    if (isAdminRole && (!filterArea || !filterUgel)) {
+      setTerritorialRosterBuckets([]);
+      return;
+    }
+
+    const targetRegion = isAdminRole
+      ? filterUgel
+      : String(currentUserData.region ?? '').trim();
+    if (!targetRegion) {
+      setTerritorialRosterBuckets([]);
+      return;
+    }
+
+    const cached = territorialPadronCacheRef.current.get(targetRegion);
+    if (cached) {
+      setTerritorialRosterBuckets(cached);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadTerritorialPadron = async () => {
+      try {
+        const functions = getFunctions();
+        const getPadronTerritorial = httpsCallable(
+          functions,
+          'getPadronEstudiantesTerritorial',
+          { timeout: 540000 }
+        );
+        const resp: any = await getPadronTerritorial({ region: targetRegion });
+        const rawBuckets = Array.isArray(resp?.data?.buckets) ? resp.data.buckets : [];
+        const validBuckets = rawBuckets.filter(
+          (b: any) =>
+            b &&
+            typeof b.grado === 'number' &&
+            Number.isFinite(b.grado) &&
+            typeof b.count === 'number'
+        );
+        territorialPadronCacheRef.current.set(targetRegion, validBuckets);
+        if (!cancelled) {
+          setTerritorialRosterBuckets(validBuckets);
+        }
+      } catch (err) {
+        console.warn('No se pudo cargar el padrón territorial de estudiantes:', err);
+      }
+    };
+
+    loadTerritorialPadron();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isTerritorialRole,
+    isAdminRole,
+    filterArea,
+    filterUgel,
+    currentUserData?.dni,
+    currentUserData?.region,
+  ]);
+
+  // Para Director y Docente: cargar el padrón real de estudiantes por grado y sección (usuarios/{docente}/estudiantes-docentes)
+  useEffect(() => {
+    if ((!isDirectorRole && !isDocente) || !currentUserData?.dni) {
+      setDirectorRosterByGradoSeccion({});
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadRosterCounts = async () => {
+      try {
+        if (isDocente) {
+          const docDni = String(currentUserData.dni).trim();
+          if (!docDni) return;
+          const docSnap = await getDocs(
+            collection(db, 'usuarios', docDni, 'estudiantes-docentes')
+          );
+          if (!cancelled) {
+            setDirectorRosterByGradoSeccion(
+              aggregateRosterSnapsByGradoSeccion([docSnap], formatSeccionLabel)
+            );
+          }
+          return;
+        }
+
+        const dirDnis = new Set<string>([String(currentUserData.dni).trim()]);
+        if (
+          currentUserData.dniDirectorPredecesor &&
+          typeof currentUserData.dniDirectorPredecesor === 'string'
+        ) {
+          const clean = currentUserData.dniDirectorPredecesor.trim();
+          if (clean) dirDnis.add(clean);
+        }
+        if (Array.isArray(currentUserData.directoresPredecesores)) {
+          currentUserData.directoresPredecesores.forEach((d: unknown) => {
+            const clean = String(d || '').trim();
+            if (clean) dirDnis.add(clean);
+          });
+        }
+
+        const dirDnisList = Array.from(dirDnis).filter(Boolean);
+        if (dirDnisList.length === 0) return;
+
+        const dirChunks: string[][] = [];
+        for (let i = 0; i < dirDnisList.length; i += 30) {
+          dirChunks.push(dirDnisList.slice(i, i + 30));
+        }
+
+        const teacherSnaps = await Promise.all(
+          dirChunks.map((chunk) =>
+            getDocs(
+              chunk.length === 1
+                ? query(collection(db, 'usuarios'), where('dniDirector', '==', chunk[0]))
+                : query(collection(db, 'usuarios'), where('dniDirector', 'in', chunk))
+            )
+          )
+        );
+
+        const teacherDnisSet = new Set<string>();
+        teacherSnaps.forEach((snap) => {
+          snap.docs.forEach((docSnap) => {
+            const data = docSnap.data() || {};
+            const docenteDni = String(data.dni || docSnap.id || '').trim();
+            if (docenteDni) {
+              teacherDnisSet.add(docenteDni);
+            }
+          });
+        });
+
+        const teacherDnis = Array.from(teacherDnisSet);
+        if (teacherDnis.length === 0) {
+          if (!cancelled) setDirectorRosterByGradoSeccion({});
+          return;
+        }
+
+        const rosterSnaps = await runWithConcurrencyLimit(teacherDnis, 6, async (docenteDni) => {
+          try {
+            return await getDocs(collection(db, 'usuarios', docenteDni, 'estudiantes-docentes'));
+          } catch {
+            return null;
+          }
+        });
+
+        if (!cancelled) {
+          setDirectorRosterByGradoSeccion(
+            aggregateRosterSnapsByGradoSeccion(rosterSnaps, formatSeccionLabel)
+          );
+        }
+      } catch (err) {
+        console.warn('No se pudo cargar el padrón de estudiantes:', err);
+      }
+    };
+
+    loadRosterCounts();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isDirectorRole,
+    isDocente,
+    currentUserData?.dni,
+    currentUserData?.dniDirectorPredecesor,
+    currentUserData?.directoresPredecesores,
+    formatSeccionLabel,
+  ]);
+
   // Fase 2 (Lazy): cargar etapas anteriores solo cuando se abre Proyecciones, scrollea hasta allí o exporta
   const loadPendingProyeccionStages = useCallback(async (): Promise<{
     rows: MatrizFodaRow[];
@@ -2276,6 +2613,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     subField: 'cantidad' | 'porcentaje',
     value: string
   ) => {
+    let autoCalculatedPorcentaje: string | undefined;
+    if (isDocente && subField === 'cantidad') {
+      const targetRow = rows.find((r) => r.rowKey === rowKey);
+      const counts = targetRow
+        ? resolveDocenteStudentCounts(targetRow, directorRosterByGradoSeccion)
+        : null;
+      autoCalculatedPorcentaje = computeMetaPctFromCantidad(
+        value,
+        counts?.effectiveDenominator ?? 0
+      );
+    }
+
     setFodaValues((prev) => {
       const currentEntry = prev[rowKey] || EMPTY_FODA;
       const currentHitoMeta = currentEntry.metasProximoAnio?.[hitoIndex] || {
@@ -2291,12 +2640,47 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             [hitoIndex]: {
               ...currentHitoMeta,
               [subField]: value,
+              ...(autoCalculatedPorcentaje !== undefined
+                ? { porcentaje: autoCalculatedPorcentaje }
+                : {}),
             },
           },
         },
       };
     });
   };
+
+  const effectiveRosterByGradoSeccion = useMemo(() => {
+    if (!isTerritorialRole) return directorRosterByGradoSeccion;
+    if (territorialRosterBuckets.length === 0) return {};
+
+    const next: Record<string, Record<string, number>> = {};
+    territorialRosterBuckets.forEach((b) => {
+      if (isAdminRole && filterUgel !== 'all' && String(b.regionId || '') !== filterUgel) {
+        return;
+      }
+      if (filterCaracteristica !== 'all' && b.caracteristica !== filterCaracteristica) {
+        return;
+      }
+      if (filterDistrito !== 'all' && b.distrito !== filterDistrito) {
+        return;
+      }
+      const gradoKey = String(b.grado);
+      const secLabel = formatSeccionLabel(b.seccion);
+      if (!next[gradoKey]) next[gradoKey] = {};
+      next[gradoKey][secLabel] = (next[gradoKey][secLabel] || 0) + Number(b.count || 0);
+    });
+    return next;
+  }, [
+    isTerritorialRole,
+    isAdminRole,
+    directorRosterByGradoSeccion,
+    territorialRosterBuckets,
+    filterUgel,
+    filterCaracteristica,
+    filterDistrito,
+    formatSeccionLabel,
+  ]);
 
   const handleMetaDirectorSeccionChange = (
     rowKey: string,
@@ -2305,6 +2689,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     subField: 'cantidad' | 'porcentaje',
     value: string
   ) => {
+    let autoCalculatedPorcentaje: string | undefined;
+    if (!isDocente && subField === 'cantidad') {
+      const targetRow = activeRows.find((r) => r.rowKey === rowKey);
+      const counts = targetRow
+        ? resolveDirectorStudentCounts(targetRow, effectiveRosterByGradoSeccion)
+        : null;
+      const totalBase =
+        seccionKey === '__INSTITUCIONAL__'
+          ? counts?.gradoEffectiveDenominator ?? 0
+          : counts?.bySeccion[seccionKey]?.effectiveDenominator ?? 0;
+      autoCalculatedPorcentaje = computeMetaPctFromCantidad(value, totalBase);
+    }
+
     setFodaValues((prev) => {
       const currentEntry = prev[rowKey] || EMPTY_FODA;
       const currentSecMap = currentEntry.metasDirectorPorSeccion?.[seccionKey] || {};
@@ -2323,6 +2720,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
               [hitoIndex]: {
                 ...currentHitoMeta,
                 [subField]: value,
+                ...(autoCalculatedPorcentaje !== undefined
+                  ? { porcentaje: autoCalculatedPorcentaje }
+                  : {}),
               },
             },
           },
@@ -4730,7 +5130,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                   <>
                                     <th
                                       rowSpan={topRowSpan}
-                                      className={`py-2.5 px-2 border-r border-slate-200 text-center w-16 ${palette.proyHeaderTh}`}
+                                      className={`py-2.5 px-2 border-r border-slate-200 text-center w-[7.5rem] min-w-[7.5rem] ${palette.proyHeaderTh}`}
                                     >
                                       Sección
                                     </th>
@@ -4994,6 +5394,31 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 ? `${row.gradoLabel}`
                                 : `${row.gradoLabel} ${row.seccion}`}
                             </div>
+                            {isDocente && !row.isGradoPromedio && (() => {
+                              const docCounts = resolveDocenteStudentCounts(
+                                row,
+                                directorRosterByGradoSeccion
+                              );
+                              return (
+                                <div
+                                  data-testid={`doc-sec-counts-${row.rowKey}`}
+                                  className="mt-1.5 flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                >
+                                  <span className="whitespace-nowrap">
+                                    Evaluados:{' '}
+                                    <strong className="font-bold text-slate-800">
+                                      {docCounts.evaluados}
+                                    </strong>
+                                  </span>
+                                  <span className="whitespace-nowrap">
+                                    Estudiantes:{' '}
+                                    <strong className="font-bold text-slate-800">
+                                      {docCounts.rosterTotal}
+                                    </strong>
+                                  </span>
+                                </div>
+                              );
+                            })()}
                             {row.isGradoPromedio && (
                               <div className="mt-1">
                                 <span
@@ -5382,6 +5807,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     : '';
                                 const dirProyColSpan = 2 + hitosToRender.length * 2;
                                 const dirRowGridCols = `11rem repeat(${hitosToRender.length}, 3.5rem 4rem)`;
+                                const secGridColClass = 'grid-cols-[7.5rem_1fr]';
+                                const directorCounts = resolveDirectorStudentCounts(
+                                  row,
+                                  effectiveRosterByGradoSeccion
+                                );
+                                const showEstudiantesInSection =
+                                  isDirectorRole || territorialRosterBuckets.length > 0;
 
                                 return (
                                   <td
@@ -5389,13 +5821,38 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     className="p-0 h-px border-r border-slate-200 align-top"
                                   >
                                     <div className="flex flex-col h-full divide-y divide-slate-200">
-                                      {seccionesList.map((secItem) => (
+                                      {seccionesList.map((secItem) => {
+                                        const secCounts = directorCounts?.bySeccion[secItem.seccion];
+                                        return (
                                         <div
                                           key={`dir-sec-${row.rowKey}-${secItem.seccion}`}
-                                          className="grid grid-cols-[4rem_1fr] divide-x divide-slate-200"
+                                          className={`grid ${secGridColClass} divide-x divide-slate-200`}
                                         >
-                                          <div className={`flex items-center justify-center font-extrabold text-xs text-slate-800 ${palette.proyYear1Bg}`}>
-                                            {secItem.seccion}
+                                          <div
+                                            className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear1Bg}`}
+                                          >
+                                            <span className="font-extrabold text-xs text-slate-900">
+                                              {secItem.seccion}
+                                            </span>
+                                            <div
+                                              data-testid={`dir-sec-counts-${row.rowKey}-${secItem.seccion}`}
+                                              className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                            >
+                                              <span className="whitespace-nowrap">
+                                                Evaluados:{' '}
+                                                <strong className="font-bold text-slate-800">
+                                                  {secCounts?.evaluados ?? 0}
+                                                </strong>
+                                              </span>
+                                              {showEstudiantesInSection && (
+                                                <span className="whitespace-nowrap">
+                                                  Estudiantes:{' '}
+                                                  <strong className="font-bold text-slate-800">
+                                                    {secCounts?.rosterTotal ?? 0}
+                                                  </strong>
+                                                </span>
+                                              )}
+                                            </div>
                                           </div>
                                           <div className="divide-y divide-slate-200">
                                             {/* Año vigente (resultados reales por sección) */}
@@ -5505,19 +5962,41 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                             </div>
                                           </div>
                                         </div>
-                                      ))}
+                                        );
+                                      })}
 
-                                      {/* Fila P / Proy. (Institucional / UGEL Consolidado del grado) */}
-                                      <div className="grid grid-cols-[4rem_1fr] divide-x divide-slate-200">
+                                      {/* Fila Proy. (Institucional / UGEL Consolidado del grado) */}
+                                      <div className={`grid ${secGridColClass} divide-x divide-slate-200`}>
                                         <div
-                                          className={`flex items-center justify-center font-extrabold text-xs underline text-slate-900 ${palette.proyYear2Bg}`}
+                                          className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear2Bg}`}
                                           title={
                                             isTerritorialRole
                                               ? `Consolidado ${territorioShortLabel} del grado`
-                                              : 'Consolidado Institucional del grado'
+                                              : 'Proyección consolidada institucional del grado'
                                           }
                                         >
-                                          {isTerritorialRole ? 'Proy.' : 'P'}
+                                          <span className="font-extrabold text-xs underline text-slate-900">
+                                            Proy.
+                                          </span>
+                                          <div
+                                            data-testid={`dir-sec-counts-${row.rowKey}-Proy`}
+                                            className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                          >
+                                            <span className="whitespace-nowrap">
+                                              Evaluados:{' '}
+                                              <strong className="font-bold text-slate-800">
+                                                {directorCounts?.gradoEvaluadosTotal ?? 0}
+                                              </strong>
+                                            </span>
+                                            {showEstudiantesInSection && (
+                                              <span className="whitespace-nowrap">
+                                                Estudiantes:{' '}
+                                                <strong className="font-bold text-slate-800">
+                                                  {directorCounts?.gradoRosterTotal ?? 0}
+                                                </strong>
+                                              </span>
+                                            )}
+                                          </div>
                                         </div>
                                         <div className="divide-y divide-slate-200">
                                           <div
@@ -5585,6 +6064,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                 );
                                                 return Number.isFinite(v) && v > 0 ? acc + v : acc;
                                               }, 0);
+                                              const autoSumPct =
+                                                autoSumN > 0 &&
+                                                (directorCounts?.gradoEffectiveDenominator ?? 0) > 0
+                                                  ? computeMetaPctFromCantidad(
+                                                      String(autoSumN),
+                                                      directorCounts!.gradoEffectiveDenominator
+                                                    )
+                                                  : '';
                                               return (
                                                 <React.Fragment
                                                   key={`dir-inst-y2-${row.rowKey}-${hito.index}`}
@@ -5625,7 +6112,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                           e.target.value
                                                         )
                                                       }
-                                                      placeholder="%"
+                                                      placeholder={autoSumPct || '%'}
                                                       aria-label={`Meta % Institucional ${effectiveYear + 1} ${row.gradoLabel} ${hito.nombre}`}
                                                       className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${palette.proyInputClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
                                                     />

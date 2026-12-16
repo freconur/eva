@@ -203,16 +203,17 @@ const AdminDocenteModal = ({ onClose }: Props) => {
             rol: 3
         }
 
-        // Llamamos a crearNuevoDocente. 
-        // IMPORTANTE: Tendremos que modificar useUsuario para que no sobreescriba estos campos si ya vienen en 'data'
-        await crearNuevoDocente(dataToSubmit)
+        // Llamamos a crearNuevoDocente.
+        const res = await crearNuevoDocente(dataToSubmit)
 
-        if (!warningUsuarioExiste) {
+        if (res?.success) {
             setStatusMessage("Docente registrado exitosamente")
             setTimeout(() => onClose(), 2000)
         } else {
             setIsError(true)
-            setStatusMessage(warningUsuarioExiste)
+            setStatusMessage(
+                res?.warning || res?.message || warningUsuarioExiste || "No se pudo registrar el docente."
+            )
         }
     })
 

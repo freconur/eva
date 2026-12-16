@@ -493,7 +493,7 @@ function buildDirectorSectionSubrows(
   });
 
   specs.push({
-    seccionLabel: isEspecialista ? 'Proy.' : 'P',
+    seccionLabel: 'Proy.',
     showSeccionCell: true,
     seccionRowSpan: 2,
     isYear2: false,
@@ -510,7 +510,7 @@ function buildDirectorSectionSubrows(
     }),
   });
   specs.push({
-    seccionLabel: isEspecialista ? 'Proy.' : 'P',
+    seccionLabel: 'Proy.',
     showSeccionCell: false,
     seccionRowSpan: 0,
     isYear2: true,

@@ -242,15 +242,15 @@ const DocenteModal = ({ dataDocente, onClose }: Props) => {
             await updateDocenteParaCoberturaCurricular(`${dataDocente.dni}`, dataToSubmit, dataDocente);
             onClose();
         } else {
-            await crearNuevoDocente(dataToSubmit);
-            // Si hay error en warningUsuarioExiste se manejará por contexto global, 
-            // pero para carga individual cerramos si todo va bien.
-            if (!warningUsuarioExiste) {
+            const res = await crearNuevoDocente(dataToSubmit);
+            if (res?.success) {
                 setStatusMessage("Profesor registrado exitosamente")
                 setTimeout(() => onClose(), 2000)
             } else {
                 setIsError(true)
-                setStatusMessage(warningUsuarioExiste)
+                setStatusMessage(
+                    res?.warning || res?.message || warningUsuarioExiste || "No se pudo registrar el profesor."
+                )
             }
         }
     })
@@ -374,7 +374,9 @@ const DocenteModal = ({ dataDocente, onClose }: Props) => {
         if (result.success) {
             if (result.detalles?.errores?.length > 0) {
                 setIsError(true)
-                setStatusMessage(`Proceso finalizado con algunos errores. Revise la consola.`)
+                const previewErrors = result.detalles.errores.slice(0, 3).join(' | ');
+                const extraCount = result.detalles.errores.length > 3 ? ` (+${result.detalles.errores.length - 3} más)` : '';
+                setStatusMessage(`Registrados: ${result.detalles.procesados ?? 0}. Omitidos: ${previewErrors}${extraCount}`);
                 console.warn("Errores backend:", result.detalles.errores)
             } else {
                 setStatusMessage(result.message || "Carga masiva completada con éxito")
