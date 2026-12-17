@@ -1522,7 +1522,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     (mockCurrentUserData as any).rol = 3;
   });
 
-  it('permite a DREP ver Todas las áreas en una UGEL específica y exige área específica al elegir Regional', async () => {
+  it('permite a DREP ver Todas las áreas tanto en una UGEL específica como en Regional (Todas las UGELs) y filtrar en memoria sin llamadas extra', async () => {
     render(<DirectorMatrizFoda role="admin" />);
 
     // Al entrar: NO debe llamar a getReporteEspecialista; pide elegir UGEL o Regional
@@ -1552,21 +1552,12 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       })
     );
 
-    // Paso B: Cambiar a "Regional (Todas las UGELs)" mientras estaba en "Todas las áreas" -> bloquea hasta elegir un Área específica
+    // Paso B: Cambiar a "Regional (Todas las UGELs)" manteniendo "Todas las áreas" -> carga directo en modo Regional
     fireEvent.click(screen.getByRole('button', { name: /ugel: san román/i }));
     fireEvent.click(screen.getByRole('option', { name: /regional \(todas las ugels\)/i }));
 
-    expect(
-      await screen.findByText(/selecciona un área para la vista regional/i)
-    ).toBeInTheDocument();
-    expect(callableSpy).toHaveBeenCalledTimes(1);
-
-    // En Regional, "Todas las áreas" ya no está disponible; debe elegir un Área específica ("Área 1")
-    fireEvent.click(screen.getByRole('button', { name: /área: selecciona un área/i }));
-    expect(screen.queryByRole('option', { name: /todas las áreas/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
-
     expect(await screen.findByText('Proyección por grado / Regional')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /área: todas las áreas/i })).toBeInTheDocument();
     expect(callableSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         idEvaluacion: 'eval_1',
@@ -1580,7 +1571,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       'Evaluados: 3'
     );
 
-    // Al volver a filtrar por UGEL San Román teniendo "all" cacheado -> filtra en memoria (0 llamadas nuevas)
+    // Al volver a filtrar por UGEL San Román teniendo Regional "all" cacheado -> filtra en memoria (0 llamadas nuevas)
     const callsBeforeSwitch = callableSpy.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: /ugel: regional/i }));
     fireEvent.click(screen.getByRole('option', { name: 'San Román' }));
@@ -3879,6 +3870,167 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       if (prevOnSnapshotImpl) {
         mockOnSnapshot.mockImplementation(prevOnSnapshotImpl);
       }
+    }
+  });
+
+  it('en DREP Regional + Todas las áreas carga cada área en paralelo progresivo y preserva ediciones mientras llega la segunda área', async () => {
+    const origGrados = { ...mockCampanas[0].grados };
+    const origCats = [...mockCategorias];
+    const origRol = (mockCurrentUserData as any).rol;
+
+    (mockCampanas[0] as any).grados = {
+      '4_1': { etapas: [{ nombre: 'Inicio', evaluacionId: 'eval_area1' }] },
+      '4_2': { etapas: [{ nombre: 'Inicio', evaluacionId: 'eval_area2' }] },
+    };
+    mockCategorias.splice(
+      0,
+      mockCategorias.length,
+      { id: 1, descripcion: 'Matemática', categoria: 'Matemática' } as any,
+      { id: 2, descripcion: 'Comunicación', categoria: 'Comunicación' } as any
+    );
+    (mockCurrentUserData as any).rol = 4;
+
+    let resolveArea2!: (val: any) => void;
+    const area2Promise = new Promise((res) => {
+      resolveArea2 = res;
+    });
+
+    const buildMockEvalDoc = (nombre: string, cat: number) => ({
+      exists: () => true,
+      data: () => ({
+        nombre,
+        grado: 4,
+        categoria: cat,
+        mesDelExamen: 3,
+        añoDelExamen: '2026',
+        nivelYPuntaje: [
+          { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+          { nivel: 'Satisfactorio', min: 11, max: 20, color: 'nivelSatisfactorio' },
+        ],
+      }),
+    });
+
+    try {
+      mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+        if (ref.path === 'evaluaciones/eval_area1') return buildMockEvalDoc('Eval Mat', 1);
+        if (ref.path === 'evaluaciones/eval_area2') return buildMockEvalDoc('Eval Com', 2);
+        return { exists: () => false, data: () => ({}) };
+      });
+
+      mockGetDocs.mockResolvedValue({ docs: [] });
+
+      mockHttpsCallable.mockImplementation((_fn: any, name: string) => {
+        if (name === 'getPadronEstudiantesTerritorial') {
+          return async () => ({
+            data: {
+              success: true,
+              cached: true,
+              totalEstudiantes: 10,
+              buckets: [
+                {
+                  regionId: '1',
+                  grado: 4,
+                  seccion: 'A',
+                  distrito: 'Puno',
+                  caracteristica: 'Polidocente',
+                  count: 10,
+                },
+              ],
+            },
+          });
+        }
+        return async (params: any) => {
+          if (params?.idEvaluacion === 'eval_area1') {
+            return {
+              data: {
+                success: true,
+                cached: true,
+                totalEstudiantes: 4,
+                buckets: [
+                  {
+                    regionId: '1',
+                    seccion: 'A',
+                    distrito: 'Puno',
+                    caracteristica: 'Polidocente',
+                    count: 4,
+                    sumPuntaje: 68,
+                    satCount: 3,
+                    nivelCounts: { Satisfactorio: 3, 'En Inicio': 1 },
+                  },
+                ],
+              },
+            };
+          }
+          if (params?.idEvaluacion === 'eval_area2') {
+            return area2Promise;
+          }
+          return { data: { success: true, buckets: [] } };
+        };
+      });
+
+      const { unmount } = render(<DirectorMatrizFoda role="admin" />);
+
+      // Elegir Regional (Todas las UGELs) manteniendo Todas las áreas
+      fireEvent.click(await screen.findByRole('button', { name: /ugel: selecciona ugel o regional/i }));
+      fireEvent.click(screen.getByRole('option', { name: /regional \(todas las ugels\)/i }));
+
+      // Matemática responde primero mientras Comunicación sigue cargando
+      expect(await screen.findByText('Matemática')).toBeInTheDocument();
+      expect(screen.getByText(/cargando áreas \(1\/2\): comunicación/i)).toBeInTheDocument();
+
+      // Exportar y Guardar quedan protegidos mientras falta Comunicación, pero el DREP SÍ puede editar Matemática
+      expect(screen.getByRole('button', { name: /exportar/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /guardar matriz foda/i })).toBeDisabled();
+
+      const objTextarea = screen.getByLabelText('Objetivo para todas las áreas');
+      fireEvent.change(objTextarea, { target: { value: 'Edición hecha durante carga progresiva' } });
+      const fortMatTextarea = screen.getByPlaceholderText('Fortalezas internas...');
+      expect(fortMatTextarea).toHaveAttribute('data-foda-cell', '__AREA_FODA__1::fortalezas');
+      fireEvent.change(fortMatTextarea, { target: { value: 'Fortaleza Matemática sin perderse' } });
+
+      // Ahora llega Comunicación (Área 2)
+      await act(async () => {
+        resolveArea2({
+          data: {
+            success: true,
+            cached: true,
+            totalEstudiantes: 5,
+            buckets: [
+              {
+                regionId: '1',
+                seccion: 'A',
+                distrito: 'Puno',
+                caracteristica: 'Polidocente',
+                count: 5,
+                sumPuntaje: 90,
+                satCount: 4,
+                nivelCounts: { Satisfactorio: 4, 'En Inicio': 1 },
+              },
+            ],
+          },
+        });
+      });
+
+      expect(await screen.findByText('Comunicación')).toBeInTheDocument();
+      expect(screen.queryByText(/cargando áreas/i)).not.toBeInTheDocument();
+
+      // Ediciones previas intactas y botones habilitados
+      expect(screen.getByLabelText('Objetivo para todas las áreas')).toHaveValue(
+        'Edición hecha durante carga progresiva'
+      );
+      const fortInputsAfter = screen.getAllByPlaceholderText('Fortalezas internas...');
+      const matFortAfter = fortInputsAfter.find(
+        (el) => el.getAttribute('data-foda-cell') === '__AREA_FODA__1::fortalezas'
+      );
+      expect(matFortAfter).toHaveValue('Fortaleza Matemática sin perderse');
+      expect(screen.getByRole('button', { name: /exportar/i })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: /guardar matriz foda/i })).not.toBeDisabled();
+
+      unmount();
+    } finally {
+      mockCampanas[0].grados = origGrados;
+      mockCategorias.splice(0, mockCategorias.length, ...origCats);
+      (mockCurrentUserData as any).rol = origRol;
     }
   });
 });

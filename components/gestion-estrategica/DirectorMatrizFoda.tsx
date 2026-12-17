@@ -1108,9 +1108,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const [filterUgel, setFilterUgel] = useState<string>(() =>
     role === 'admin' ? '' : 'all'
   );
-  const isAdminSelectionIncomplete =
-    isAdminRole &&
-    (!filterUgel || (filterUgel === 'all' && (!filterArea || filterArea === 'all')));
+  const isAdminSelectionIncomplete = isAdminRole && !filterUgel;
   const [filterCaracteristica, setFilterCaracteristica] = useState<string>('all');
   const [filterDistrito, setFilterDistrito] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<GestionEstrategicaTabKey>('general');
@@ -1181,6 +1179,11 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   }, [loadingConfig, loadingRows, role, tourStorageKey, onOpenTour, disableInternalTour]);
   const [hasPendingProyeccionStages, setHasPendingProyeccionStages] = useState<boolean>(false);
   const [loadingProyeccionStages, setLoadingProyeccionStages] = useState<boolean>(false);
+  const [loadingProgressiveAreas, setLoadingProgressiveAreas] = useState<{
+    completed: number;
+    total: number;
+    pendingAreas: string[];
+  } | null>(null);
   const pendingProyeccionStagesRef = useRef<PendingProyeccionStage[]>([]);
   const inFlightProyeccionRef = useRef<Promise<{
     rows: MatrizFodaRow[];
@@ -1383,7 +1386,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       return;
     }
 
-    // Para DREP/Admin: exige elegir UGEL o Regional, y en Regional exige además un área específica
+    // Para DREP/Admin: exige elegir UGEL específica o Regional (Todas las UGELs)
     if (isAdminSelectionIncomplete) {
       setRows([]);
       setEspecialistaRawStages([]);
@@ -1393,16 +1396,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       realHitosRef.current = [];
       pendingProyeccionStagesRef.current = [];
       setHasPendingProyeccionStages(false);
+      setLoadingProgressiveAreas(null);
       return;
     }
 
     const dniStr = String(currentUserData.dni).trim();
     const isAdminRegional = isAdminRole && filterUgel === 'all';
-    const adminAreaScope = isAdminRole
-      ? isAdminRegional
-        ? filterArea
-        : filterArea || 'all'
-      : '';
+    const adminAreaScope = isAdminRole ? filterArea || 'all' : '';
     const regionKey = isAdminRole
       ? `_a${adminAreaScope}_u${filterUgel}`
       : isEspecialista
@@ -1416,41 +1416,140 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     const allRegionalCacheKey = isAdminRole
       ? `${role}_${dniStr}_a${adminAreaScope}_uall_${selectedCampana.id}_${selectedYear}_c${contextCategorias.length}`
       : '';
+    const allRegionalFullCacheKey = isAdminRole
+      ? `${role}_${dniStr}_aall_uall_${selectedCampana.id}_${selectedYear}_c${contextCategorias.length}`
+      : '';
     activeScopeCacheKeyRef.current = campaignCacheKey;
     if (forceRefresh) {
-      campaignCacheRef.current.delete(campaignCacheKey);
-      if (allUgelAreasCacheKey) {
-        campaignCacheRef.current.delete(allUgelAreasCacheKey);
-      }
-      if (allRegionalCacheKey) {
-        campaignCacheRef.current.delete(allRegionalCacheKey);
-      }
+      const scopeSuffix = `_${selectedCampana.id}_${selectedYear}_c${contextCategorias.length}`;
+      Array.from(campaignCacheRef.current.keys()).forEach((k) => {
+        if (k.startsWith(`${role}_${dniStr}_`) && k.endsWith(scopeSuffix)) {
+          campaignCacheRef.current.delete(k);
+        }
+      });
     }
 
+    setLoadingProgressiveAreas(null);
     setLoadingRows(true);
     try {
-      let allBuilt: MatrizFodaRow[];
-      let orderedHitos: HitoColumn[];
-      let resolvedCampaignYear: number | null;
-      let nextEspecialistaRaw: CompactEspecialistaStage[] = [];
-      let nextPendingProyStages: PendingProyeccionStage[] = [];
+      const sortMatrizRows = (list: MatrizFodaRow[]) =>
+        [...list].sort((a, b) => {
+          const areaCmp = a.areaNombre.localeCompare(b.areaNombre, 'es');
+          if (areaCmp !== 0) return areaCmp;
+          if (a.nivelOrder !== b.nivelOrder) return a.nivelOrder - b.nivelOrder;
+          if (a.gradoOrder !== b.gradoOrder) return a.gradoOrder - b.gradoOrder;
+          if (a.isGradoPromedio && !b.isGradoPromedio) return -1;
+          if (!a.isGradoPromedio && b.isGradoPromedio) return 1;
+          return a.seccion.localeCompare(b.seccion, 'es');
+        });
+
+      const loadSavedFodaAndDraftOnce = async (fodaYear: number) => {
+        if (activeScopeCacheKeyRef.current !== campaignCacheKey) return;
+        const fodaDocId = getFodaDocScopeId({
+          role,
+          dni: dniStr,
+          regionId: currentUserData.region,
+          filterUgel,
+          campanaId: selectedCampana.id,
+          year: fodaYear,
+        });
+        const draftKey = getDraftStorageScopeKey({
+          role,
+          dni: dniStr,
+          regionId: currentUserData.region,
+          filterUgel,
+          campanaId: selectedCampana.id,
+          year: fodaYear,
+        });
+        draftReadyKeyRef.current = null;
+
+        const fodaSnap = await getDoc(doc(db, FODA_COLLECTION, fodaDocId));
+        if (activeScopeCacheKeyRef.current !== campaignCacheKey) return;
+        const fodaData = fodaSnap.exists() ? fodaSnap.data() : null;
+        const savedRows: Record<string, FodaEntry> = fodaData
+          ? ((fodaData.rows || {}) as Record<string, FodaEntry>)
+          : {};
+        const loadedVersion = fodaData ? Number(fodaData.version || 1) : 0;
+        const loadedMeta =
+          (fodaData?.lastChangeMeta as FodaLastChangeMeta | undefined) || null;
+        const loadedHasDoc = Boolean(
+          fodaSnap.exists() && Object.keys(stripEmptyFodaRows(savedRows)).length > 0
+        );
+        lastSeenDocSigRef.current = JSON.stringify({
+          exists: fodaSnap.exists(),
+          version: loadedVersion,
+          rows: stripEmptyFodaRows(savedRows),
+          fechaIso: loadedMeta?.fechaIso || '',
+        });
+        setSavedFodaValues(savedRows);
+        setFodaVersion(loadedVersion);
+        setLastChangeMeta(loadedMeta);
+        setHasPersistedFodaDoc(loadedHasDoc);
+
+        let restoredRows: Record<string, FodaEntry> | null = null;
+        if (typeof window !== 'undefined') {
+          try {
+            const rawDraft = window.localStorage.getItem(draftKey);
+            if (rawDraft) {
+              const parsed = JSON.parse(rawDraft) as {
+                rows?: Record<string, FodaEntry>;
+              };
+              if (parsed?.rows && typeof parsed.rows === 'object') {
+                const cleanedDraft = stripEmptyFodaRows(parsed.rows);
+                const cleanedSaved = stripEmptyFodaRows(savedRows);
+                if (JSON.stringify(cleanedDraft) !== JSON.stringify(cleanedSaved)) {
+                  restoredRows = parsed.rows;
+                } else {
+                  window.localStorage.removeItem(draftKey);
+                }
+              }
+            }
+          } catch (draftErr) {
+            console.warn('No se pudo leer el borrador local:', draftErr);
+          }
+        }
+
+        if (restoredRows) {
+          setFodaValues(restoredRows);
+          setDraftRestored(true);
+          toast.info(
+            'Se recuperó tu borrador local sin guardar para que puedas continuar.',
+            { toastId: `draft-restored-${draftKey}` }
+          );
+        } else {
+          setFodaValues(savedRows);
+          setDraftRestored(false);
+        }
+        draftReadyKeyRef.current = draftKey;
+      };
 
       const cachedCampaign =
         campaignCacheRef.current.get(campaignCacheKey) ||
         (allUgelAreasCacheKey ? campaignCacheRef.current.get(allUgelAreasCacheKey) : undefined) ||
-        (allRegionalCacheKey ? campaignCacheRef.current.get(allRegionalCacheKey) : undefined);
+        (allRegionalCacheKey ? campaignCacheRef.current.get(allRegionalCacheKey) : undefined) ||
+        (allRegionalFullCacheKey ? campaignCacheRef.current.get(allRegionalFullCacheKey) : undefined);
       if (cachedCampaign) {
-        allBuilt = cachedCampaign.rows;
         const cachedReal = cachedCampaign.hitoColumns.filter((h) => !h.isVirtual);
         realHitosRef.current = cachedReal;
-        orderedHitos = buildHitoColumnsWithVirtualMonths(
+        const orderedHitos = buildHitoColumnsWithVirtualMonths(
           cachedReal,
           selectedCampanaVirtualMonthsRef.current
         );
-        resolvedCampaignYear = cachedCampaign.resolvedCampaignYear;
-        nextEspecialistaRaw = cachedCampaign.especialistaRawStages || [];
-        nextPendingProyStages = cachedCampaign.pendingProyeccionStages || [];
-      } else {
+        const resolvedCampaignYear = cachedCampaign.resolvedCampaignYear;
+        const nextEspecialistaRaw = cachedCampaign.especialistaRawStages || [];
+        const nextPendingProyStages = cachedCampaign.pendingProyeccionStages || [];
+
+        hitoColumnsRef.current = orderedHitos;
+        especialistaRawStagesRef.current = nextEspecialistaRaw;
+        pendingProyeccionStagesRef.current = nextPendingProyStages;
+        setHasPendingProyeccionStages(nextPendingProyStages.length > 0);
+        setHitoColumns(orderedHitos);
+        setRows(cachedCampaign.rows);
+        setEspecialistaRawStages(nextEspecialistaRaw);
+        setCampaignYear(resolvedCampaignYear);
+        await loadSavedFodaAndDraftOnce(resolvedCampaignYear ?? selectedYear);
+        return;
+      }
       // Para especialista / DREP: asegurar catálogo de característica curricular (Polidocente, Multigrado, Unidocente)
       const carLookupMap = new Map<string, string>();
       if (isTerritorialRole) {
@@ -1643,12 +1742,17 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         }
       }
 
-      const buildStagesFn = async (planned: {
-        gradoCatKey: string;
-        gradoPart: string;
-        catPart: string;
-        stagesToFetchNow: Array<{ etapa: any; originalIdx: number }>;
-      }) => {
+      const buildStagesFn = async (
+        planned: {
+          gradoCatKey: string;
+          gradoPart: string;
+          catPart: string;
+          stagesToFetchNow: Array<{ etapa: any; originalIdx: number }>;
+        },
+        targetEspStages: CompactEspecialistaStage[] = collectedEspStages,
+        targetDetectedYears: number[] = detectedYears,
+        targetHitosMap: Map<number, HitoColumn> = globalHitosMap
+      ) => {
         const { gradoCatKey, gradoPart, catPart, stagesToFetchNow } = planned;
 
         const stageResults = await Promise.all(
@@ -1667,20 +1771,20 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                 ? parsedEvalYear
                 : selectedYear;
             if (Number.isFinite(parsedEvalYear) && parsedEvalYear > 2000) {
-              detectedYears.push(parsedEvalYear);
+              targetDetectedYears.push(parsedEvalYear);
             }
 
             const mesLabel = formatMesCorto(evalData.mesDelExamen);
-            if (!globalHitosMap.has(stageIdx)) {
-              globalHitosMap.set(stageIdx, {
+            if (!targetHitosMap.has(stageIdx)) {
+              targetHitosMap.set(stageIdx, {
                 index: stageIdx,
                 nombre: etapa.nombre || `Hito ${stageIdx + 1}`,
                 codigo: etapa.codigo || '',
                 mesLabel,
               });
-            } else if (mesLabel && !globalHitosMap.get(stageIdx)?.mesLabel) {
-              const existing = globalHitosMap.get(stageIdx)!;
-              globalHitosMap.set(stageIdx, { ...existing, mesLabel });
+            } else if (mesLabel && !targetHitosMap.get(stageIdx)?.mesLabel) {
+              const existing = targetHitosMap.get(stageIdx)!;
+              targetHitosMap.set(stageIdx, { ...existing, mesLabel });
             }
 
             let alumnos: any[] = [];
@@ -1736,7 +1840,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                     },
                   ];
                 });
-                collectedEspStages.push({
+                targetEspStages.push({
                   gradoCatKey,
                   gradoPart,
                   catPart,
@@ -1756,7 +1860,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
               const itemResp = extractDirectorBatchResult(directorBatchData, batchKey);
               alumnos = mapDirectorStageResponseToAlumnos(itemResp, formatSeccionLabel);
               if (alumnos.length > 0) {
-                collectedEspStages.push({
+                targetEspStages.push({
                   gradoCatKey,
                   gradoPart,
                   catPart,
@@ -1910,29 +2014,190 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         return builtRows;
       };
 
-      allBuilt = (await runWithConcurrencyLimit(plannedEntries, 3, buildStagesFn)).flat();
-      allBuilt.sort((a, b) => {
-        const areaCmp = a.areaNombre.localeCompare(b.areaNombre, 'es');
-        if (areaCmp !== 0) return areaCmp;
-        if (a.nivelOrder !== b.nivelOrder) return a.nivelOrder - b.nivelOrder;
-        if (a.gradoOrder !== b.gradoOrder) return a.gradoOrder - b.gradoOrder;
-        if (a.isGradoPromedio && !b.isGradoPromedio) return -1;
-        if (!a.isGradoPromedio && b.isGradoPromedio) return 1;
-        return a.seccion.localeCompare(b.seccion, 'es');
-      });
+      // Agrupar por área para DREP Regional + Todas las áreas: ejecución independiente en paralelo y renderizado progresivo
+      const entriesByAreaMap = new Map<string, typeof plannedEntries>();
+      if (isAdminRegional && adminAreaScope === 'all') {
+        plannedEntries.forEach((planned) => {
+          const sampleEvalId = (planned.stagesToFetchNow[0]?.etapa?.evaluacionId || '').trim();
+          const sampleEvalData = sampleEvalId ? evalDocCacheRef.current.get(sampleEvalId) : null;
+          const areaName = getAreaName(
+            planned.catPart || '',
+            sampleEvalData?.categoria ?? planned.gradoCatKey
+          );
+          const list = entriesByAreaMap.get(areaName) || [];
+          list.push(planned);
+          entriesByAreaMap.set(areaName, list);
+        });
+      }
+
+      if (isAdminRegional && adminAreaScope === 'all' && entriesByAreaMap.size > 1) {
+        const areaGroups = Array.from(entriesByAreaMap.entries())
+          .sort(([a], [b]) => a.localeCompare(b, 'es'))
+          .map(([areaNombre, groupEntries]) => ({ areaNombre, groupEntries }));
+
+        const earlyDetectedYears: number[] = [];
+        uniqueInitialEvalIds.forEach((evalId) => {
+          const ev = evalDocCacheRef.current.get(evalId);
+          if (!ev) return;
+          const py = Number(ev.añoDelExamen ?? ev.year ?? ev.anio);
+          if (Number.isFinite(py) && py > 2000) earlyDetectedYears.push(py);
+        });
+        const earlyResolvedYear =
+          earlyDetectedYears.length > 0 ? Math.max(...earlyDetectedYears) : null;
+
+        // Cargar FODA guardado y borrador local ANTES de mostrar la primera área, para no pisar ediciones mientras llega el resto
+        const fodaLoadPromise = loadSavedFodaAndDraftOnce(earlyResolvedYear ?? selectedYear);
+
+        setLoadingProgressiveAreas({
+          completed: 0,
+          total: areaGroups.length,
+          pendingAreas: areaGroups.map((g) => g.areaNombre),
+        });
+
+        const completedAreaNames = new Set<string>();
+        const accumulatedRows: MatrizFodaRow[] = [];
+        const accumulatedRawStages: CompactEspecialistaStage[] = [];
+        const accumulatedPending: PendingProyeccionStage[] = [];
+        const accumulatedHitosMap = new Map<number, HitoColumn>(globalHitosMap);
+        const accumulatedYears: number[] = [...earlyDetectedYears];
+
+        await Promise.all(
+          areaGroups.map(async ({ areaNombre, groupEntries }) => {
+            const areaCacheKey = `${role}_${dniStr}_a${areaNombre}_uall_${selectedCampana.id}_${selectedYear}_c${contextCategorias.length}`;
+            const cachedArea = !forceRefresh ? campaignCacheRef.current.get(areaCacheKey) : undefined;
+
+            let areaRows: MatrizFodaRow[];
+            let areaRawStages: CompactEspecialistaStage[];
+            let areaPending: PendingProyeccionStage[];
+            let areaRealHitos: HitoColumn[];
+            let areaResolvedYear: number | null;
+
+            if (cachedArea) {
+              areaRows = cachedArea.rows;
+              areaRawStages = cachedArea.especialistaRawStages || [];
+              areaPending = cachedArea.pendingProyeccionStages || [];
+              areaRealHitos = cachedArea.hitoColumns.filter((h) => !h.isVirtual);
+              areaResolvedYear = cachedArea.resolvedCampaignYear;
+            } else {
+              const areaEspStages: CompactEspecialistaStage[] = [];
+              const areaDetectedYears: number[] = [];
+              const areaHitosMap = new Map<number, HitoColumn>();
+              const areaGroupKeys = new Set(groupEntries.map((g) => g.gradoCatKey));
+              areaPending = collectedPendingProy.filter((p) => areaGroupKeys.has(p.gradoCatKey));
+
+              areaRows = sortMatrizRows(
+                (
+                  await runWithConcurrencyLimit(groupEntries, 2, (planned) =>
+                    buildStagesFn(planned, areaEspStages, areaDetectedYears, areaHitosMap)
+                  )
+                ).flat()
+              );
+              areaRawStages = areaEspStages;
+              areaRealHitos = Array.from(areaHitosMap.values())
+                .filter((h) => !h.isVirtual)
+                .sort((a, b) => a.index - b.index);
+              areaResolvedYear =
+                areaDetectedYears.length > 0 ? Math.max(...areaDetectedYears) : earlyResolvedYear;
+
+              campaignCacheRef.current.set(areaCacheKey, {
+                rows: areaRows,
+                especialistaRawStages: areaRawStages,
+                pendingProyeccionStages: areaPending,
+                hitoColumns: areaRealHitos,
+                resolvedCampaignYear: areaResolvedYear,
+              });
+            }
+
+            await fodaLoadPromise;
+            if (activeScopeCacheKeyRef.current !== campaignCacheKey) return;
+
+            accumulatedRows.push(...areaRows);
+            accumulatedRawStages.push(...areaRawStages);
+            accumulatedPending.push(...areaPending);
+            areaRealHitos.forEach((h) => {
+              const prev = accumulatedHitosMap.get(h.index);
+              if (!prev || (h.mesLabel && !prev.mesLabel)) {
+                accumulatedHitosMap.set(h.index, h);
+              }
+            });
+            if (areaResolvedYear) accumulatedYears.push(areaResolvedYear);
+
+            const sortedAccumulated = sortMatrizRows(accumulatedRows);
+            const nextRealHitos = Array.from(accumulatedHitosMap.values())
+              .filter((h) => !h.isVirtual)
+              .sort((a, b) => a.index - b.index);
+            const nextOrderedHitos = buildHitoColumnsWithVirtualMonths(
+              nextRealHitos,
+              selectedCampanaVirtualMonthsRef.current
+            );
+            const nextResolvedYear =
+              accumulatedYears.length > 0 ? Math.max(...accumulatedYears) : null;
+
+            realHitosRef.current = nextRealHitos;
+            hitoColumnsRef.current = nextOrderedHitos;
+            especialistaRawStagesRef.current = [...accumulatedRawStages];
+            pendingProyeccionStagesRef.current = [...accumulatedPending];
+            setHasPendingProyeccionStages(accumulatedPending.length > 0);
+            setHitoColumns(nextOrderedHitos);
+            setRows(sortedAccumulated);
+            setEspecialistaRawStages([...accumulatedRawStages]);
+            setCampaignYear(nextResolvedYear);
+            if (sortedAccumulated.length > 0) {
+              setLoadingRows(false);
+            }
+
+            completedAreaNames.add(areaNombre);
+            const remainingAreas = areaGroups
+              .map((g) => g.areaNombre)
+              .filter((name) => !completedAreaNames.has(name));
+            setLoadingProgressiveAreas(
+              remainingAreas.length > 0
+                ? {
+                    completed: completedAreaNames.size,
+                    total: areaGroups.length,
+                    pendingAreas: remainingAreas,
+                  }
+                : null
+            );
+          })
+        );
+
+        await fodaLoadPromise;
+        if (activeScopeCacheKeyRef.current === campaignCacheKey) {
+          const finalRows = sortMatrizRows(accumulatedRows);
+          const finalRealHitos = Array.from(accumulatedHitosMap.values())
+            .filter((h) => !h.isVirtual)
+            .sort((a, b) => a.index - b.index);
+          const finalResolvedYear =
+            accumulatedYears.length > 0 ? Math.max(...accumulatedYears) : null;
+          campaignCacheRef.current.set(campaignCacheKey, {
+            rows: finalRows,
+            especialistaRawStages: [...accumulatedRawStages],
+            pendingProyeccionStages: [...accumulatedPending],
+            hitoColumns: finalRealHitos,
+            resolvedCampaignYear: finalResolvedYear,
+          });
+          setLoadingProgressiveAreas(null);
+        }
+        return;
+      }
+
+      const allBuilt = sortMatrizRows(
+        (await runWithConcurrencyLimit(plannedEntries, 3, (planned) => buildStagesFn(planned))).flat()
+      );
 
       const realHitos = Array.from(globalHitosMap.values())
         .filter((h) => !h.isVirtual)
         .sort((a, b) => a.index - b.index);
       realHitosRef.current = realHitos;
-      orderedHitos = buildHitoColumnsWithVirtualMonths(
+      const orderedHitos = buildHitoColumnsWithVirtualMonths(
         realHitos,
         selectedCampanaVirtualMonthsRef.current
       );
-      resolvedCampaignYear =
+      const resolvedCampaignYear =
         detectedYears.length > 0 ? Math.max(...detectedYears) : null;
-      nextEspecialistaRaw = collectedEspStages;
-      nextPendingProyStages = collectedPendingProy;
+      const nextEspecialistaRaw = collectedEspStages;
+      const nextPendingProyStages = collectedPendingProy;
 
       campaignCacheRef.current.set(campaignCacheKey, {
         rows: allBuilt,
@@ -1941,7 +2206,6 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         hitoColumns: realHitos,
         resolvedCampaignYear,
       });
-      }
 
       hitoColumnsRef.current = orderedHitos;
       especialistaRawStagesRef.current = nextEspecialistaRaw;
@@ -1951,88 +2215,12 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       setRows(allBuilt);
       setEspecialistaRawStages(nextEspecialistaRaw);
       setCampaignYear(resolvedCampaignYear);
-      const fodaYear = resolvedCampaignYear ?? selectedYear;
-
-      // Cargar FODA guardado para esta campaña y año vigente (compartido por UGEL para Especialista/DREP)
-      const fodaDocId = getFodaDocScopeId({
-        role,
-        dni: currentUserData.dni,
-        regionId: currentUserData.region,
-        filterUgel,
-        campanaId: selectedCampana.id,
-        year: fodaYear,
-      });
-      const draftKey = getDraftStorageScopeKey({
-        role,
-        dni: currentUserData.dni,
-        regionId: currentUserData.region,
-        filterUgel,
-        campanaId: selectedCampana.id,
-        year: fodaYear,
-      });
-      draftReadyKeyRef.current = null;
-
-      const fodaSnap = await getDoc(doc(db, FODA_COLLECTION, fodaDocId));
-      const fodaData = fodaSnap.exists() ? fodaSnap.data() : null;
-      const savedRows: Record<string, FodaEntry> = fodaData
-        ? ((fodaData.rows || {}) as Record<string, FodaEntry>)
-        : {};
-      const loadedVersion = fodaData ? Number(fodaData.version || 1) : 0;
-      const loadedMeta =
-        (fodaData?.lastChangeMeta as FodaLastChangeMeta | undefined) || null;
-      const loadedHasDoc = Boolean(
-        fodaSnap.exists() && Object.keys(stripEmptyFodaRows(savedRows)).length > 0
-      );
-      lastSeenDocSigRef.current = JSON.stringify({
-        exists: fodaSnap.exists(),
-        version: loadedVersion,
-        rows: stripEmptyFodaRows(savedRows),
-        fechaIso: loadedMeta?.fechaIso || '',
-      });
-      setSavedFodaValues(savedRows);
-      setFodaVersion(loadedVersion);
-      setLastChangeMeta(loadedMeta);
-      setHasPersistedFodaDoc(loadedHasDoc);
-
-      let restoredRows: Record<string, FodaEntry> | null = null;
-      if (typeof window !== 'undefined') {
-        try {
-          const rawDraft = window.localStorage.getItem(draftKey);
-          if (rawDraft) {
-            const parsed = JSON.parse(rawDraft) as {
-              rows?: Record<string, FodaEntry>;
-            };
-            if (parsed?.rows && typeof parsed.rows === 'object') {
-              const cleanedDraft = stripEmptyFodaRows(parsed.rows);
-              const cleanedSaved = stripEmptyFodaRows(savedRows);
-              if (JSON.stringify(cleanedDraft) !== JSON.stringify(cleanedSaved)) {
-                restoredRows = parsed.rows;
-              } else {
-                window.localStorage.removeItem(draftKey);
-              }
-            }
-          }
-        } catch (draftErr) {
-          console.warn('No se pudo leer el borrador local:', draftErr);
-        }
-      }
-
-      if (restoredRows) {
-        setFodaValues(restoredRows);
-        setDraftRestored(true);
-        toast.info(
-          'Se recuperó tu borrador local sin guardar para que puedas continuar.',
-          { toastId: `draft-restored-${draftKey}` }
-        );
-      } else {
-        setFodaValues(savedRows);
-        setDraftRestored(false);
-      }
-      draftReadyKeyRef.current = draftKey;
+      await loadSavedFodaAndDraftOnce(resolvedCampaignYear ?? selectedYear);
     } catch (error) {
       console.error('Error al cargar Matriz FODA:', error);
       toast.error('No se pudieron cargar los resultados de la campaña');
     } finally {
+      setLoadingProgressiveAreas(null);
       setLoadingRows(false);
     }
   }, [
@@ -2117,8 +2305,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   }, [
     isTerritorialRole,
     isAdminRole,
-    filterArea,
     filterUgel,
+    isAdminSelectionIncomplete,
     currentUserData?.dni,
     currentUserData?.region,
   ]);
@@ -4603,26 +4791,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         id: 'area',
         label: 'Área',
         icon: <RiFilter3Line className="w-4 h-4 text-slate-500 shrink-0" />,
-        value: filterArea,
+        value: filterArea || 'all',
         onChange: (val) => {
           setFilterArea(String(val));
           if (isAdminRole) setFilterDistrito('all');
         },
-        placeholder: isAdminRole && filterUgel === 'all' ? 'Selecciona un área...' : undefined,
         showSearch: areaOptions.length > 4,
-        options:
-          isAdminRole && filterUgel === 'all'
-            ? areaOptions.map((area) => ({
-                value: area,
-                label: area,
-              }))
-            : [
-                { value: 'all', label: `Todas las áreas (${areaOptions.length})` },
-                ...areaOptions.map((area) => ({
-                  value: area,
-                  label: area,
-                })),
-              ],
+        options: [
+          { value: 'all', label: `Todas las áreas (${areaOptions.length})` },
+          ...areaOptions.map((area) => ({
+            value: area,
+            label: area,
+          })),
+        ],
       },
     ];
 
@@ -4635,9 +4816,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         onChange: (val) => {
           const nextUgel = String(val);
           setFilterUgel(nextUgel);
-          if (nextUgel === 'all' && filterArea === 'all') {
-            setFilterArea('');
-          } else if (nextUgel !== 'all' && !filterArea) {
+          if (!filterArea) {
             setFilterArea('all');
           }
           setFilterDistrito('all');
@@ -5031,9 +5210,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                 type="button"
                 data-tour="tour-ge-export-btn"
                 onClick={() => setExportMenuOpen((prev) => !prev)}
-                disabled={filteredRows.length === 0 || !!exportingFormat}
+                disabled={filteredRows.length === 0 || !!exportingFormat || !!loadingProgressiveAreas}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm transition-all inline-flex items-center gap-2 disabled:opacity-50 backdrop-blur-sm"
-                title="Exportar matrices a Excel, PDF o Word"
+                title={
+                  loadingProgressiveAreas
+                    ? 'Esperando a que terminen de cargar todas las áreas para exportar'
+                    : 'Exportar matrices a Excel, PDF o Word'
+                }
               >
                 <MdDownload className="text-base" />
                 <span>
@@ -5246,20 +5429,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   <RiCompass3Line className="text-2xl" />
                 </div>
                 <h2 className="text-lg font-bold text-slate-800">
-                  {!filterUgel
-                    ? 'Selecciona una UGEL o Regional para comenzar'
-                    : 'Selecciona un área para la vista Regional'}
+                  Selecciona una UGEL o Regional para comenzar
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  {!filterUgel ? (
-                    <>
-                      En <strong>{selectedCampana?.nombre}</strong>, elige una <strong>UGEL específica</strong> para ver todas las áreas juntas, o selecciona <strong>Regional (Todas las UGELs)</strong> y luego un área.
-                    </>
-                  ) : (
-                    <>
-                      Para optimizar lecturas en <strong>Regional (Todas las UGELs)</strong> de <strong>{selectedCampana?.nombre}</strong>, selecciona un <strong>Área</strong> específica en el filtro superior.
-                    </>
-                  )}
+                  En <strong>{selectedCampana?.nombre}</strong>, elige una <strong>UGEL específica</strong> o <strong>Regional (Todas las UGELs)</strong> para cargar la matriz (puedes ver todas las áreas juntas o filtrar un área).
                 </p>
               </div>
             ) : rowsWithSpans.length === 0 ? (
@@ -5360,6 +5533,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                       >
                         <span className="w-3 h-3 border-2 border-teal-600/30 border-t-teal-600 rounded-full animate-spin" />
                         <span>Cargando hitos históricos...</span>
+                      </span>
+                    )}
+                    {loadingProgressiveAreas && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold border border-sky-200"
+                      >
+                        <span className="w-3 h-3 border-2 border-sky-600/30 border-t-sky-600 rounded-full animate-spin" />
+                        <span>
+                          Cargando áreas ({loadingProgressiveAreas.completed}/{loadingProgressiveAreas.total}):{' '}
+                          {loadingProgressiveAreas.pendingAreas.join(', ')}...
+                        </span>
                       </span>
                     )}
                     {activeTab !== 'general' && (
@@ -5532,7 +5718,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                       type="button"
                       data-tour="tour-ge-save-btn"
                       onClick={handleSaveFoda}
-                      disabled={saving || rows.length === 0}
+                      disabled={saving || rows.length === 0 || !!loadingProgressiveAreas}
                       aria-label={
                         isEspecialista
                           ? 'Enviar cambios a revisión (DREP)'
@@ -5555,13 +5741,15 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                         role="tooltip"
                         className="pointer-events-none absolute right-full mr-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap shadow-lg opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 z-40"
                       >
-                        {saving
-                          ? isEspecialista
-                            ? 'Enviando...'
-                            : 'Guardando...'
-                          : isEspecialista
-                            ? 'Enviar cambios a revisión (DREP)'
-                            : 'Guardar Matriz FODA'}
+                        {loadingProgressiveAreas
+                          ? 'Esperando a que terminen de cargar todas las áreas para guardar...'
+                          : saving
+                            ? isEspecialista
+                              ? 'Enviando...'
+                              : 'Guardando...'
+                            : isEspecialista
+                              ? 'Enviar cambios a revisión (DREP)'
+                              : 'Guardar Matriz FODA'}
                       </span>
                     </button>
                   </div>
