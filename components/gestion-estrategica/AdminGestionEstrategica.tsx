@@ -153,7 +153,6 @@ export const AdminGestionEstrategica: React.FC = () => {
     campanasVisiblesDocente,
     indicadoresPorCampana,
     mesesVirtualesPorCampana = {},
-    accionUnificadaDirectorPorCampana = {},
     loading,
     isSaving,
     toggleCampanaDirector,
@@ -162,7 +161,6 @@ export const AdminGestionEstrategica: React.FC = () => {
     setCampanasVisiblesRolBulk,
     saveIndicadoresCampana,
     saveMesesVirtualesCampana,
-    saveAccionUnificadaDirectorCampana,
   } = useGestionEstrategicaConfig();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'matriz' | 'configuracion'>('matriz');
@@ -770,20 +768,6 @@ export const AdminGestionEstrategica: React.FC = () => {
     }
   };
 
-  const handleToggleAccionUnificadaDirector = async (
-    campId: string,
-    enabled: boolean
-  ) => {
-    if (typeof saveAccionUnificadaDirectorCampana !== 'function') return;
-    const key = `accion-unificada:${campId}`;
-    setSavingSwitchKey(key);
-    try {
-      await saveAccionUnificadaDirectorCampana(campId, enabled);
-    } finally {
-      setSavingSwitchKey(null);
-    }
-  };
-
   const applyBulkVisibility = async (nextIds: string[], msg: string) => {
     if (typeof setCampanasVisiblesRolBulk === 'function') {
       await setCampanasVisiblesRolBulk(filterRoleVisibilidad, nextIds, msg);
@@ -1270,44 +1254,6 @@ export const AdminGestionEstrategica: React.FC = () => {
                                       : 'Meses extra proyección'}
                                   </span>
                                 </button>
-                                {(() => {
-                                  const isAccionUnificada = Boolean(
-                                    accionUnificadaDirectorPorCampana?.[camp.id]
-                                  );
-                                  const isSavingAccionUnificada =
-                                    savingSwitchKey === `accion-unificada:${camp.id}`;
-                                  return (
-                                    <button
-                                      type="button"
-                                      role="switch"
-                                      aria-checked={isAccionUnificada}
-                                      title={`Activa para que el Director gestione una sola Acción estratégica, Actividades operativas y Cronograma / Responsable por nivel educativo y área en ${camp.nombre}.`}
-                                      disabled={isSaving}
-                                      onClick={() =>
-                                        handleToggleAccionUnificadaDirector(
-                                          camp.id,
-                                          !isAccionUnificada
-                                        )
-                                      }
-                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                                        isAccionUnificada
-                                          ? 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/80'
-                                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
-                                      }`}
-                                    >
-                                      {isSavingAccionUnificada ? (
-                                        <RiLoader4Line className="animate-spin text-xs shrink-0" />
-                                      ) : (
-                                        <RiStackLine aria-hidden="true" className="text-xs shrink-0" />
-                                      )}
-                                      <span>
-                                        {isAccionUnificada
-                                          ? 'Acción/Actividades/Cronograma: Por nivel y área (Director)'
-                                          : 'Acción/Actividades/Cronograma: Por grado'}
-                                      </span>
-                                    </button>
-                                  );
-                                })()}
                               </div>
                             </div>
 

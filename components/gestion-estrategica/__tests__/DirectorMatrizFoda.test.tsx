@@ -120,6 +120,15 @@ jest.mock('@/components/gestion-estrategica/GraficoProyeccionFodaModal', () => (
   GraficoProyeccionFodaModal: () => null,
 }));
 
+const mockExportExcel = jest.fn();
+jest.mock('@/components/gestion-estrategica/exportGestionEstrategicaMatrices', () => {
+  const actual = jest.requireActual('@/components/gestion-estrategica/exportGestionEstrategicaMatrices');
+  return {
+    ...actual,
+    exportGestionEstrategicaToExcel: (...args: any[]) => mockExportExcel(...args),
+  };
+});
+
 jest.mock('react-toastify', () => ({
   toast: {
     success: jest.fn(),
@@ -169,7 +178,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     render(<DirectorMatrizFoda role="docente" />);
 
     expect(
-      await screen.findByText('Mediación pedagógica e innovación con IA')
+      await screen.findByText('Liderazgo pedagógico centrado en el aprendizaje')
     ).toBeInTheDocument();
     expect(screen.queryByText('Docente')).not.toBeInTheDocument();
 
@@ -178,7 +187,10 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     });
 
     expect(mockHttpsCallable).not.toHaveBeenCalled();
-    expect(await screen.findByText('4° A')).toBeInTheDocument();
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+    expect(screen.queryByText('4° A')).not.toBeInTheDocument();
+    expect(screen.getByText('Sección')).toBeInTheDocument();
+    expect(screen.getByTestId('doc-sec-counts-4_1__A').closest('td')).toHaveTextContent(/^A/);
     expect(screen.getByText('Objetivo')).toBeInTheDocument();
     expect(screen.getByText('Indicadores')).toBeInTheDocument();
     expect(screen.getByLabelText('Evaluación de cierre')).toBeChecked();
@@ -203,6 +215,20 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     expect(screen.getAllByText('50%')).toHaveLength(3);
     expect(screen.queryByText('Promedio')).not.toBeInTheDocument();
     expect(screen.getByText('Proyección por institución y sección')).toBeInTheDocument();
+    const docHeaderLabels = Array.from(
+      screen.getByText('Sección').closest('tr')!.querySelectorAll('th')
+    ).map((th) => th.textContent?.trim() || '');
+    const secHeaderIdx = docHeaderLabels.indexOf('Sección');
+    const proyHeaderIdx = docHeaderLabels.indexOf('Proyección por institución y sección');
+    const tendHeaderIdx = docHeaderLabels.indexOf('Tendencia / Gráfico');
+    const metasHeaderIdx = docHeaderLabels.findIndex((txt) =>
+      txt.startsWith('Metas de nivel satisfactorio')
+    );
+    expect(secHeaderIdx).toBeGreaterThanOrEqual(0);
+    expect(proyHeaderIdx).toBe(secHeaderIdx + 1);
+    expect(tendHeaderIdx).toBe(proyHeaderIdx + 1);
+    expect(metasHeaderIdx).toBe(tendHeaderIdx + 1);
+    expect(screen.queryByText('Proy.')).not.toBeInTheDocument();
     expect(screen.getByText('Evaluación de cierre 2027')).toBeInTheDocument();
     expect(screen.getByText('Metas de nivel satisfactorio 2027-2028')).toBeInTheDocument();
     expect(screen.getByText('2028')).toBeInTheDocument();
@@ -214,7 +240,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('guarda la matriz FODA incluyendo dniDocente y rol docente', async () => {
     render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     const saveBtn = screen.getByRole('button', { name: /guardar matriz foda/i });
     fireEvent.click(saveBtn);
@@ -237,7 +263,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('divide la matriz en pestaña General y pestañas independientes con animación y navegación por teclado', async () => {
     render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     // Pestaña General activa por defecto
     const generalTab = screen.getByRole('tab', { name: /general/i });
@@ -278,7 +304,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('usa dropdowns custom en lugar de select nativos para Campaña, Año y Área', async () => {
     const { container } = render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     // Cero <select> nativos en la vista
     expect(container.querySelectorAll('select')).toHaveLength(0);
@@ -296,7 +322,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('permite activar y salir de la vista completa por pestaña mostrando solo la matriz', async () => {
     render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     // Cambiar a una pestaña independiente y verificar que tiene su botón Vista completa
     fireEvent.click(screen.getByRole('tab', { name: /matriz foda/i }));
@@ -316,7 +342,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('oculta el lápiz de edición de pestañas para docente y refleja cambios en tiempo real', async () => {
     render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     expect(
       screen.queryByRole('button', { name: /editar nombre de pestaña/i })
@@ -339,7 +365,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
   it('permite editar Objetivos con textarea, respalda borrador local al recargar y guarda solo campos llenos', async () => {
     const { unmount } = render(<DirectorMatrizFoda role="docente" />);
 
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     const objetivoTextarea = screen.getByPlaceholderText(
       /escribe el objetivo de aprendizaje/i
@@ -429,7 +455,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     });
 
     render(<DirectorMatrizFoda role="docente" />);
-    await screen.findByText('4° A');
+    await screen.findByText('4°');
 
     // Borrar solo `problema` dentro de arbolProblemas y llenar solo `N°` en metasProximoAnio
     const problemaTextarea = screen.getByLabelText(/campaña completa problema/i);
@@ -466,7 +492,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     });
   });
 
-  it('muestra evaluados y total de estudiantes en Grado (Opción B) y calcula automáticamente % al ingresar N° en Docente', async () => {
+  it('muestra evaluados y total de estudiantes en Sección antes de la primera etapa y calcula automáticamente % al ingresar N° en Docente', async () => {
     mockGetDoc.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'evaluaciones/eval_1') {
         return {
@@ -515,9 +541,14 @@ describe('DirectorMatrizFoda (role="docente")', () => {
 
     render(<DirectorMatrizFoda role="docente" />);
 
-    expect(await screen.findByText('4° A')).toBeInTheDocument();
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+    expect(screen.queryByText('4° A')).not.toBeInTheDocument();
 
     const docCounts = await screen.findByTestId('doc-sec-counts-4_1__A');
+    const secCell = docCounts.closest('td');
+    expect(secCell).toBeInTheDocument();
+    expect(secCell).toHaveTextContent('A');
+    expect(screen.getByText('4°').closest('td')).not.toContainElement(docCounts);
     await waitFor(() => {
       expect(docCounts).toHaveTextContent('Evaluados: 18');
       expect(docCounts).toHaveTextContent('Estudiantes: 25');
@@ -525,14 +556,24 @@ describe('DirectorMatrizFoda (role="docente")', () => {
 
     const metaNInput = screen.getByLabelText(/meta n° 2028 inicio/i);
     const metaPctInput = screen.getByLabelText(/meta % 2028 inicio/i);
+    expect(metaPctInput).toHaveAttribute('readonly');
 
-    // 15 / 25 = 60%
+    // 15 / 25 = 60% (protegido y con símbolo %)
     fireEvent.change(metaNInput, { target: { value: '15' } });
-    expect(metaPctInput).toHaveValue(60);
+    expect(metaPctInput).toHaveValue('60%');
+
+    // Intentar modificar manualmente el % no altera el valor protegido
+    fireEvent.change(metaPctInput, { target: { value: '40' } });
+    expect(metaPctInput).toHaveValue('60%');
 
     // Limpiar N° limpia el %
     fireEvent.change(metaNInput, { target: { value: '' } });
-    expect(metaPctInput).toHaveValue(null);
+    expect(metaPctInput).toHaveValue('');
+
+    // En pestaña sin Proyección (Evaluación de cierre), Grado vuelve a mostrar "4° A" con sus conteos
+    fireEvent.click(screen.getByRole('tab', { name: /evaluación de cierre/i }));
+    expect(await screen.findByText('4° A')).toBeInTheDocument();
+    expect(screen.getByTestId('doc-sec-counts-4_1__A')).toHaveTextContent('Evaluados: 18');
   });
 });
 
@@ -654,10 +695,12 @@ describe('DirectorMatrizFoda (role="director")', () => {
             __GLOBAL_CAMPANA__: {
               objetivo: 'OE1: Mejorar competencias en Matemática',
             },
-            '4_1__PROMEDIO_GRADO': expect.objectContaining({
+            __AREA_ACCION__1: {
               accionEstrategica: 'Acompañamiento pedagógico mensual',
               actividadesOperativas: 'Jornadas de interaprendizaje',
               cronogramaResponsable: 'Marzo - Diciembre / Dirección',
+            },
+            '4_1__PROMEDIO_GRADO': expect.objectContaining({
               metasDirectorPorSeccion: {
                 A: { 0: { cantidad: '12', porcentaje: '100' } },
                 B: { 0: { cantidad: '15', porcentaje: '100' } },
@@ -935,27 +978,34 @@ describe('DirectorMatrizFoda (role="director")', () => {
     // Ingresar N° = 12 en A (12/20 = 60%) y N° = 15 en B (15/25 = 60%)
     const metaNAInput = screen.getByLabelText(/meta n° 2027 4° a inicio/i);
     const metaPctAInput = screen.getByLabelText(/meta % 2027 4° a inicio/i);
+    expect(metaPctAInput).toHaveAttribute('readonly');
     fireEvent.change(metaNAInput, { target: { value: '12' } });
-    expect(metaPctAInput).toHaveValue(60);
+    expect(metaPctAInput).toHaveValue('60%');
+    fireEvent.change(metaPctAInput, { target: { value: '40' } });
+    expect(metaPctAInput).toHaveValue('60%');
 
     const metaNBInput = screen.getByLabelText(/meta n° 2027 4° b inicio/i);
     const metaPctBInput = screen.getByLabelText(/meta % 2027 4° b inicio/i);
+    expect(metaPctBInput).toHaveAttribute('readonly');
     fireEvent.change(metaNBInput, { target: { value: '15' } });
-    expect(metaPctBInput).toHaveValue(60);
+    expect(metaPctBInput).toHaveValue('60%');
 
-    // La fila consolidada P calcula placeholders: N° = 27 y % = 60 (27/45)
+    // La fila consolidada P calcula placeholders: N° = 27 y % = 60% (27/45)
     const metaNPInput = screen.getByLabelText(/meta n° institucional 2027 4° inicio/i);
     const metaPctPInput = screen.getByLabelText(/meta % institucional 2027 4° inicio/i);
+    expect(metaPctPInput).toHaveAttribute('readonly');
     expect(metaNPInput).toHaveAttribute('placeholder', '27');
-    expect(metaPctPInput).toHaveAttribute('placeholder', '60');
+    expect(metaPctPInput).toHaveAttribute('placeholder', '60%');
 
-    // Al editar N° directamente en P (36 / 45 = 80%), actualiza su % automáticamente
+    // Al editar N° directamente en P (36 / 45 = 80%), actualiza su % automáticamente y lo protege
     fireEvent.change(metaNPInput, { target: { value: '36' } });
-    expect(metaPctPInput).toHaveValue(80);
+    expect(metaPctPInput).toHaveValue('80%');
+    fireEvent.change(metaPctPInput, { target: { value: '40' } });
+    expect(metaPctPInput).toHaveValue('80%');
 
     // Al limpiar N° en A, se limpia su % automáticamente
     fireEvent.change(metaNAInput, { target: { value: '' } });
-    expect(metaPctAInput).toHaveValue(null);
+    expect(metaPctAInput).toHaveValue('');
   });
 });
 
@@ -1161,7 +1211,9 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     fireEvent.change(screen.getByLabelText(/meta n° institucional 2027 4° inicio/i), {
       target: { value: '1' },
     });
-    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveValue(33);
+    const espPctInput = screen.getByLabelText(/meta % institucional 2027 4° inicio/i);
+    expect(espPctInput).toHaveAttribute('readonly');
+    expect(espPctInput).toHaveValue('33%');
     // Limpiar para no afectar el envío posterior de propuesta CAME/FODA
     fireEvent.change(screen.getByLabelText(/meta n° institucional 2027 4° inicio/i), {
       target: { value: '' },
@@ -1369,7 +1421,7 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     fireEvent.change(screen.getByLabelText(/meta n° institucional 2027 4° inicio/i), {
       target: { value: '15' },
     });
-    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveValue(50);
+    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveValue('50%');
 
     // Filtrar por Multigrado -> grado pasa a tener Estudiantes: 12 y Evaluados: 1
     fireEvent.click(screen.getByRole('button', { name: /característica:/i }));
@@ -1384,7 +1436,7 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     fireEvent.change(screen.getByLabelText(/meta n° institucional 2027 4° inicio/i), {
       target: { value: '6' },
     });
-    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveValue(50);
+    expect(screen.getByLabelText(/meta % institucional 2027 4° inicio/i)).toHaveValue('50%');
   });
 });
 
@@ -2232,7 +2284,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       const { container: docContainer, unmount: unmountDoc } = render(
         <DirectorMatrizFoda role="docente" />
       );
-      await screen.findByText('Mediación pedagógica e innovación con IA');
+      await screen.findByText('Liderazgo pedagógico centrado en el aprendizaje');
       const docRoot = docContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
       expect(docRoot?.style.getPropertyValue('--eva-600')).toBe('#0d9488');
       expect(screen.queryByRole('button', { name: /Cambiar paleta cromática/i })).not.toBeInTheDocument();
@@ -2242,7 +2294,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       const { container: dirContainer, unmount: unmountDir } = render(
         <DirectorMatrizFoda role="director" />
       );
-      await screen.findByText('Mediación pedagógica e innovación con IA');
+      await screen.findByText('Liderazgo directivo centrado en el aprendizaje');
       const dirRoot = dirContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
       expect(dirRoot?.style.getPropertyValue('--eva-600')).toMatch(/^#[0-9a-f]{6}$/i);
       expect(dirRoot?.style.getPropertyValue('--eva-600')).not.toBe('#0d9488');
@@ -2250,7 +2302,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
 
       // Admin ve el botón Paleta completo con pestañas por rol y color personalizado
       const { container: adminContainer } = render(<DirectorMatrizFoda role="admin" />);
-      await screen.findByText('Mediación pedagógica e innovación con IA');
+      await screen.findByText('Liderazgo territorial centrado en el aprendizaje');
       const adminRoot = adminContainer.querySelector('[style*="--eva-600"]') as HTMLElement | null;
       expect(adminRoot?.style.getPropertyValue('--eva-600')).toBe('#4f46e5');
 
@@ -2581,9 +2633,11 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
           target: { value: '22' },
         }
       );
-      expect(
-        screen.getByLabelText(/meta % institucional 2027 4° evaluación progresiva \(mayo\)/i)
-      ).toHaveValue(100);
+      const drepPctInput = screen.getByLabelText(
+        /meta % institucional 2027 4° evaluación progresiva \(mayo\)/i
+      );
+      expect(drepPctInput).toHaveAttribute('readonly');
+      expect(drepPctInput).toHaveValue('100%');
       fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
@@ -2812,7 +2866,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
 
       // Docente
       const { unmount: unmountDoc } = render(<DirectorMatrizFoda role="docente" />);
-      await screen.findByText('4° A');
+      await screen.findByText('4°');
       fireEvent.click(screen.getByRole('tab', { name: /hitos y proyección/i }));
       const docEdiTh = (await screen.findByText('EDI')).closest('th');
       const docEp1Th = (await screen.findByText('EP1')).closest('th');
@@ -2845,7 +2899,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     }
   });
 
-  it('ubica la columna Tendencia / Gráfico inmediatamente después de Metas y antes de Acción estratégica para todos los roles', async () => {
+  it('ubica la columna Tendencia / Gráfico inmediatamente después de Proyección por sección y antes de Metas para todos los roles', async () => {
     const origRol = (mockCurrentUserData as any).rol;
     const origRegion = (mockCurrentUserData as any).region;
 
@@ -2909,16 +2963,18 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
         tendTh!.closest('tr')!.querySelectorAll('th')
       ).map((th) => th.textContent?.trim() || '');
 
+      const proyIdx = headerLabels.findIndex((txt) => txt.startsWith('Proyección por'));
       const metasIdx = headerLabels.findIndex((txt) =>
         txt.startsWith('Metas de nivel satisfactorio')
       );
       const tendIdx = headerLabels.indexOf('Tendencia / Gráfico');
-      expect(metasIdx).toBeGreaterThanOrEqual(0);
-      expect(tendIdx).toBe(metasIdx + 1);
+      expect(proyIdx).toBeGreaterThanOrEqual(0);
+      expect(tendIdx).toBe(proyIdx + 1);
+      expect(metasIdx).toBe(tendIdx + 1);
 
       if (r !== 'docente') {
         const accionIdx = headerLabels.indexOf('Acción estratégica');
-        expect(accionIdx).toBe(tendIdx + 1);
+        expect(accionIdx).toBe(metasIdx + 1);
       }
     };
 
@@ -2927,7 +2983,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       (mockCurrentUserData as any).rol = 3;
       delete (mockCurrentUserData as any).region;
       const docRender = render(<DirectorMatrizFoda role="docente" />);
-      await screen.findByText('4° A');
+      await screen.findByText('4°');
       fireEvent.click(screen.getByRole('tab', { name: /hitos y proyección/i }));
       await assertOrderForRole('docente');
       docRender.unmount();
@@ -2971,7 +3027,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     }
   });
 
-  it('cuando accionUnificadaDirectorPorCampana está activo, Director unifica Acción, Actividades y Cronograma por nivel educativo (sin mezclar Inicial, Primaria y Secundaria) y por área, mientras Especialista conserva filas por grado', async () => {
+  it('unifica Acción estratégica, Actividades operativas y Cronograma / Responsable por área para Director, Especialista y DREP (cruzando niveles y grados)', async () => {
     const origGrados = { ...mockCampanas[0].grados };
     const origCats = [...mockCategorias];
     const origRol = mockCurrentUserData.rol;
@@ -2996,7 +3052,6 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
     (mockCampanas[0].grados as Record<string, any>)['5_2'] = {
       etapas: [{ nombre: 'Inicio', evaluacionId: 'eval_lee_5' }],
     };
-    mockAccionUnificadaDirectorPorCampana = { camp_1: true };
 
     const evalMetaByPath: Record<string, { nombre: string; grado: number; categoria: number }> = {
       'evaluaciones/eval_mat_4': { nombre: 'Mat 4° Prim', grado: 4, categoria: 1 },
@@ -3062,48 +3117,33 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       }));
       mockSetDoc.mockResolvedValue(undefined);
 
-      // 1. Director: 6 filas (Lee 4°/5° + Mat 12/4°/5°/7°) -> 4 bloques separados (Lee Primaria [rowSpan=2], Mat Inicial [1], Mat Primaria [rowSpan=2], Mat Secundaria [1])
+      // 1. Director: 6 filas (Lee 4°/5° + Mat 12/4°/5°/7°) -> 2 bloques por área (Área 1 [rowSpan=4], Área 2 [rowSpan=2])
       (mockCurrentUserData as any).rol = 2;
       delete (mockCurrentUserData as any).region;
       const dirRender = render(<DirectorMatrizFoda role="director" />);
       expect(await screen.findByText('12°')).toBeInTheDocument();
       expect(screen.getByText('7°')).toBeInTheDocument();
 
-      const accInputs = screen.getAllByPlaceholderText('Acción estratégica...');
-      expect(accInputs).toHaveLength(4);
-      expect(screen.getAllByPlaceholderText('Actividades operativas...')).toHaveLength(4);
-      expect(screen.getAllByPlaceholderText('Cronograma y responsable...')).toHaveLength(4);
+      expect(screen.getAllByPlaceholderText('Acción estratégica...')).toHaveLength(2);
+      expect(screen.getAllByPlaceholderText('Actividades operativas...')).toHaveLength(2);
+      expect(screen.getAllByPlaceholderText('Cronograma y responsable...')).toHaveLength(2);
 
-      const matPrimInput = screen.getByLabelText(
-        'Acción estratégica para Área 1 (Primaria)'
-      );
-      expect(matPrimInput.closest('td')).toHaveAttribute('rowspan', '2');
+      const dirArea1Input = screen.getByLabelText('Acción estratégica para Área 1');
+      expect(dirArea1Input.closest('td')).toHaveAttribute('rowspan', '4');
 
-      const matSecInput = screen.getByLabelText(
-        'Acción estratégica para Área 1 (Secundaria)'
-      );
-      expect(matSecInput.closest('td')).toHaveAttribute('rowspan', '1');
+      const dirArea2Input = screen.getByLabelText('Acción estratégica para Área 2');
+      expect(dirArea2Input.closest('td')).toHaveAttribute('rowspan', '2');
 
-      const matIniInput = screen.getByLabelText(
-        'Acción estratégica para Área 1 (Inicial)'
-      );
-      expect(matIniInput.closest('td')).toHaveAttribute('rowspan', '1');
-
-      const leePrimInput = screen.getByLabelText('Acción estratégica para Área 2 (Primaria)');
-      expect(leePrimInput.closest('td')).toHaveAttribute('rowspan', '2');
-
-      // Editar Área 1 Primaria y guardar -> persiste en __AREA_NIVEL__1__nivel_1
-      fireEvent.change(matPrimInput, {
-        target: { value: 'Plan lector y resolución de problemas Primaria' },
+      // Editar Área 1 y guardar -> persiste en __AREA_ACCION__1
+      fireEvent.change(dirArea1Input, {
+        target: { value: 'Plan lector y resolución de problemas Área 1' },
       });
-      fireEvent.change(
-        screen.getByLabelText('Actividades operativas para Área 1 (Primaria)'),
-        { target: { value: 'Talleres semanales 1° a 6°' } }
-      );
-      fireEvent.change(
-        screen.getByLabelText('Cronograma y responsable para Área 1 (Primaria)'),
-        { target: { value: 'Abril - Noviembre / Dirección' } }
-      );
+      fireEvent.change(screen.getByLabelText('Actividades operativas para Área 1'), {
+        target: { value: 'Talleres semanales de Inicial a Secundaria' },
+      });
+      fireEvent.change(screen.getByLabelText('Cronograma y responsable para Área 1'), {
+        target: { value: 'Abril - Noviembre / Dirección' },
+      });
 
       fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
 
@@ -3112,9 +3152,9 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
           expect.anything(),
           expect.objectContaining({
             rows: expect.objectContaining({
-              __AREA_NIVEL__1__nivel_1: expect.objectContaining({
-                accionEstrategica: 'Plan lector y resolución de problemas Primaria',
-                actividadesOperativas: 'Talleres semanales 1° a 6°',
+              __AREA_ACCION__1: expect.objectContaining({
+                accionEstrategica: 'Plan lector y resolución de problemas Área 1',
+                actividadesOperativas: 'Talleres semanales de Inicial a Secundaria',
                 cronogramaResponsable: 'Abril - Noviembre / Dirección',
               }),
             }),
@@ -3125,13 +3165,81 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
 
       dirRender.unmount();
 
-      // 2. Especialista NO se ve afectado por el switch exclusivo de Director: mantiene 6 celdas separadas
-      (mockCurrentUserData as any).rol = 1;
+      // 2. Especialista: también unifica por área (2 inputs, rowSpan=4 y rowSpan=2) y propone cambios en __AREA_ACCION__1
+      mockSetDoc.mockClear();
+      (mockCurrentUserData as any).rol = 5;
       (mockCurrentUserData as any).region = 1;
       const espRender = render(<DirectorMatrizFoda role="especialista" />);
       await screen.findByText('12°');
-      expect(screen.getAllByPlaceholderText('Acción estratégica...')).toHaveLength(6);
+      expect(screen.getAllByPlaceholderText('Acción estratégica...')).toHaveLength(2);
+      const espArea1Input = screen.getByLabelText('Acción estratégica para Área 1');
+      expect(espArea1Input.closest('td')).toHaveAttribute('rowspan', '4');
+      expect(screen.getByLabelText('Acción estratégica para Área 2').closest('td')).toHaveAttribute(
+        'rowspan',
+        '2'
+      );
+
+      fireEvent.change(espArea1Input, {
+        target: { value: 'Asistencia técnica UGEL Área 1' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /enviar cambios a revisión \(drep\)/i }));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\//),
+          }),
+          expect.objectContaining({
+            changes: expect.arrayContaining([
+              expect.objectContaining({
+                rowKey: '__AREA_ACCION__1',
+                fieldLabel: 'Proyección → Acción Estratégica',
+                afterText: 'Asistencia técnica UGEL Área 1',
+              }),
+            ]),
+          })
+        );
+      });
       espRender.unmount();
+
+      // 3. DREP (admin): también unifica por área (rowSpan=4 y rowSpan=2) y guarda en __AREA_ACCION__1
+      mockSetDoc.mockClear();
+      (mockCurrentUserData as any).rol = 4;
+      delete (mockCurrentUserData as any).region;
+      const drepRender = render(<DirectorMatrizFoda role="admin" />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /ugel: selecciona ugel o regional/i })
+      );
+      fireEvent.click(screen.getByRole('option', { name: 'Puno' }));
+      expect(await screen.findByText('12°')).toBeInTheDocument();
+
+      expect(screen.getAllByPlaceholderText('Acción estratégica...')).toHaveLength(2);
+      const drepArea1Input = screen.getByLabelText('Acción estratégica para Área 1');
+      expect(drepArea1Input.closest('td')).toHaveAttribute('rowspan', '4');
+      expect(screen.getByLabelText('Acción estratégica para Área 2').closest('td')).toHaveAttribute(
+        'rowspan',
+        '2'
+      );
+
+      fireEvent.change(drepArea1Input, {
+        target: { value: 'Estrategia DREP Área 1' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            rows: expect.objectContaining({
+              __AREA_ACCION__1: expect.objectContaining({
+                accionEstrategica: 'Estrategia DREP Área 1',
+              }),
+            }),
+          }),
+          { merge: true }
+        );
+      });
+      drepRender.unmount();
     } finally {
       mockAccionUnificadaDirectorPorCampana = {};
       mockCampanas[0].grados = origGrados;
@@ -3181,8 +3289,11 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       mockSetDoc.mockResolvedValue(undefined);
 
       const { unmount } = render(<DirectorMatrizFoda role="docente" />);
-      expect(await screen.findByText('4° A')).toBeInTheDocument();
-      expect(screen.getByText('4° B')).toBeInTheDocument();
+      expect(await screen.findByText('4°')).toBeInTheDocument();
+      expect(screen.getByText('4°').closest('td')).toHaveAttribute('rowspan', '2');
+      expect(screen.getByTestId('doc-sec-counts-4_1__A').closest('td')).toHaveTextContent(/^A/);
+      expect(screen.getByTestId('doc-sec-counts-4_1__B').closest('td')).toHaveTextContent(/^B/);
+      expect(screen.queryByText('Proy.')).not.toBeInTheDocument();
 
       // General (Opción A): 2 filas por sección pero 1 único FODA y Árboles con rowSpan=2
       expect(screen.getAllByPlaceholderText('Fortalezas internas...')).toHaveLength(1);
@@ -3324,7 +3435,11 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       });
       const docRender = render(<DirectorMatrizFoda role="docente" />);
       await waitFor(() => {
-        expect(screen.getAllByText('4° A').length).toBeGreaterThanOrEqual(2);
+        const grade4Cells = screen.getAllByText('4°');
+        expect(grade4Cells).toHaveLength(2);
+        grade4Cells.forEach((el) => {
+          expect(el.closest('td')).toHaveAttribute('rowspan', '2');
+        });
       });
       const docObjInputs = screen.getAllByPlaceholderText(/escribe el objetivo de aprendizaje/i);
       expect(docObjInputs).toHaveLength(1);
@@ -3454,6 +3569,316 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       mockCategorias.splice(0, mockCategorias.length, ...origCats);
       (mockCurrentUserData as any).rol = origRol;
       delete (mockCurrentUserData as any).region;
+    }
+  });
+
+  it('envía en la exportación el título, rol e institución/UGEL correctos para Docente, Director, Especialista y DREP', async () => {
+    const origRol = (mockCurrentUserData as any).rol;
+    const origRegion = (mockCurrentUserData as any).region;
+    const prevOnSnapshotImpl = mockOnSnapshot.getMockImplementation();
+    mockExportExcel.mockReset().mockResolvedValue(undefined);
+
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'configuraciones/gestion_estrategica_tabs') {
+        cb({
+          exists: () => true,
+          data: () => ({
+            heroTitles: {
+              admin: 'Título DREP Regional',
+              especialista: 'Título Especialista UGEL',
+              director: 'Título Director IE',
+              docente: 'Título Docente Aula',
+            },
+          }),
+        });
+        return jest.fn();
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'evaluaciones/eval_1') {
+        return {
+          exists: () => true,
+          data: () => ({
+            nombre: 'Evaluación Matemática 4°',
+            grado: 4,
+            categoria: 1,
+            mesDelExamen: 3,
+            añoDelExamen: '2026',
+            nivelYPuntaje: [
+              { nivel: 'Satisfactorio', min: 11, max: 20, color: 'nivelSatisfactorio' },
+            ],
+          }),
+        };
+      }
+      return { exists: () => false, data: () => ({}) };
+    });
+
+    mockGetDocs.mockResolvedValue({
+      empty: false,
+      docs: [{ id: 'est_1', data: () => ({ seccion: 'A', puntaje: 18 }) }],
+    });
+
+    mockHttpsCallable.mockReturnValue(async () => ({
+      data: {
+        success: true,
+        cached: true,
+        totalEstudiantes: 1,
+        estudiantes: [{ id: 'est_1', seccion: 'A', puntaje: 18 }],
+        buckets: [
+          {
+            regionId: '1',
+            seccion: 'A',
+            distrito: 'Puno',
+            caracteristica: 'Polidocente',
+            count: 1,
+            sumPuntaje: 18,
+            satCount: 1,
+            nivelCounts: { Satisfactorio: 1 },
+          },
+        ],
+      },
+    }));
+
+    const triggerExcelExport = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar/i }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /excel/i }));
+      await waitFor(() => expect(mockExportExcel).toHaveBeenCalled());
+    };
+
+    try {
+      // 1. Docente
+      (mockCurrentUserData as any).rol = 3;
+      delete (mockCurrentUserData as any).region;
+      const docRender = render(<DirectorMatrizFoda role="docente" />);
+      await screen.findByText('Título Docente Aula');
+      await screen.findByText('4°');
+      await triggerExcelExport();
+      expect(mockExportExcel).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heroTitle: 'Título Docente Aula',
+          roleLabel: 'Docente',
+          institucion: 'IE 101 Prueba',
+          isDocente: true,
+          rows: expect.arrayContaining([
+            expect.objectContaining({
+              gradoLabel: '4°',
+              seccion: 'A',
+              evaluadosCount: 1,
+            }),
+          ]),
+        })
+      );
+      docRender.unmount();
+
+      // 2. Director
+      mockExportExcel.mockClear();
+      (mockCurrentUserData as any).rol = 2;
+      const dirRender = render(<DirectorMatrizFoda role="director" />);
+      await screen.findByText('Título Director IE');
+      await screen.findByText('4°');
+      await triggerExcelExport();
+      expect(mockExportExcel).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heroTitle: 'Título Director IE',
+          roleLabel: 'Director',
+          institucion: 'IE 101 Prueba',
+          isDocente: false,
+          isEspecialista: false,
+        })
+      );
+      dirRender.unmount();
+
+      // 3. Especialista
+      mockExportExcel.mockClear();
+      (mockCurrentUserData as any).rol = 1;
+      (mockCurrentUserData as any).region = 1;
+      const espRender = render(<DirectorMatrizFoda role="especialista" />);
+      await screen.findByText('Título Especialista UGEL');
+      await screen.findByText('4°');
+      await triggerExcelExport();
+      expect(mockExportExcel).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heroTitle: 'Título Especialista UGEL',
+          roleLabel: 'Especialista UGEL',
+          institucion: 'UGEL Puno',
+          isDocente: false,
+          isEspecialista: true,
+        })
+      );
+      espRender.unmount();
+
+      // 4. DREP (admin) con UGEL específica
+      mockExportExcel.mockClear();
+      (mockCurrentUserData as any).rol = 4;
+      delete (mockCurrentUserData as any).region;
+      const adminRender = render(<DirectorMatrizFoda role="admin" />);
+      await screen.findByText('Título DREP Regional');
+      fireEvent.click(await screen.findByRole('button', { name: /área: todas las áreas/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'Área 1' }));
+      fireEvent.click(await screen.findByRole('button', { name: /ugel: selecciona ugel o regional/i }));
+      fireEvent.click(screen.getByRole('option', { name: 'Puno' }));
+      await screen.findByText('4°');
+      await triggerExcelExport();
+      expect(mockExportExcel).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heroTitle: 'Título DREP Regional',
+          roleLabel: 'DREP',
+          institucion: 'DREP - UGEL Puno',
+          isDocente: false,
+          isEspecialista: true,
+        })
+      );
+      adminRender.unmount();
+    } finally {
+      if (prevOnSnapshotImpl) {
+        mockOnSnapshot.mockImplementation(prevOnSnapshotImpl);
+      }
+      (mockCurrentUserData as any).rol = origRol;
+      if (origRegion === undefined) {
+        delete (mockCurrentUserData as any).region;
+      } else {
+        (mockCurrentUserData as any).region = origRegion;
+      }
+    }
+  });
+
+  it('aplica autoajuste (scroll snap) horizontal con scrollPaddingLeft para columnas fijas y encaje independiente en filas y columnas', async () => {
+    const origRol = (mockCurrentUserData as any).rol;
+    (mockCurrentUserData as any).rol = 2;
+
+    try {
+      mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+        if (ref.path === 'evaluaciones/eval_1') {
+          return {
+            exists: () => true,
+            data: () => ({
+              nombre: 'Evaluación Matemática 4°',
+              grado: 4,
+              categoria: 1,
+              mesDelExamen: 3,
+              añoDelExamen: '2026',
+              nivelYPuntaje: [
+                { nivel: 'En Inicio', min: 0, max: 10, color: 'nivelEnInicio' },
+                { nivel: 'Satisfactorio', min: 11, max: 20, color: 'nivelSatisfactorio' },
+              ],
+            }),
+          };
+        }
+        return { exists: () => false, data: () => ({}) };
+      });
+      mockGetDocs.mockResolvedValue({
+        empty: false,
+        docs: [{ id: 'est_1', data: () => ({ seccion: 'A', puntaje: 18 }) }],
+      });
+      mockHttpsCallable.mockReturnValue(async () => ({
+        data: {
+          success: true,
+          cached: true,
+          totalEstudiantes: 1,
+          buckets: [
+            {
+              seccion: 'A',
+              count: 1,
+              sumPuntaje: 18,
+              satCount: 1,
+              nivelCounts: { Satisfactorio: 1 },
+            },
+          ],
+        },
+      }));
+
+      const { unmount } = render(<DirectorMatrizFoda role="director" />);
+      await screen.findByText('4°');
+
+      const table = screen.getByRole('table');
+      const scrollContainer = table.parentElement as HTMLElement;
+      expect(scrollContainer).toHaveClass('snap-proximity');
+      // En pestaña General (con Objetivo 200 + Indicadores 250 + Grado 112 + 2px = 564px)
+      expect(scrollContainer.style.scrollPaddingLeft).toBe('564px');
+
+      // Columnas fijas (Grado) no tienen encaje horizontal; columnas desplazables sí
+      const gradoTh = screen.getByText('Grado').closest('th') as HTMLElement;
+      expect(gradoTh.style.scrollSnapAlign).toBe('');
+
+      const fortTh = screen.getByText('Fortalezas').closest('th') as HTMLElement;
+      const tendTh = screen.getByText('Tendencia / Gráfico').closest('th') as HTMLElement;
+      const accionTh = screen.getByText('Acción estratégica').closest('th') as HTMLElement;
+      const stageTh = table.querySelector('th[data-stage-color-idx="0"]') as HTMLElement;
+      expect(stageTh).toBeInTheDocument();
+      expect(fortTh.style.scrollSnapAlign).toBe('none start');
+      expect(tendTh.style.scrollSnapAlign).toBe('none start');
+      expect(accionTh.style.scrollSnapAlign).toBe('none start');
+      expect(stageTh.style.scrollSnapAlign).toBe('none start');
+
+      // Filas del cuerpo solo encajan verticalmente ('start none') para no interferir con X
+      const firstBodyRow = table.querySelector('tbody tr') as HTMLElement;
+      expect(firstBodyRow.style.scrollSnapAlign).toBe('start none');
+
+      // Al cambiar a pestaña Matriz FODA (sin columna Objetivo -> Indicadores 250 + Grado 112 + 2px = 364px)
+      fireEvent.click(screen.getByRole('tab', { name: /matriz foda/i }));
+      const fodaScrollContainer = screen.getByRole('table').parentElement as HTMLElement;
+      expect(fodaScrollContainer.style.scrollPaddingLeft).toBe('364px');
+      expect(screen.getByText('Debilidades').closest('th')?.style.scrollSnapAlign).toBe('none start');
+
+      unmount();
+    } finally {
+      (mockCurrentUserData as any).rol = origRol;
+    }
+  });
+
+  it('evita que el título legado de directivo pise a Especialista, DREP y Docente asignando el título correspondiente por rol', async () => {
+    const prevOnSnapshotImpl = mockOnSnapshot.getMockImplementation();
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'configuraciones/gestion_estrategica_tabs') {
+        cb({
+          exists: () => true,
+          data: () => ({
+            heroTitle: 'Liderazgo directivo centrado en el aprendizaje',
+            heroTitles: {
+              admin: 'Liderazgo directivo centrado en el aprendizaje',
+              especialista: 'Liderazgo directivo centrado en el aprendizaje',
+              director: 'Liderazgo directivo centrado en el aprendizaje',
+              docente: 'Liderazgo directivo centrado en el aprendizaje',
+            },
+          }),
+        });
+        return jest.fn();
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    try {
+      const { unmount: unmountEsp } = render(<DirectorMatrizFoda role="especialista" />);
+      expect(
+        await screen.findByText('Liderazgo territorial centrado en el aprendizaje')
+      ).toBeInTheDocument();
+      unmountEsp();
+
+      const { unmount: unmountAdmin } = render(<DirectorMatrizFoda role="admin" />);
+      expect(
+        await screen.findByText('Liderazgo territorial centrado en el aprendizaje')
+      ).toBeInTheDocument();
+      unmountAdmin();
+
+      const { unmount: unmountDir } = render(<DirectorMatrizFoda role="director" />);
+      expect(
+        await screen.findByText('Liderazgo directivo centrado en el aprendizaje')
+      ).toBeInTheDocument();
+      unmountDir();
+
+      const { unmount: unmountDoc } = render(<DirectorMatrizFoda role="docente" />);
+      expect(
+        await screen.findByText('Liderazgo pedagógico centrado en el aprendizaje')
+      ).toBeInTheDocument();
+      unmountDoc();
+    } finally {
+      if (prevOnSnapshotImpl) {
+        mockOnSnapshot.mockImplementation(prevOnSnapshotImpl);
+      }
     }
   });
 });

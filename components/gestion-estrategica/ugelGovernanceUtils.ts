@@ -15,6 +15,7 @@ export const MAYO_VIRTUAL_HITO_INDEX = VIRTUAL_HITO_INDEX_OFFSET + 4; // 105
 export const GLOBAL_FODA_ROW_KEY = '__GLOBAL_CAMPANA__';
 export const GLOBAL_FODA_ROW_LABEL = 'Campaña completa · Todas las áreas y grados';
 export const AREA_NIVEL_ACTION_ROW_PREFIX = '__AREA_NIVEL__';
+export const AREA_ACTION_ROW_PREFIX = '__AREA_ACCION__';
 export const AREA_OBJETIVO_ROW_PREFIX = '__AREA_OBJ__';
 export const AREA_FODA_ROW_PREFIX = '__AREA_FODA__';
 
@@ -78,6 +79,9 @@ export const buildAreaNivelActionRowKey = (
   areaKey: string,
   nivelKey: string
 ): string => `${AREA_NIVEL_ACTION_ROW_PREFIX}${areaKey}__${nivelKey}`;
+
+export const buildAreaActionRowKey = (areaKey: string): string =>
+  `${AREA_ACTION_ROW_PREFIX}${areaKey}`;
 
 export const buildAreaObjetivoRowKey = (areaKey: string): string =>
   `${AREA_OBJETIVO_ROW_PREFIX}${areaKey}`;
@@ -883,9 +887,11 @@ export const computeFodaFieldDiffs = (
             ? GLOBAL_FODA_ROW_LABEL
             : rowKey.startsWith(AREA_FODA_ROW_PREFIX)
               ? `FODA · Área ${rowKey.slice(AREA_FODA_ROW_PREFIX.length)}`
-              : rowKey.startsWith(AREA_OBJETIVO_ROW_PREFIX)
-                ? `Objetivo · Área ${rowKey.slice(AREA_OBJETIVO_ROW_PREFIX.length)}`
-                : rowKey),
+              : rowKey.startsWith(AREA_ACTION_ROW_PREFIX)
+                ? `Acción y Actividades · Área ${rowKey.slice(AREA_ACTION_ROW_PREFIX.length)}`
+                : rowKey.startsWith(AREA_OBJETIVO_ROW_PREFIX)
+                  ? `Objetivo · Área ${rowKey.slice(AREA_OBJETIVO_ROW_PREFIX.length)}`
+                  : rowKey),
         path,
         fieldLabel: formatPathLabel(path),
         beforeText,

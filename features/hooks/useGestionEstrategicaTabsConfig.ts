@@ -52,8 +52,18 @@ export const DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS: Record<
   proyeccion: 'Hitos y Proyección',
 };
 
+export const DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES: Record<
+  GestionEstrategicaHeroRole,
+  string
+> = {
+  admin: 'Liderazgo territorial centrado en el aprendizaje',
+  especialista: 'Liderazgo territorial centrado en el aprendizaje',
+  director: 'Liderazgo directivo centrado en el aprendizaje',
+  docente: 'Liderazgo pedagógico centrado en el aprendizaje',
+};
+
 export const DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE =
-  'Mediación pedagógica e innovación con IA';
+  DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.director;
 export const DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID = 'teal';
 
 export type GestionEstrategicaHeroRole =
@@ -69,13 +79,17 @@ export const GESTION_ESTRATEGICA_HERO_ROLES: GestionEstrategicaHeroRole[] = [
   'docente',
 ];
 
+const LEGACY_DIRECTOR_HERO_TITLE_NORMALIZED =
+  'liderazgo directivo centrado en el aprendizaje';
+
 const buildDefaultHeroTitles = (
-  fallbackTitle: string = DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE
+  fallbackTitle?: string
 ): Record<GestionEstrategicaHeroRole, string> => ({
-  admin: fallbackTitle,
-  especialista: fallbackTitle,
-  director: fallbackTitle,
-  docente: fallbackTitle,
+  admin: fallbackTitle || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.admin,
+  especialista:
+    fallbackTitle || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.especialista,
+  director: fallbackTitle || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.director,
+  docente: fallbackTitle || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.docente,
 });
 
 const buildDefaultRoleMap = (
@@ -116,20 +130,44 @@ export const useGestionEstrategicaTabsConfig = (
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          const legacyHeroTitle =
+          const rawLegacyHeroTitle =
             typeof data?.heroTitle === 'string' && data.heroTitle.trim()
-              ? data.heroTitle
-              : DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE;
+              ? data.heroTitle.trim()
+              : '';
           const remoteHeroTitles =
             data?.heroTitles && typeof data.heroTitles === 'object'
               ? (data.heroTitles as Record<string, unknown>)
               : null;
 
           const resolveRoleTitle = (targetRole: GestionEstrategicaHeroRole): string => {
-            const candidate = remoteHeroTitles?.[targetRole];
-            return typeof candidate === 'string' && candidate.trim()
-              ? candidate
-              : legacyHeroTitle;
+            const rawCandidate = remoteHeroTitles?.[targetRole];
+            const candidate =
+              typeof rawCandidate === 'string' && rawCandidate.trim()
+                ? rawCandidate.trim()
+                : '';
+
+            if (targetRole !== 'director') {
+              if (
+                candidate &&
+                candidate.toLowerCase() !== LEGACY_DIRECTOR_HERO_TITLE_NORMALIZED
+              ) {
+                return candidate;
+              }
+              if (
+                !candidate &&
+                rawLegacyHeroTitle &&
+                rawLegacyHeroTitle.toLowerCase() !== LEGACY_DIRECTOR_HERO_TITLE_NORMALIZED
+              ) {
+                return rawLegacyHeroTitle;
+              }
+              return DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES[targetRole];
+            }
+
+            return (
+              candidate ||
+              rawLegacyHeroTitle ||
+              DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES.director
+            );
           };
 
           setHeroTitles({
@@ -230,7 +268,10 @@ export const useGestionEstrategicaTabsConfig = (
     return () => unsub();
   }, []);
 
-  const heroTitle = heroTitles[role] || DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE;
+  const heroTitle =
+    heroTitles[role] ||
+    DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES[role] ||
+    DEFAULT_GESTION_ESTRATEGICA_HERO_TITLE;
   const paletteId = paletteIds[role] || DEFAULT_GESTION_ESTRATEGICA_PALETTE_ID;
   const customColor = customColors[role] || DEFAULT_CUSTOM_EVALUACIONES_COLOR;
 

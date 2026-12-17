@@ -411,7 +411,7 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     });
   });
 
-  it('no renderiza los switches de FODA y Árboles unificados tras activarse por defecto para todos los roles', async () => {
+  it('no renderiza los switches de FODA, Árboles ni Acción/Actividades/Cronograma tras activarse por defecto', async () => {
     window.localStorage.setItem(
       'eva_onboarding_gestion_estrategica_v1_admin_continuo',
       'true'
@@ -419,26 +419,8 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     openConfigTab();
 
     expect(screen.queryByRole('button', { name: /foda\/árboles/i })).not.toBeInTheDocument();
-  });
-
-  it('permite al DREP activar o desactivar Acción, Actividades y Cronograma por nivel y área para Director por campaña', async () => {
-    window.localStorage.setItem(
-      'eva_onboarding_gestion_estrategica_v1_admin_continuo',
-      'true'
-    );
-    openConfigTab();
-
-    const switchBtns = screen.getAllByRole('switch', {
-      name: /acción\/actividades\/cronograma:/i,
-    });
-    const switchBtn = switchBtns[0];
-    expect(switchBtn).toHaveAttribute('aria-checked', 'false');
-    expect(switchBtn).toHaveTextContent('Acción/Actividades/Cronograma: Por grado');
-
-    fireEvent.click(switchBtn);
-
-    await waitFor(() => {
-      expect(mockSaveAccionUnificadaDirectorCampana).toHaveBeenCalledWith('default', true);
-    });
+    expect(
+      screen.queryByRole('switch', { name: /acción\/actividades\/cronograma:/i })
+    ).not.toBeInTheDocument();
   });
 });

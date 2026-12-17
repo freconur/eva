@@ -123,11 +123,12 @@ const InspectorCambioPropuestoDock = dynamic(
 );
 import {
   applyFodaFieldChanges,
+  AREA_ACTION_ROW_PREFIX,
   AREA_FODA_ROW_PREFIX,
   AREA_NIVEL_ACTION_ROW_PREFIX,
   AREA_OBJETIVO_ROW_PREFIX,
+  buildAreaActionRowKey,
   buildAreaFodaRowKey,
-  buildAreaNivelActionRowKey,
   buildAreaObjetivoRowKey,
   buildCompactedRowsForSave,
   buildHitoColumnsWithVirtualMonths,
@@ -185,6 +186,9 @@ interface FodaEntry {
 }
 
 type HitoColumn = HitoColumnBase;
+
+const VERT_SNAP_STYLE: React.CSSProperties = { scrollSnapAlign: 'start none' };
+const HORIZ_SNAP_STYLE: React.CSSProperties = { scrollSnapAlign: 'none start' };
 
 interface HitoStat {
   puntaje: number;
@@ -624,6 +628,51 @@ const computeMetaPctFromCantidad = (
   return String(Math.min(100, Math.round((numVal / totalBase) * 100)));
 };
 
+const resolveProtectedMetaPctDisplay = (
+  cantidad: string | undefined,
+  storedPorcentaje: string | undefined,
+  effectiveDenominator: number
+): string => {
+  const trimmedCant = (cantidad ?? '').trim();
+  if (trimmedCant !== '' && effectiveDenominator > 0) {
+    const computed = computeMetaPctFromCantidad(trimmedCant, effectiveDenominator);
+    return computed ? `${computed}%` : '';
+  }
+  const trimmedPct = (storedPorcentaje ?? '').trim().replace(/%$/, '');
+  return trimmedPct ? `${trimmedPct}%` : '';
+};
+
+const renderProtectedMetaPctCell = ({
+  displayValue,
+  placeholder = '%',
+  ariaLabel,
+  bodyTintClass,
+  paddingClass = 'p-1',
+  dataFodaCell,
+}: {
+  displayValue: string;
+  placeholder?: string;
+  ariaLabel: string;
+  bodyTintClass: string;
+  paddingClass?: string;
+  dataFodaCell?: string;
+}) => (
+  <div className={`${paddingClass} flex items-center justify-center ${bodyTintClass}`}>
+    <input
+      type="text"
+      readOnly
+      tabIndex={-1}
+      aria-readonly="true"
+      data-foda-cell={dataFodaCell}
+      value={displayValue}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      title="Porcentaje protegido: se calcula automáticamente según la cantidad (N°)"
+      className="w-14 mx-auto block px-1 py-1 rounded-lg border border-slate-200/90 bg-slate-100/90 text-center text-xs font-bold text-slate-700 placeholder-slate-400 cursor-not-allowed select-none focus:outline-none"
+    />
+  </div>
+);
+
 const resolveDirectorStudentCounts = (
   row: MatrizFodaRow,
   rosterByGradoSeccion: Record<string, Record<string, number>>
@@ -703,6 +752,29 @@ const resolveDocenteStudentCounts = (
     rosterTotal,
     effectiveDenominator: rosterTotal > 0 ? rosterTotal : evaluados,
   };
+};
+
+const renderDocenteCountsBlock = (
+  row: MatrizFodaRow,
+  rosterByGradoSeccion: Record<string, Record<string, number>>,
+  extraClassName = ''
+) => {
+  const docCounts = resolveDocenteStudentCounts(row, rosterByGradoSeccion);
+  return (
+    <div
+      data-testid={`doc-sec-counts-${row.rowKey}`}
+      className={`flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600 ${extraClassName}`.trim()}
+    >
+      <span className="whitespace-nowrap">
+        Evaluados:{' '}
+        <strong className="font-bold text-slate-800">{docCounts.evaluados}</strong>
+      </span>
+      <span className="whitespace-nowrap">
+        Estudiantes:{' '}
+        <strong className="font-bold text-slate-800">{docCounts.rosterTotal}</strong>
+      </span>
+    </div>
+  );
 };
 
 const aggregateRosterSnapsByGradoSeccion = (
@@ -938,7 +1010,6 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     campanasHabilitadasParaDocente,
     indicadoresPorCampana,
     mesesVirtualesPorCampana = {},
-    accionUnificadaDirectorPorCampana = {},
     loading: loadingConfig,
   } = useGestionEstrategicaConfig();
 
@@ -1119,7 +1190,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const proySentinelRef = useRef<HTMLTableCellElement | null>(null);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const theadRef = useRef<HTMLTableSectionElement | null>(null);
+  const stickyGradoThRef = useRef<HTMLTableCellElement | null>(null);
   const [theadHeight, setTheadHeight] = useState<number>(0);
+  const [stickyLeftWidth, setStickyLeftWidth] = useState<number>(0);
   const [tableScrollHeight, setTableScrollHeight] = useState<number>(0);
 
   const [fodaValues, setFodaValues] = useState<Record<string, FodaEntry>>({});
@@ -1199,15 +1272,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   );
   const isUnifiedFodaDiagnostico = true;
   const isFodaPorArea = isTerritorialRole;
-  const isAccionUnificadaDirector = useMemo(
-    () =>
-      Boolean(
-        isDirectorRole &&
-          selectedCampana?.id &&
-          accionUnificadaDirectorPorCampana?.[selectedCampana.id]
-      ),
-    [isDirectorRole, selectedCampana?.id, accionUnificadaDirectorPorCampana]
-  );
+  const isAccionPorArea = !isDocente;
   const isObjetivoUnificadoGlobal = true;
   const isUnifiedMatrizCame = isTerritorialRole;
   const selectedCampanaVirtualMonthsRef = useRef<number[]>([]);
@@ -2625,7 +2690,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         prevRow.areaNombre !== row.areaNombre ||
         prevRow.nivelKey !== row.nivelKey;
       const showGrado =
-        showArea || !prevRow || prevRow.gradoLabel !== row.gradoLabel;
+        showAreaNivel || !prevRow || prevRow.gradoLabel !== row.gradoLabel;
 
       let areaSpan = 0;
       if (showArea) {
@@ -2654,6 +2719,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         for (let i = index; i < filteredRows.length; i++) {
           if (
             filteredRows[i].areaNombre === row.areaNombre &&
+            filteredRows[i].nivelKey === row.nivelKey &&
             filteredRows[i].gradoLabel === row.gradoLabel
           ) {
             gradoSpan++;
@@ -2715,6 +2781,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     subField: 'cantidad' | 'porcentaje',
     value: string
   ) => {
+    if (subField === 'porcentaje') return;
     let autoCalculatedPorcentaje: string | undefined;
     if (isDocente && subField === 'cantidad') {
       const targetRow = rows.find((r) => r.rowKey === rowKey);
@@ -2791,6 +2858,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     subField: 'cantidad' | 'porcentaje',
     value: string
   ) => {
+    if (subField === 'porcentaje') return;
     let autoCalculatedPorcentaje: string | undefined;
     if (!isDocente && subField === 'cantidad') {
       const targetRow = activeRows.find((r) => r.rowKey === rowKey);
@@ -3065,6 +3133,41 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     [activeRows, fodaValues]
   );
 
+  const resolveAreaActionEntry = useCallback(
+    (areaKey: string): FodaEntry => {
+      const areaDocKey = buildAreaActionRowKey(areaKey);
+      const areaEntry = fodaValues[areaDocKey];
+      const legacyNivelKeys = Object.keys(fodaValues).filter((key) =>
+        key.startsWith(`${AREA_NIVEL_ACTION_ROW_PREFIX}${areaKey}__`)
+      );
+      const legacyAreaRows = activeRows.filter((r) => r.areaKey === areaKey);
+      const pickField = (
+        field: 'accionEstrategica' | 'actividadesOperativas' | 'cronogramaResponsable'
+      ): string => {
+        if (areaEntry && areaEntry[field] !== undefined) return areaEntry[field] || '';
+        const nivelKey = legacyNivelKeys.find(
+          (k) => typeof fodaValues[k]?.[field] === 'string' && fodaValues[k]![field]!.trim() !== ''
+        );
+        if (nivelKey) return fodaValues[nivelKey]![field] || '';
+        const legacyRow = legacyAreaRows.find(
+          (r) =>
+            typeof fodaValues[r.rowKey]?.[field] === 'string' &&
+            fodaValues[r.rowKey]![field]!.trim() !== ''
+        );
+        if (legacyRow) return fodaValues[legacyRow.rowKey]![field] || '';
+        return '';
+      };
+      return {
+        ...EMPTY_FODA,
+        ...(areaEntry || {}),
+        accionEstrategica: pickField('accionEstrategica'),
+        actividadesOperativas: pickField('actividadesOperativas'),
+        cronogramaResponsable: pickField('cronogramaResponsable'),
+      };
+    },
+    [activeRows, fodaValues]
+  );
+
   const resolveGlobalObjetivoValue = useCallback((): string => {
     const globalEntry = fodaValues[GLOBAL_FODA_ROW_KEY];
     if (globalEntry && globalEntry.objetivo !== undefined) {
@@ -3126,16 +3229,31 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     const sourceHitos = overrideHitos || hitoColumns;
     const resolvedGlobalObjetivo = resolveGlobalObjetivoValue();
     const resolvedGlobalCame = resolveGlobalMatrizCameValue();
+    const exportRoleLabel = isDocente
+      ? 'Docente'
+      : isAdminRole
+        ? 'DREP'
+        : isEspecialista
+          ? 'Especialista UGEL'
+          : 'Director';
+    const exportInstitucion = isAdminRole
+      ? filterUgel === 'all'
+        ? 'DREP - Consolidado Regional'
+        : `DREP - ${activeUgelDisplayName}`
+      : isEspecialista
+        ? activeUgelDisplayName || currentUserData?.institucion
+        : currentUserData?.institucion;
     return {
       heroTitle,
-      institucion: isAdminRole ? 'DREP - Consolidado Regional' : currentUserData?.institucion,
+      roleLabel: exportRoleLabel,
+      institucion: exportInstitucion,
       campanaNombre: selectedCampana?.nombre || 'Campaña',
       year: effectiveYear,
       isDocente,
       isEspecialista: isTerritorialRole,
       unifiedFodaDiagnostico: isUnifiedFodaDiagnostico,
       unifiedFodaPorArea: isFodaPorArea,
-      unifiedAccionPorNivelArea: isAccionUnificadaDirector,
+      unifiedAccionPorArea: isAccionPorArea,
       unifiedObjetivoGlobal: isObjetivoUnificadoGlobal,
       unifiedObjetivoPorArea: isObjetivoUnificadoGlobal,
       unifiedIndicadorPorArea: true,
@@ -3151,12 +3269,17 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         const entry = fodaValues[row.rowKey] || EMPTY_FODA;
         const diagEntry = isUnifiedFodaDiagnostico ? unifiedDiagnosticoEntry : entry;
         const fodaAreaEntry = isFodaPorArea ? resolveAreaFodaEntry(row.areaKey) : diagEntry;
-        const actionEntry = isAccionUnificadaDirector
-          ? fodaValues[buildAreaNivelActionRowKey(row.areaKey, row.nivelKey)] || EMPTY_FODA
-          : entry;
+        const actionEntry = isAccionPorArea ? resolveAreaActionEntry(row.areaKey) : entry;
         const resolvedObjetivo = isObjetivoUnificadoGlobal
           ? resolvedGlobalObjetivo
           : entry.objetivo || '';
+        const docExportCounts =
+          isDocente && !row.isGradoPromedio
+            ? resolveDocenteStudentCounts(row, directorRosterByGradoSeccion)
+            : null;
+        const dirExportCounts = !isDocente
+          ? resolveDirectorStudentCounts(row, effectiveRosterByGradoSeccion)
+          : null;
         const rawLevels =
           row.nivelBreakdown && row.nivelBreakdown.length > 0
             ? row.nivelBreakdown
@@ -3181,9 +3304,27 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             ? `${row.gradoLabel}`
             : `${row.gradoLabel} ${row.seccion}`,
           gradoLabel: row.gradoLabel,
+          seccion: row.seccion,
+          evaluadosCount: docExportCounts
+            ? docExportCounts.evaluados
+            : dirExportCounts?.gradoEvaluadosTotal,
+          rosterTotalCount: docExportCounts
+            ? docExportCounts.rosterTotal
+            : dirExportCounts?.gradoRosterTotal,
           isGradoPromedio: row.isGradoPromedio,
           puntajeMaximo: row.puntajeMaximo,
-          seccionesData: row.seccionesData,
+          seccionesData: row.seccionesData?.map((secItem) => {
+            const secCounts = dirExportCounts?.bySeccion[secItem.seccion];
+            return {
+              ...secItem,
+              ...(secCounts
+                ? {
+                    evaluadosCount: secCounts.evaluados,
+                    rosterTotalCount: secCounts.rosterTotal,
+                  }
+                : {}),
+            };
+          }),
           objetivo: resolvedObjetivo,
           fortalezas: fodaAreaEntry.fortalezas || '',
           debilidades: fodaAreaEntry.debilidades || '',
@@ -3410,6 +3551,24 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         return matchedRow ? buildAreaFodaRowKey(matchedRow.areaKey) : rawRk;
       }
       if (
+        isAccionPorArea &&
+        (rootField === 'accionEstrategica' ||
+          rootField === 'actividadesOperativas' ||
+          rootField === 'cronogramaResponsable')
+      ) {
+        if (rawRk.startsWith(AREA_ACTION_ROW_PREFIX)) {
+          return rawRk;
+        }
+        if (rawRk.startsWith(AREA_NIVEL_ACTION_ROW_PREFIX)) {
+          const areaKeyFromLegacy = rawRk
+            .slice(AREA_NIVEL_ACTION_ROW_PREFIX.length)
+            .split('__')[0];
+          return areaKeyFromLegacy ? buildAreaActionRowKey(areaKeyFromLegacy) : rawRk;
+        }
+        const matchedRow = activeRows.find((r) => r.rowKey === rawRk);
+        return matchedRow ? buildAreaActionRowKey(matchedRow.areaKey) : rawRk;
+      }
+      if (
         isUnifiedFodaDiagnostico &&
         (rootField === 'fortalezas' ||
           rootField === 'oportunidades' ||
@@ -3422,7 +3581,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       }
       return rawRk;
     },
-    [activeRows, isFodaPorArea, isObjetivoUnificadoGlobal, isUnifiedFodaDiagnostico, isUnifiedMatrizCame]
+    [
+      activeRows,
+      isAccionPorArea,
+      isFodaPorArea,
+      isObjetivoUnificadoGlobal,
+      isUnifiedFodaDiagnostico,
+      isUnifiedMatrizCame,
+    ]
   );
 
   const inspectedCell = useMemo(() => {
@@ -3443,6 +3609,10 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       let catIdFromKey = '';
       if (rawRk.startsWith(AREA_OBJETIVO_ROW_PREFIX)) {
         catIdFromKey = rawRk.slice(AREA_OBJETIVO_ROW_PREFIX.length);
+      } else if (rawRk.startsWith(AREA_ACTION_ROW_PREFIX)) {
+        catIdFromKey = rawRk.slice(AREA_ACTION_ROW_PREFIX.length);
+      } else if (rawRk.startsWith(AREA_FODA_ROW_PREFIX)) {
+        catIdFromKey = rawRk.slice(AREA_FODA_ROW_PREFIX.length);
       } else if (rawRk.startsWith(AREA_NIVEL_ACTION_ROW_PREFIX)) {
         catIdFromKey = rawRk
           .slice(AREA_NIVEL_ACTION_ROW_PREFIX.length)
@@ -3812,8 +3982,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           r.seccion ? ` ${r.seccion}` : ''
         }`;
         rowLabelsMap[buildAreaFodaRowKey(r.areaKey)] = `FODA · ${r.areaNombre}`;
+        rowLabelsMap[buildAreaActionRowKey(r.areaKey)] = `Acción / Actividades / Cronograma · ${r.areaNombre}`;
         rowLabelsMap[buildAreaObjetivoRowKey(r.areaKey)] = `Objetivo único · ${r.areaNombre}`;
-        rowLabelsMap[buildAreaNivelActionRowKey(r.areaKey, r.nivelKey)] = `${r.areaNombre} (${r.nivelLabel})`;
       });
       const changes = computeFodaFieldDiffs(savedFodaValues, fodaValues, rowLabelsMap);
       if (changes.length === 0) {
@@ -4664,7 +4834,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   useIsomorphicLayoutEffect(() => {
     const el = theadRef.current;
     const scrollEl = tableScrollRef.current;
-    if (!el && !scrollEl) return;
+    const stickyEl = stickyGradoThRef.current;
+    if (!el && !scrollEl && !stickyEl) return;
 
     const updateHeight = () => {
       if (el) {
@@ -4682,6 +4853,16 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           setTableScrollHeight((prev) => (prev !== sh ? sh : prev));
         }
       }
+      if (stickyEl && scrollEl) {
+        const stickyRect = stickyEl.getBoundingClientRect?.();
+        const scrollRect = scrollEl.getBoundingClientRect?.();
+        if (stickyRect && scrollRect && stickyRect.width > 0) {
+          const rightOffset = Math.ceil(stickyRect.right - scrollRect.left);
+          if (rightOffset > 0) {
+            setStickyLeftWidth((prev) => (prev !== rightOffset ? rightOffset : prev));
+          }
+        }
+      }
     };
 
     updateHeight();
@@ -4692,6 +4873,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     });
     if (el) ro.observe(el);
     if (scrollEl) ro.observe(scrollEl);
+    if (stickyEl) ro.observe(stickyEl);
     return () => ro.disconnect();
   }, [
     loadingConfig,
@@ -4708,11 +4890,12 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     isFullscreen,
   ]);
 
-  // Asegurar que al cargar la matriz o cambiar de pestaña/filtro la primera fila inicie visible desde arriba
+  // Asegurar que al cargar la matriz o cambiar de pestaña/filtro la tabla inicie arriba y a la izquierda
   useEffect(() => {
     if (loadingConfig || loadingRows || pendingFocusTarget) return;
     if (tableScrollRef.current) {
       tableScrollRef.current.scrollTop = 0;
+      tableScrollRef.current.scrollLeft = 0;
     }
   }, [
     loadingConfig,
@@ -4776,11 +4959,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   )}
                 </div>
                 <p className="text-white/90 text-xs sm:text-sm mt-1 leading-relaxed max-w-4xl">
-                  {isEspecialista
-                    ? `${activeUgelDisplayName} · `
-                    : currentUserData?.institucion
-                      ? `${currentUserData.institucion} · `
-                      : ''}
+                  {isAdminRole
+                    ? `${filterUgel === 'all' ? 'DREP - Consolidado Regional' : `DREP - ${activeUgelDisplayName}`} · `
+                    : isEspecialista
+                      ? `${activeUgelDisplayName} · `
+                      : currentUserData?.institucion
+                        ? `${currentUserData.institucion} · `
+                        : ''}
                   {isDocente
                     ? 'Resultados de tus estudiantes evaluados y análisis estratégico por área, grado y sección.'
                     : isAdminRole
@@ -5167,11 +5352,6 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                         Diagnóstico unificado (toda la campaña)
                       </span>
                     )}
-                    {isAccionUnificadaDirector && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 font-bold border border-sky-200">
-                        Acción / Actividades / Cronograma por nivel y área
-                      </span>
-                    )}
                     {loadingProyeccionStages && (
                       <span
                         role="status"
@@ -5391,11 +5571,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   ref={tableScrollRef}
                   style={{
                     scrollPaddingTop: theadHeight > 0 ? `${theadHeight + 2}px` : undefined,
+                    scrollPaddingLeft: `${
+                      (stickyLeftWidth > 0 ? stickyLeftWidth : visProyeccion ? 562 : 362) + 2
+                    }px`,
                   }}
                   className={
                     isFullscreen
-                      ? `flex-1 overflow-auto ${theadHeight > 0 ? 'snap-y snap-proximity' : ''}`
-                      : `max-h-[75vh] overflow-auto ${theadHeight > 0 ? 'snap-y snap-proximity' : ''}`
+                      ? `flex-1 overflow-auto ${theadHeight > 0 ? 'snap-both snap-proximity' : 'snap-x snap-proximity'}`
+                      : `max-h-[75vh] overflow-auto ${theadHeight > 0 ? 'snap-both snap-proximity' : 'snap-x snap-proximity'}`
                   }
                 >
                   <table className={`w-full h-px border-collapse text-left ${tableMinWidthClass}`}>
@@ -5429,6 +5612,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 Indicadores
                               </th>
                               <th
+                                ref={stickyGradoThRef}
                                 rowSpan={topRowSpan}
                                 className={`sticky ${
                                   visProyeccion ? 'left-[450px]' : 'left-[250px]'
@@ -5439,6 +5623,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               {visEvalCierre && (
                                 <th
                                   colSpan={3}
+                                  style={HORIZ_SNAP_STYLE}
                                   className={`py-2 px-3 border-r border-b border-slate-200 text-center ${palette.evalHeaderTh}`}
                                 >
                                   Evaluación de cierre {effectiveYear}
@@ -5448,24 +5633,28 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 <>
                                   <th
                                     rowSpan={topRowSpan}
+                                    style={HORIZ_SNAP_STYLE}
                                     className={`py-3 px-3 border-r border-slate-200 ${palette.fodaFortalezasTh}`}
                                   >
                                     Fortalezas
                                   </th>
                                   <th
                                     rowSpan={topRowSpan}
+                                    style={HORIZ_SNAP_STYLE}
                                     className={`py-3 px-3 border-r border-slate-200 ${palette.fodaDebilidadesTh}`}
                                   >
                                     Debilidades
                                   </th>
                                   <th
                                     rowSpan={topRowSpan}
+                                    style={HORIZ_SNAP_STYLE}
                                     className={`py-3 px-3 border-r border-slate-200 ${palette.fodaAmenazasTh}`}
                                   >
                                     Amenazas
                                   </th>
                                   <th
                                     rowSpan={topRowSpan}
+                                    style={HORIZ_SNAP_STYLE}
                                     className={`py-3 px-3 border-r border-slate-200 ${palette.fodaOportunidadesTh}`}
                                   >
                                     Oportunidades
@@ -5475,6 +5664,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               {visArbolProblemas && (
                                 <th
                                   rowSpan={topRowSpan}
+                                  style={HORIZ_SNAP_STYLE}
                                   className={`py-3 px-3 border-r border-slate-200 text-center ${palette.arbolProblemasTh} min-w-[660px]`}
                                 >
                                   Árbol de Problemas
@@ -5483,6 +5673,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               {visArbolObjetivos && (
                                 <th
                                   rowSpan={topRowSpan}
+                                  style={HORIZ_SNAP_STYLE}
                                   className={`py-3 px-3 border-r border-slate-200 text-center ${palette.arbolObjetivosTh} min-w-[660px]`}
                                 >
                                   Árbol de Objetivos
@@ -5491,6 +5682,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               {visMatrizCame && (
                                 <th
                                   rowSpan={topRowSpan}
+                                  style={HORIZ_SNAP_STYLE}
                                   className={`py-3 px-3 border-r border-slate-200 text-center ${palette.matrizCameTh} min-w-[680px]`}
                                 >
                                   Matriz CAME Puente (Cruce FODA y Árboles)
@@ -5501,22 +5693,31 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                   <>
                                     <th
                                       rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
+                                      className={`py-2.5 px-2 border-r border-slate-200 text-center w-[7.5rem] min-w-[7.5rem] ${palette.proyHeaderTh}`}
+                                    >
+                                      Sección
+                                    </th>
+                                    <th
+                                      rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-2.5 px-3 border-r border-slate-200 text-center w-36 ${palette.proyHeaderTh} leading-snug`}
                                     >
                                       Proyección por institución y sección
                                     </th>
                                     <th
-                                      ref={proySentinelRef}
-                                      colSpan={Math.max(1, hitoColumns.length) * 2}
-                                      className={`py-2 px-3 border-r border-b border-slate-200 text-center ${palette.proyMetasHeaderTh}`}
-                                    >
-                                      Metas de nivel satisfactorio {effectiveYear}-{effectiveYear + 1}
-                                    </th>
-                                    <th
                                       rowSpan={topRowSpan}
-                                      className={`py-3 px-3 text-center w-32 ${palette.proyTendenciaTh}`}
+                                      style={HORIZ_SNAP_STYLE}
+                                      className={`py-3 px-3 border-r border-slate-200 text-center w-32 ${palette.proyTendenciaTh}`}
                                     >
                                       Tendencia / Gráfico
+                                    </th>
+                                    <th
+                                      ref={proySentinelRef}
+                                      colSpan={Math.max(1, hitoColumns.length) * 2}
+                                      className={`py-2 px-3 border-b border-slate-200 text-center ${palette.proyMetasHeaderTh}`}
+                                    >
+                                      Metas de nivel satisfactorio {effectiveYear}-{effectiveYear + 1}
                                     </th>
                                   </>
                                 ) : (
@@ -5524,6 +5725,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     {!isTerritorialRole && (
                                       <th
                                         rowSpan={topRowSpan}
+                                        style={HORIZ_SNAP_STYLE}
                                         className={`py-2.5 px-2 border-r border-slate-200 text-center w-[7.5rem] min-w-[7.5rem] ${palette.proyHeaderTh}`}
                                       >
                                         Sección
@@ -5531,11 +5733,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     )}
                                     <th
                                       rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-2.5 px-3 border-r border-slate-200 text-center w-44 ${palette.proyHeaderTh} leading-snug`}
                                     >
                                       {isTerritorialRole
                                         ? `Proyección por grado / ${isAdminRole && filterUgel === 'all' ? 'Regional' : 'UGEL'}`
                                         : 'Proyección por sección / institución'}
+                                    </th>
+                                    <th
+                                      rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
+                                      className={`py-3 px-3 border-r border-slate-200 text-center w-28 ${palette.proyTendenciaTh}`}
+                                    >
+                                      Tendencia / Gráfico
                                     </th>
                                     <th
                                       ref={proySentinelRef}
@@ -5546,24 +5756,21 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     </th>
                                     <th
                                       rowSpan={topRowSpan}
-                                      className={`py-3 px-3 border-r border-slate-200 text-center w-28 ${palette.proyTendenciaTh}`}
-                                    >
-                                      Tendencia / Gráfico
-                                    </th>
-                                    <th
-                                      rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-3 px-3 border-r border-slate-200 text-center min-w-[200px] ${palette.proyHeaderTh}`}
                                     >
                                       Acción estratégica
                                     </th>
                                     <th
                                       rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-3 px-3 border-r border-slate-200 text-center min-w-[200px] ${palette.proyHeaderTh}`}
                                     >
                                       Actividades operativas
                                     </th>
                                     <th
                                       rowSpan={topRowSpan}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-3 px-3 text-center min-w-[190px] ${palette.proyHeaderTh}`}
                                     >
                                       Cronograma / Responsable
@@ -5609,6 +5816,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                       key={`th-doc-hito-${hito.index}`}
                                       colSpan={2}
                                       data-stage-color-idx={hitoIdx}
+                                      style={HORIZ_SNAP_STYLE}
                                       className={`py-1.5 px-2 border-r border-b border-slate-200 text-center ${stageTheme.headerClass}`}
                                     >
                                       <div className="leading-tight whitespace-nowrap" title={fullTitle}>
@@ -5625,6 +5833,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               ) : (
                                 <th
                                   colSpan={2}
+                                  style={HORIZ_SNAP_STYLE}
                                   className={`py-1.5 px-2 border-r border-b border-slate-200 text-center ${getHitoStageColorTheme(0).headerClass}`}
                                 >
                                   Hito
@@ -5905,7 +6114,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                           data-testid={
                             areaIdx === 0 ? 'unified-diagnostico-single-row' : undefined
                           }
-                          className="align-top snap-start hover:bg-slate-50/50"
+                          style={VERT_SNAP_STYLE}
+                          className="align-top hover:bg-slate-50/50"
                         >
                           <td
                             className={`sticky left-0 z-20 py-3 px-3.5 border-r border-slate-200 text-xs text-slate-700 align-middle text-center w-[250px] min-w-[250px] max-w-[250px] shadow-[inset_-1px_0_0_0_#e2e8f0] ${palette.indicadoresTd}`}
@@ -5984,8 +6194,54 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                       const indicador = getIndicadorForRow(row.gradoCatKey, row.areaKey);
                       const hitosToRender =
                         hitoColumns.length > 0 ? hitoColumns : [{ index: 0, nombre: 'Hito' }];
-                      const proyColSpan = 1 + hitosToRender.length * 2;
-                      const proyGridCols = `9rem repeat(${hitosToRender.length}, 3.5rem 4rem)`;
+                      const proyMetasColSpan = hitosToRender.length * 2;
+                      const proyMetasGridCols = `repeat(${hitosToRender.length}, 3.5rem 4rem)`;
+                      const renderTendenciaTd = () => (
+                        <td
+                          className={`py-2.5 px-2.5 border-r border-slate-200 text-center align-middle ${palette.proyTendenciaTd}`}
+                        >
+                          <div className="flex flex-col items-center gap-1.5">
+                            {row.tendenciaDelta !== null ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
+                                  row.tendenciaDelta > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : row.tendenciaDelta < 0
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {row.tendenciaDelta > 0
+                                  ? `+${row.tendenciaDelta} ↗`
+                                  : row.tendenciaDelta < 0
+                                    ? `${row.tendenciaDelta} ↘`
+                                    : '0 →'}
+                              </span>
+                            ) : loadingProyeccionStages ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-block h-5 w-14 rounded-full bg-slate-200/90 animate-pulse"
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400">1 hito</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!isDocente && hasPendingProyeccionStages) {
+                                  await loadPendingProyeccionStages();
+                                }
+                                setChartRowKey(row.rowKey);
+                                setChartModalOpen(true);
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${palette.proyChartBtn} text-[11px] font-semibold transition-colors shadow-xs`}
+                            >
+                              <RiLineChartLine className="text-xs" />
+                              <span>Gráfico</span>
+                            </button>
+                          </div>
+                        </td>
+                      );
                       const shouldRenderFodaCells = isFodaPorArea
                         ? row.showArea
                         : !isUnifiedFodaDiagnostico || rowIndex === 0;
@@ -6028,7 +6284,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                       return (
                         <tr
                           key={row.rowKey}
-                          className={`align-top snap-start ${
+                          style={VERT_SNAP_STYLE}
+                          className={`align-top ${
                             row.isGradoPromedio
                               ? 'bg-indigo-50/30 hover:bg-indigo-50/50'
                               : 'hover:bg-slate-50/50'
@@ -6171,64 +6428,54 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                           </td>
                         )}
 
-                        <td
-                          className={`sticky ${
-                            visProyeccion ? 'left-[450px]' : 'left-[250px]'
-                          } z-20 py-3 px-2.5 border-r border-slate-200 text-center font-extrabold text-slate-800 ${
-                            row.isGradoPromedio ? 'bg-indigo-50' : palette.gradoTd
-                          } align-middle w-[112px] min-w-[112px] max-w-[112px] shadow-[inset_-1px_0_0_0_#e2e8f0,2px_0_6px_-2px_rgba(15,23,42,0.12)]`}
-                        >
-                          <div
-                            className="sticky"
-                            style={{ top: theadHeight > 0 ? `${theadHeight + 12}px` : '0px' }}
+                        {(!useDocenteProy || row.showGrado) && (
+                          <td
+                            rowSpan={
+                              useDocenteProy && row.gradoSpan > 1
+                                ? row.gradoSpan
+                                : undefined
+                            }
+                            className={`sticky ${
+                              visProyeccion ? 'left-[450px]' : 'left-[250px]'
+                            } z-20 py-3 px-2.5 border-r border-slate-200 text-center font-extrabold text-slate-800 ${
+                              row.isGradoPromedio ? 'bg-indigo-50' : palette.gradoTd
+                            } align-middle w-[112px] min-w-[112px] max-w-[112px] shadow-[inset_-1px_0_0_0_#e2e8f0,2px_0_6px_-2px_rgba(15,23,42,0.12)]`}
                           >
-                            <div className="text-sm">
-                              {row.isGradoPromedio || !row.seccion
-                                ? `${row.gradoLabel}`
-                                : `${row.gradoLabel} ${row.seccion}`}
-                            </div>
-                            {isDocente && !row.isGradoPromedio && (() => {
-                              const docCounts = resolveDocenteStudentCounts(
-                                row,
-                                directorRosterByGradoSeccion
-                              );
-                              return (
-                                <div
-                                  data-testid={`doc-sec-counts-${row.rowKey}`}
-                                  className="mt-1.5 flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
-                                >
-                                  <span className="whitespace-nowrap">
-                                    Evaluados:{' '}
-                                    <strong className="font-bold text-slate-800">
-                                      {docCounts.evaluados}
-                                    </strong>
-                                  </span>
-                                  <span className="whitespace-nowrap">
-                                    Estudiantes:{' '}
-                                    <strong className="font-bold text-slate-800">
-                                      {docCounts.rosterTotal}
-                                    </strong>
-                                  </span>
-                                </div>
-                              );
-                            })()}
-                            {row.isGradoPromedio && (
-                              <div className="mt-1">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wide ${palette.gradoBadge}`}
-                                >
-                                  Promedio
-                                </span>
+                            <div
+                              className="sticky"
+                              style={{ top: theadHeight > 0 ? `${theadHeight + 12}px` : '0px' }}
+                            >
+                              <div className="text-sm">
+                                {useDocenteProy || row.isGradoPromedio || !row.seccion
+                                  ? `${row.gradoLabel}`
+                                  : `${row.gradoLabel} ${row.seccion}`}
                               </div>
-                            )}
-                            {row.puntajeMaximo !== null &&
-                              row.puntajeMaximo !== undefined && (
-                                <div className="mt-1.5 inline-block px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
-                                  Máx: {row.puntajeMaximo}
+                              {isDocente &&
+                                !useDocenteProy &&
+                                !row.isGradoPromedio &&
+                                renderDocenteCountsBlock(
+                                  row,
+                                  directorRosterByGradoSeccion,
+                                  'mt-1.5'
+                                )}
+                              {row.isGradoPromedio && (
+                                <div className="mt-1">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wide ${palette.gradoBadge}`}
+                                  >
+                                    Promedio
+                                  </span>
                                 </div>
                               )}
-                          </div>
-                        </td>
+                              {row.puntajeMaximo !== null &&
+                                row.puntajeMaximo !== undefined && (
+                                  <div className="mt-1.5 inline-block px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
+                                    Máx: {row.puntajeMaximo}
+                                  </div>
+                                )}
+                            </div>
+                          </td>
+                        )}
 
                         {visEvalCierre && (
                           <td colSpan={3} className="p-0 h-px border-r border-slate-200 align-top">
@@ -6310,21 +6557,52 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                           })()}
 
                         {visProyeccion &&
-                          (useDocenteProy ? (
+                          (useDocenteProy ? (() => {
+                            const docCounts = resolveDocenteStudentCounts(
+                              row,
+                              directorRosterByGradoSeccion
+                            );
+                            return (
                             <>
                               <td
-                                colSpan={proyColSpan}
-                                className="p-0 h-px border-r border-slate-200 align-top"
+                                className={`w-[7.5rem] min-w-[7.5rem] border-r border-slate-200 px-2 py-2 text-center align-middle ${palette.proyYear1Bg}`}
+                              >
+                                <div className="flex flex-col items-center justify-center gap-1">
+                                  <span className="font-extrabold text-xs text-slate-900">
+                                    {row.seccion || '—'}
+                                  </span>
+                                  {renderDocenteCountsBlock(
+                                    row,
+                                    directorRosterByGradoSeccion
+                                  )}
+                                </div>
+                              </td>
+                              <td className="w-36 min-w-[9rem] p-0 h-px border-r border-slate-200 align-top">
+                                <div className="flex flex-col h-full divide-y divide-slate-200">
+                                  <div
+                                    className={`h-10 shrink-0 px-3 font-bold text-slate-800 text-xs flex items-center ${palette.proyYear1Bg}`}
+                                  >
+                                    {effectiveYear}
+                                  </div>
+                                  <div
+                                    className={`h-11 shrink-0 px-3 font-bold ${palette.proyYear2Text} text-xs flex items-center ${palette.proyYear2Bg}`}
+                                  >
+                                    {effectiveYear + 1}
+                                  </div>
+                                  <div className={`flex-1 ${palette.proyActividadesBg}`} />
+                                </div>
+                              </td>
+                              {renderTendenciaTd()}
+                              <td
+                                colSpan={proyMetasColSpan}
+                                className="p-0 h-px align-top"
                               >
                                 <div className="flex flex-col h-full divide-y divide-slate-200">
                                   {/* Fila año vigente */}
                                   <div
-                                    className="grid divide-x divide-slate-200 shrink-0"
-                                    style={{ gridTemplateColumns: proyGridCols }}
+                                    className="h-10 grid divide-x divide-slate-200 shrink-0"
+                                    style={{ gridTemplateColumns: proyMetasGridCols }}
                                   >
-                                    <div className={`py-2 px-3 font-bold text-slate-800 text-xs flex items-center ${palette.proyYear1Bg}`}>
-                                      {effectiveYear}
-                                    </div>
                                     {hitosToRender.map((hito, hitoIdx) => {
                                       const stat = row.hitos[hito.index];
                                       const stageTheme = getHitoStageColorTheme(hitoIdx);
@@ -6345,18 +6623,20 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
                                   {/* Fila próximo año (metas) */}
                                   <div
-                                    className="grid divide-x divide-slate-200 shrink-0"
-                                    style={{ gridTemplateColumns: proyGridCols }}
+                                    className="h-11 grid divide-x divide-slate-200 shrink-0"
+                                    style={{ gridTemplateColumns: proyMetasGridCols }}
                                   >
-                                    <div className={`py-2 px-3 font-bold ${palette.proyYear2Text} text-xs flex items-center ${palette.proyYear2Bg}`}>
-                                      {effectiveYear + 1}
-                                    </div>
                                     {hitosToRender.map((hito, hitoIdx) => {
                                       const meta = entry.metasProximoAnio?.[hito.index] || {
                                         cantidad: '',
                                         porcentaje: '',
                                       };
                                       const stageTheme = getHitoStageColorTheme(hitoIdx);
+                                      const protectedPctDisplay = resolveProtectedMetaPctDisplay(
+                                        meta.cantidad,
+                                        meta.porcentaje,
+                                        docCounts.effectiveDenominator
+                                      );
                                       return (
                                         <React.Fragment
                                           key={`doc-y2-${row.rowKey}-${hito.index}`}
@@ -6379,32 +6659,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                               className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
                                             />
                                           </div>
-                                          <div className={`p-1.5 flex items-center justify-center ${stageTheme.bodyTintClass}`}>
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              max={100}
-                                              value={meta.porcentaje ?? ''}
-                                              onChange={(e) =>
-                                                handleMetaProximoAnioChange(
-                                                  row.rowKey,
-                                                  hito.index,
-                                                  'porcentaje',
-                                                  e.target.value
-                                                )
-                                              }
-                                              placeholder="%"
-                                              aria-label={`Meta % ${effectiveYear + 1} ${hito.nombre} ${row.areaNombre} ${row.gradoLabel} ${row.seccion}`}
-                                              className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
-                                            />
-                                          </div>
+                                          {renderProtectedMetaPctCell({
+                                            displayValue: protectedPctDisplay,
+                                            ariaLabel: `Meta % ${effectiveYear + 1} ${hito.nombre} ${row.areaNombre} ${row.gradoLabel} ${row.seccion}`,
+                                            bodyTintClass: stageTheme.bodyTintClass,
+                                            paddingClass: 'p-1.5',
+                                          })}
                                         </React.Fragment>
                                       );
                                     })}
                                   </div>
 
                                   {/* Actividades a implementar */}
-                                  <div className={`flex-1 flex flex-col p-2.5 ${palette.proyActividadesBg}`}>
+                                  <div className={`flex-1 flex flex-col p-2.5 min-w-[240px] ${palette.proyActividadesBg}`}>
                                     <label
                                       htmlFor={`act-${row.rowKey}`}
                                       className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-700 mb-1.5 shrink-0"
@@ -6427,48 +6694,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                   </div>
                                 </div>
                               </td>
-
-                              <td className={`py-2.5 px-2.5 text-center align-middle ${palette.proyTendenciaTd}`}>
-                                <div className="flex flex-col items-center gap-1.5">
-                                  {row.tendenciaDelta !== null ? (
-                                    <span
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
-                                        row.tendenciaDelta > 0
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                          : row.tendenciaDelta < 0
-                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                                      }`}
-                                    >
-                                      {row.tendenciaDelta > 0
-                                        ? `+${row.tendenciaDelta} ↗`
-                                        : row.tendenciaDelta < 0
-                                          ? `${row.tendenciaDelta} ↘`
-                                          : '0 →'}
-                                    </span>
-                                  ) : loadingProyeccionStages ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="inline-block h-5 w-14 rounded-full bg-slate-200/90 animate-pulse"
-                                    />
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400">1 hito</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setChartRowKey(row.rowKey);
-                                      setChartModalOpen(true);
-                                    }}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${palette.proyChartBtn} text-[11px] font-semibold transition-colors shadow-xs`}
-                                  >
-                                    <RiLineChartLine className="text-xs" />
-                                    <span>Gráfico</span>
-                                  </button>
-                                </div>
-                              </td>
                             </>
-                          ) : (
+                            );
+                          })() : (
                             <>
                               {(() => {
                                 const seccionesList = row.seccionesData || [];
@@ -6479,51 +6707,66 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                   Number.isFinite(gradoNumMatch) && gradoNumMatch > 0 && gradoNumMatch < 6
                                     ? ` (${gradoNumMatch + 1}°)`
                                     : '';
-                                const dirProyColSpan =
-                                  (showSeccionSubcol ? 2 : 1) + hitosToRender.length * 2;
-                                const dirRowGridCols = `11rem repeat(${hitosToRender.length}, 3.5rem 4rem)`;
-                                const secGridColClass = 'grid-cols-[7.5rem_1fr]';
+                                const dirProyLeftColSpan = showSeccionSubcol ? 2 : 1;
+                                const secGridColClass = 'grid-cols-[7.5rem_11rem]';
                                 const directorCounts = resolveDirectorStudentCounts(
                                   row,
                                   effectiveRosterByGradoSeccion
                                 );
                                 const showEstudiantesInSection =
                                   isDirectorRole || territorialRosterBuckets.length > 0;
+                                const consolidatedY1MinH = showSeccionSubcol
+                                  ? 'min-h-[2.5rem]'
+                                  : 'min-h-[3.5rem]';
 
-                                const consolidatedGradeBlock = (
+                                const consolidatedLabelBlock = (
                                   <div className="flex-1 flex flex-col divide-y divide-slate-200">
                                     <div
-                                      className={`flex-1 grid divide-x divide-slate-200 ${palette.proyYear2Bg}`}
-                                      style={{ gridTemplateColumns: dirRowGridCols }}
+                                      className={`flex-1 ${consolidatedY1MinH} py-2 px-2.5 font-extrabold text-slate-800 text-[11px] flex flex-col justify-center gap-0.5 ${palette.proyYear2Bg}`}
                                     >
-                                      <div className="py-2 px-2.5 font-extrabold text-slate-800 text-[11px] flex flex-col justify-center gap-0.5">
-                                        <span>
-                                          {isTerritorialRole
-                                            ? `${territorioShortLabel} ${effectiveYear} (${row.gradoLabel})`
-                                            : `Institución al ${effectiveYear} (${row.gradoLabel})`}
-                                        </span>
-                                        {!showSeccionSubcol && (
-                                          <div
-                                            data-testid={`dir-sec-counts-${row.rowKey}-Proy`}
-                                            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-medium text-slate-600"
-                                          >
+                                      <span>
+                                        {isTerritorialRole
+                                          ? `${territorioShortLabel} ${effectiveYear} (${row.gradoLabel})`
+                                          : `Institución al ${effectiveYear} (${row.gradoLabel})`}
+                                      </span>
+                                      {!showSeccionSubcol && (
+                                        <div
+                                          data-testid={`dir-sec-counts-${row.rowKey}-Proy`}
+                                          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-medium text-slate-600"
+                                        >
+                                          <span className="whitespace-nowrap">
+                                            Evaluados:{' '}
+                                            <strong className="font-bold text-slate-800">
+                                              {directorCounts?.gradoEvaluadosTotal ?? 0}
+                                            </strong>
+                                          </span>
+                                          {showEstudiantesInSection && (
                                             <span className="whitespace-nowrap">
-                                              Evaluados:{' '}
+                                              Estudiantes:{' '}
                                               <strong className="font-bold text-slate-800">
-                                                {directorCounts?.gradoEvaluadosTotal ?? 0}
+                                                {directorCounts?.gradoRosterTotal ?? 0}
                                               </strong>
                                             </span>
-                                            {showEstudiantesInSection && (
-                                              <span className="whitespace-nowrap">
-                                                Estudiantes:{' '}
-                                                <strong className="font-bold text-slate-800">
-                                                  {directorCounts?.gradoRosterTotal ?? 0}
-                                                </strong>
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div
+                                      className={`flex-1 min-h-[2.75rem] py-1.5 px-2.5 font-extrabold ${palette.proyYear2Text} ${palette.proyYear2Bg} text-[11px] flex items-center`}
+                                    >
+                                      {isTerritorialRole
+                                        ? `${territorioShortLabel} ${effectiveYear + 1}${nextGradoSuffix}`
+                                        : `Institución al ${effectiveYear + 1}${nextGradoSuffix}`}
+                                    </div>
+                                  </div>
+                                );
+
+                                const consolidatedMetasBlock = (
+                                  <div className="flex-1 flex flex-col divide-y divide-slate-200">
+                                    <div
+                                      className={`flex-1 ${consolidatedY1MinH} grid divide-x divide-slate-200 ${palette.proyYear2Bg}`}
+                                      style={{ gridTemplateColumns: proyMetasGridCols }}
+                                    >
                                       {hitosToRender.map((hito, hitoIdx) => {
                                         const stat = row.hitos[hito.index];
                                         const stageTheme = getHitoStageColorTheme(hitoIdx);
@@ -6560,14 +6803,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                       })}
                                     </div>
                                     <div
-                                      className="flex-1 grid divide-x divide-slate-200"
-                                      style={{ gridTemplateColumns: dirRowGridCols }}
+                                      className="flex-1 min-h-[2.75rem] grid divide-x divide-slate-200"
+                                      style={{ gridTemplateColumns: proyMetasGridCols }}
                                     >
-                                      <div className={`py-1.5 px-2.5 font-extrabold ${palette.proyYear2Text} ${palette.proyYear2Bg} text-[11px] flex items-center`}>
-                                        {isTerritorialRole
-                                          ? `${territorioShortLabel} ${effectiveYear + 1}${nextGradoSuffix}`
-                                          : `Institución al ${effectiveYear + 1}${nextGradoSuffix}`}
-                                      </div>
                                       {hitosToRender.map((hito, hitoIdx) => {
                                         const instMeta =
                                           entry.metasDirectorPorSeccion?.['__INSTITUCIONAL__']?.[
@@ -6616,27 +6854,17 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                 className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
                                               />
                                             </div>
-                                            <div className={`p-1 flex items-center justify-center ${stageTheme.bodyTintClass}`}>
-                                              <input
-                                                type="number"
-                                                min={0}
-                                                max={100}
-                                                data-foda-cell={`${row.rowKey}::metasDirectorPorSeccion.__INSTITUCIONAL__.${hito.index}.porcentaje`}
-                                                value={instMeta.porcentaje ?? ''}
-                                                onChange={(e) =>
-                                                  handleMetaDirectorSeccionChange(
-                                                    row.rowKey,
-                                                    '__INSTITUCIONAL__',
-                                                    hito.index,
-                                                    'porcentaje',
-                                                    e.target.value
-                                                  )
-                                                }
-                                                placeholder={autoSumPct || '%'}
-                                                aria-label={`Meta % Institucional ${effectiveYear + 1} ${row.gradoLabel} ${hito.nombre}`}
-                                                className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
-                                              />
-                                            </div>
+                                            {renderProtectedMetaPctCell({
+                                              displayValue: resolveProtectedMetaPctDisplay(
+                                                instMeta.cantidad,
+                                                instMeta.porcentaje,
+                                                directorCounts?.gradoEffectiveDenominator ?? 0
+                                              ),
+                                              placeholder: autoSumPct ? `${autoSumPct}%` : '%',
+                                              ariaLabel: `Meta % Institucional ${effectiveYear + 1} ${row.gradoLabel} ${hito.nombre}`,
+                                              bodyTintClass: stageTheme.bodyTintClass,
+                                              dataFodaCell: `${row.rowKey}::metasDirectorPorSeccion.__INSTITUCIONAL__.${hito.index}.porcentaje`,
+                                            })}
                                           </React.Fragment>
                                         );
                                       })}
@@ -6645,53 +6873,113 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 );
 
                                 return (
-                                  <td
-                                    colSpan={dirProyColSpan}
-                                    className="p-0 h-px border-r border-slate-200 align-top"
-                                  >
-                                    <div className="flex flex-col h-full divide-y divide-slate-200">
-                                      {seccionesToRender.map((secItem) => {
-                                        const secCounts = directorCounts?.bySeccion[secItem.seccion];
-                                        return (
-                                        <div
-                                          key={`dir-sec-${row.rowKey}-${secItem.seccion}`}
-                                          className={`flex-1 grid ${secGridColClass} divide-x divide-slate-200`}
-                                        >
-                                          <div
-                                            className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear1Bg}`}
-                                          >
-                                            <span className="font-extrabold text-xs text-slate-900">
-                                              {secItem.seccion}
-                                            </span>
+                                  <>
+                                    <td
+                                      colSpan={dirProyLeftColSpan}
+                                      className="p-0 h-px border-r border-slate-200 align-top"
+                                    >
+                                      <div className="flex flex-col h-full divide-y divide-slate-200">
+                                        {seccionesToRender.map((secItem) => {
+                                          const secCounts = directorCounts?.bySeccion[secItem.seccion];
+                                          return (
                                             <div
-                                              data-testid={`dir-sec-counts-${row.rowKey}-${secItem.seccion}`}
-                                              className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                              key={`dir-sec-left-${row.rowKey}-${secItem.seccion}`}
+                                              className={`flex-1 grid ${secGridColClass} divide-x divide-slate-200`}
                                             >
-                                              <span className="whitespace-nowrap">
-                                                Evaluados:{' '}
-                                                <strong className="font-bold text-slate-800">
-                                                  {secCounts?.evaluados ?? 0}
-                                                </strong>
+                                              <div
+                                                className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear1Bg}`}
+                                              >
+                                                <span className="font-extrabold text-xs text-slate-900">
+                                                  {secItem.seccion}
+                                                </span>
+                                                <div
+                                                  data-testid={`dir-sec-counts-${row.rowKey}-${secItem.seccion}`}
+                                                  className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                                >
+                                                  <span className="whitespace-nowrap">
+                                                    Evaluados:{' '}
+                                                    <strong className="font-bold text-slate-800">
+                                                      {secCounts?.evaluados ?? 0}
+                                                    </strong>
+                                                  </span>
+                                                  {showEstudiantesInSection && (
+                                                    <span className="whitespace-nowrap">
+                                                      Estudiantes:{' '}
+                                                      <strong className="font-bold text-slate-800">
+                                                        {secCounts?.rosterTotal ?? 0}
+                                                      </strong>
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                              <div className="flex flex-col h-full divide-y divide-slate-200">
+                                                <div
+                                                  className={`flex-1 min-h-[2.5rem] py-2 px-2.5 font-bold text-slate-800 text-xs flex items-center ${palette.proyYear1Bg}`}
+                                                >
+                                                  {effectiveYear} ({row.gradoLabel})
+                                                </div>
+                                                <div
+                                                  className={`flex-1 min-h-[2.75rem] py-1.5 px-2.5 font-bold ${palette.proyYear2Text} text-xs flex items-center ${palette.proyYear2Bg}`}
+                                                >
+                                                  {effectiveYear + 1}{nextGradoSuffix}
+                                                </div>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+
+                                        {showSeccionSubcol ? (
+                                          <div className={`flex-1 grid ${secGridColClass} divide-x divide-slate-200`}>
+                                            <div
+                                              className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear2Bg}`}
+                                              title="Proyección consolidada institucional del grado"
+                                            >
+                                              <span className="font-extrabold text-xs underline text-slate-900">
+                                                Proy.
                                               </span>
-                                              {showEstudiantesInSection && (
+                                              <div
+                                                data-testid={`dir-sec-counts-${row.rowKey}-Proy`}
+                                                className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
+                                              >
                                                 <span className="whitespace-nowrap">
-                                                  Estudiantes:{' '}
+                                                  Evaluados:{' '}
                                                   <strong className="font-bold text-slate-800">
-                                                    {secCounts?.rosterTotal ?? 0}
+                                                    {directorCounts?.gradoEvaluadosTotal ?? 0}
                                                   </strong>
                                                 </span>
-                                              )}
+                                                {showEstudiantesInSection && (
+                                                  <span className="whitespace-nowrap">
+                                                    Estudiantes:{' '}
+                                                    <strong className="font-bold text-slate-800">
+                                                      {directorCounts?.gradoRosterTotal ?? 0}
+                                                    </strong>
+                                                  </span>
+                                                )}
+                                              </div>
                                             </div>
+                                            {consolidatedLabelBlock}
                                           </div>
-                                          <div className="flex flex-col h-full divide-y divide-slate-200">
+                                        ) : (
+                                          consolidatedLabelBlock
+                                        )}
+                                      </div>
+                                    </td>
+                                    {renderTendenciaTd()}
+                                    <td
+                                      colSpan={proyMetasColSpan}
+                                      className="p-0 h-px border-r border-slate-200 align-top"
+                                    >
+                                      <div className="flex flex-col h-full divide-y divide-slate-200">
+                                        {seccionesToRender.map((secItem) => (
+                                          <div
+                                            key={`dir-sec-metas-${row.rowKey}-${secItem.seccion}`}
+                                            className="flex-1 flex flex-col divide-y divide-slate-200"
+                                          >
                                             {/* Año vigente (resultados reales por sección) */}
                                             <div
-                                              className="flex-1 grid divide-x divide-slate-200"
-                                              style={{ gridTemplateColumns: dirRowGridCols }}
+                                              className="flex-1 min-h-[2.5rem] grid divide-x divide-slate-200"
+                                              style={{ gridTemplateColumns: proyMetasGridCols }}
                                             >
-                                              <div className={`py-2 px-2.5 font-bold text-slate-800 text-xs flex items-center ${palette.proyYear1Bg}`}>
-                                                {effectiveYear} ({row.gradoLabel})
-                                              </div>
                                               {hitosToRender.map((hito, hitoIdx) => {
                                                 const stat = secItem.hitos[hito.index];
                                                 const stageTheme = getHitoStageColorTheme(hitoIdx);
@@ -6730,12 +7018,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
                                             {/* Próximo año (metas editables por sección) */}
                                             <div
-                                              className="flex-1 grid divide-x divide-slate-200"
-                                              style={{ gridTemplateColumns: dirRowGridCols }}
+                                              className="flex-1 min-h-[2.75rem] grid divide-x divide-slate-200"
+                                              style={{ gridTemplateColumns: proyMetasGridCols }}
                                             >
-                                              <div className={`py-1.5 px-2.5 font-bold ${palette.proyYear2Text} text-xs flex items-center ${palette.proyYear2Bg}`}>
-                                                {effectiveYear + 1}{nextGradoSuffix}
-                                              </div>
                                               {hitosToRender.map((hito, hitoIdx) => {
                                                 const secMeta =
                                                   entry.metasDirectorPorSeccion?.[secItem.seccion]?.[
@@ -6766,135 +7051,48 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                         className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
                                                       />
                                                     </div>
-                                                    <div className={`p-1 flex items-center justify-center ${stageTheme.bodyTintClass}`}>
-                                                      <input
-                                                        type="number"
-                                                        min={0}
-                                                        max={100}
-                                                        data-foda-cell={`${row.rowKey}::metasDirectorPorSeccion.${secItem.seccion}.${hito.index}.porcentaje`}
-                                                        value={secMeta.porcentaje ?? ''}
-                                                        onChange={(e) =>
-                                                          handleMetaDirectorSeccionChange(
-                                                            row.rowKey,
-                                                            secItem.seccion,
-                                                            hito.index,
-                                                            'porcentaje',
-                                                            e.target.value
-                                                          )
-                                                        }
-                                                        placeholder="%"
-                                                        aria-label={`Meta % ${effectiveYear + 1} ${row.gradoLabel} ${secItem.seccion} ${hito.nombre}`}
-                                                        className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
-                                                      />
-                                                    </div>
+                                                    {renderProtectedMetaPctCell({
+                                                      displayValue: resolveProtectedMetaPctDisplay(
+                                                        secMeta.cantidad,
+                                                        secMeta.porcentaje,
+                                                        directorCounts?.bySeccion[secItem.seccion]
+                                                          ?.effectiveDenominator ?? 0
+                                                      ),
+                                                      ariaLabel: `Meta % ${effectiveYear + 1} ${row.gradoLabel} ${secItem.seccion} ${hito.nombre}`,
+                                                      bodyTintClass: stageTheme.bodyTintClass,
+                                                      dataFodaCell: `${row.rowKey}::metasDirectorPorSeccion.${secItem.seccion}.${hito.index}.porcentaje`,
+                                                    })}
                                                   </React.Fragment>
                                                 );
                                               })}
                                             </div>
                                           </div>
-                                        </div>
-                                        );
-                                      })}
+                                        ))}
 
-                                      {/* Fila Proy. (Institucional con columna Proy. o consolidado por grado para Especialista/DREP) */}
-                                      {showSeccionSubcol ? (
-                                        <div className={`flex-1 grid ${secGridColClass} divide-x divide-slate-200`}>
-                                          <div
-                                            className={`flex flex-col items-center justify-center gap-1 px-2 py-2 text-center ${palette.proyYear2Bg}`}
-                                            title="Proyección consolidada institucional del grado"
-                                          >
-                                            <span className="font-extrabold text-xs underline text-slate-900">
-                                              Proy.
-                                            </span>
-                                            <div
-                                              data-testid={`dir-sec-counts-${row.rowKey}-Proy`}
-                                              className="flex flex-col items-center gap-0.5 text-[11px] leading-tight font-medium text-slate-600"
-                                            >
-                                              <span className="whitespace-nowrap">
-                                                Evaluados:{' '}
-                                                <strong className="font-bold text-slate-800">
-                                                  {directorCounts?.gradoEvaluadosTotal ?? 0}
-                                                </strong>
-                                              </span>
-                                              {showEstudiantesInSection && (
-                                                <span className="whitespace-nowrap">
-                                                  Estudiantes:{' '}
-                                                  <strong className="font-bold text-slate-800">
-                                                    {directorCounts?.gradoRosterTotal ?? 0}
-                                                  </strong>
-                                                </span>
-                                              )}
-                                            </div>
-                                          </div>
-                                          {consolidatedGradeBlock}
-                                        </div>
-                                      ) : (
-                                        consolidatedGradeBlock
-                                      )}
-                                    </div>
-                                  </td>
+                                        {consolidatedMetasBlock}
+                                      </div>
+                                    </td>
+                                  </>
                                 );
                               })()}
 
-                              <td className={`py-2.5 px-2.5 border-r border-slate-200 text-center align-middle ${palette.proyTendenciaTd}`}>
-                                <div className="flex flex-col items-center gap-1.5">
-                                  {row.tendenciaDelta !== null ? (
-                                    <span
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
-                                        row.tendenciaDelta > 0
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                          : row.tendenciaDelta < 0
-                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                                      }`}
-                                    >
-                                      {row.tendenciaDelta > 0
-                                        ? `+${row.tendenciaDelta} ↗`
-                                        : row.tendenciaDelta < 0
-                                          ? `${row.tendenciaDelta} ↘`
-                                          : '0 →'}
-                                    </span>
-                                  ) : loadingProyeccionStages ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="inline-block h-5 w-14 rounded-full bg-slate-200/90 animate-pulse"
-                                    />
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400">1 hito</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      if (!isDocente && hasPendingProyeccionStages) {
-                                        await loadPendingProyeccionStages();
-                                      }
-                                      setChartRowKey(row.rowKey);
-                                      setChartModalOpen(true);
-                                    }}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${palette.proyChartBtn} text-[11px] font-semibold transition-colors shadow-xs`}
-                                  >
-                                    <RiLineChartLine className="text-xs" />
-                                    <span>Gráfico</span>
-                                  </button>
-                                </div>
-                              </td>
-
-                              {(!isAccionUnificadaDirector || row.showAreaNivel) &&
+                              {(!isAccionPorArea || row.showArea) &&
                                 (() => {
-                                  const actionSpan = isAccionUnificadaDirector
-                                    ? row.areaNivelSpan
-                                    : undefined;
+                                  const actionSpan =
+                                    isAccionPorArea && row.areaSpan > 1
+                                      ? row.areaSpan
+                                      : undefined;
                                   const isMergedAction = Boolean(
-                                    isAccionUnificadaDirector && actionSpan && actionSpan > 1
+                                    isAccionPorArea && actionSpan && actionSpan > 1
                                   );
-                                  const actionTargetKey = isAccionUnificadaDirector
-                                    ? buildAreaNivelActionRowKey(row.areaKey, row.nivelKey)
+                                  const actionTargetKey = isAccionPorArea
+                                    ? buildAreaActionRowKey(row.areaKey)
                                     : row.rowKey;
-                                  const actionTargetEntry = isAccionUnificadaDirector
-                                    ? fodaValues[actionTargetKey] || EMPTY_FODA
+                                  const actionTargetEntry = isAccionPorArea
+                                    ? resolveAreaActionEntry(row.areaKey)
                                     : entry;
-                                  const actionScopeSuffix = isAccionUnificadaDirector
-                                    ? `${row.areaNombre} (${row.nivelLabel})`
+                                  const actionScopeSuffix = isAccionPorArea
+                                    ? row.areaNombre
                                     : `${row.areaNombre} ${row.gradoLabel}`;
                                   const actionCols: Array<{
                                     field:
@@ -6965,23 +7163,16 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                           isMergedAction ? 'bg-white' : 'h-px'
                                         } ${col.hasRightBorder ? 'border-r border-slate-200' : ''} align-top`}
                                       >
-                                        {isAccionUnificadaDirector ? (
+                                        {isMergedAction ? (
                                           <div
-                                            className={isMergedAction ? 'sticky z-10 flex flex-col' : 'flex flex-col h-full'}
-                                            style={
-                                              isMergedAction
-                                                ? {
-                                                    top:
-                                                      theadHeight > 0
-                                                        ? `${theadHeight + 4}px`
-                                                        : '0px',
-                                                  }
-                                                : undefined
-                                            }
+                                            className="sticky z-10 flex flex-col bg-white"
+                                            style={{
+                                              top:
+                                                theadHeight > 0
+                                                  ? `${theadHeight + 4}px`
+                                                  : '0px',
+                                            }}
                                           >
-                                            <span className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-sky-700/90 border-b border-sky-100 bg-sky-50/50">
-                                              {row.areaNombre} · {row.nivelLabel}
-                                            </span>
                                             {textareaEl}
                                           </div>
                                         ) : (

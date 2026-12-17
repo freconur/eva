@@ -46,6 +46,8 @@ export interface ExportMatrizRowData {
   puntajeMaximo?: number | null;
   seccionesData?: Array<{
     seccion: string;
+    evaluadosCount?: number;
+    rosterTotalCount?: number;
     hitos: Record<
       number,
       {
@@ -56,6 +58,9 @@ export interface ExportMatrizRowData {
       }
     >;
   }>;
+  seccion?: string;
+  evaluadosCount?: number;
+  rosterTotalCount?: number;
   objetivo: string;
   fortalezas: string;
   debilidades: string;
@@ -89,6 +94,7 @@ export interface ExportMatrizRowData {
 
 export interface ExportMatricesPayload {
   heroTitle: string;
+  roleLabel?: string;
   institucion?: string;
   campanaNombre: string;
   year: number;
@@ -96,6 +102,7 @@ export interface ExportMatricesPayload {
   isEspecialista?: boolean;
   unifiedFodaDiagnostico?: boolean;
   unifiedFodaPorArea?: boolean;
+  unifiedAccionPorArea?: boolean;
   unifiedAccionPorNivelArea?: boolean;
   unifiedObjetivoGlobal?: boolean;
   unifiedObjetivoPorArea?: boolean;
@@ -720,7 +727,9 @@ function createExcelColMergeTracker(
   ws: ExcelJS.Worksheet,
   col: number,
   bgHex: string,
-  getText: (row: ExportMatrizRowData) => string
+  getText: (row: ExportMatrizRowData) => string,
+  align: 'left' | 'center' | 'right' = 'left',
+  vAlign: 'top' | 'middle' | 'bottom' = 'top'
 ) {
   let leader: ExportMatrizRowData | null = null;
   let groupKey = '';
@@ -729,7 +738,16 @@ function createExcelColMergeTracker(
 
   const flush = () => {
     if (leader && endRow >= startRow) {
-      writeExcelMergedSingleColBlock(ws, col, startRow, endRow, getText(leader), bgHex);
+      writeExcelMergedSingleColBlock(
+        ws,
+        col,
+        startRow,
+        endRow,
+        getText(leader),
+        bgHex,
+        align,
+        vAlign
+      );
     }
   };
 
@@ -781,6 +799,26 @@ function computeGroupedSubrowSpans(
   });
 }
 
+function computeAreaActionSubrowSpans(
+  rows: ExportMatrizRowData[],
+  hitos: Array<{
+    index: number;
+    nombre: string;
+    codigo?: string;
+    mesLabel?: string;
+    isVirtual?: boolean;
+  }>,
+  year: number,
+  isEspecialista: boolean,
+  territorioLabel: string
+): Array<{ isGroupStart: boolean; groupTotalSubrows: number }> {
+  return computeGroupedSubrowSpans(
+    rows,
+    (row) => buildDirectorSectionSubrows(row, hitos, year, isEspecialista, territorioLabel).length,
+    (row) => String(row.areaNombre || row.areaKey || '')
+  );
+}
+
 function computeAreaNivelSubrowSpans(
   rows: ExportMatrizRowData[],
   hitos: Array<{
@@ -807,7 +845,9 @@ function writeExcelMergedSingleColBlock(
   startRow: number,
   endRow: number,
   val: string,
-  bgHex: string
+  bgHex: string,
+  align: 'left' | 'center' | 'right' = 'left',
+  vAlign: 'top' | 'middle' | 'bottom' = 'top'
 ) {
   if (endRow > startRow) {
     ws.mergeCells(startRow, col, endRow, col);
@@ -818,8 +858,8 @@ function writeExcelMergedSingleColBlock(
     bgHex,
     textHex: '0F172A',
     size: 9,
-    align: 'left',
-    vAlign: 'top',
+    align,
+    vAlign,
   });
 }
 
@@ -831,9 +871,9 @@ function writeExcelActionColumnsMerge(
   row: ExportMatrizRowData
 ) {
   [
-    { col: metasEndCol + 2, val: row.accionEstrategica || '' },
-    { col: metasEndCol + 3, val: row.actividadesOperativas || '' },
-    { col: metasEndCol + 4, val: row.cronogramaResponsable || '' },
+    { col: metasEndCol + 1, val: row.accionEstrategica || '' },
+    { col: metasEndCol + 2, val: row.actividadesOperativas || '' },
+    { col: metasEndCol + 3, val: row.cronogramaResponsable || '' },
   ].forEach((tx) => {
     if (endRow > startRow) ws.mergeCells(startRow, tx.col, endRow, tx.col);
     const cell = ws.getCell(startRow, tx.col);
@@ -855,6 +895,66 @@ function formatGradoText(row: ExportMatrizRowData): string {
   return row.puntajeMaximo !== null && row.puntajeMaximo !== undefined
     ? `${base}\nMáx: ${row.puntajeMaximo}`
     : base;
+}
+
+function resolveGradoOnlyLabel(row: ExportMatrizRowData): string {
+  if (row.gradoLabel && row.gradoLabel.trim()) return row.gradoLabel.trim();
+  const raw = (row.gradoText || '').trim();
+  if (row.seccion && raw.endsWith(` ${row.seccion}`)) {
+    return raw.slice(0, raw.length - row.seccion.length - 1).trim();
+  }
+  const match = raw.match(/^(.+?)\s+[A-Za-zÁÉÍÓÚÑ0-9]+$/);
+  return match ? match[1].trim() : raw;
+}
+
+function formatGradoOnlyText(row: ExportMatrizRowData): string {
+  const grado = resolveGradoOnlyLabel(row);
+  const base = row.isGradoPromedio ? `${grado} (Promedio)` : grado;
+  return row.puntajeMaximo !== null && row.puntajeMaximo !== undefined
+    ? `${base}\nMáx: ${row.puntajeMaximo}`
+    : base;
+}
+
+function resolveDocenteSeccionLabel(row: ExportMatrizRowData): string {
+  if (row.seccion && row.seccion.trim()) return row.seccion.trim();
+  const raw = (row.gradoText || '').trim();
+  const match = raw.match(/^.+?\s+([A-Za-zÁÉÍÓÚÑ0-9]+)$/);
+  return match ? match[1] : '—';
+}
+
+function formatSeccionWithCounts(
+  label: string,
+  evaluadosCount?: number,
+  rosterTotalCount?: number
+): string {
+  if (evaluadosCount === undefined && rosterTotalCount === undefined) {
+    return label;
+  }
+  return `${label}\nEvaluados: ${evaluadosCount ?? 0}\nEstudiantes: ${rosterTotalCount ?? 0}`;
+}
+
+function formatMetaPctExport(rawPct?: string): string {
+  const clean = String(rawPct ?? '').trim().replace(/%$/, '');
+  return clean ? `${clean}%` : '';
+}
+
+function getDocenteGradoGroupKey(row: ExportMatrizRowData): string {
+  return `${row.areaNombre || row.areaKey || ''}__${row.nivelKey || ''}__${resolveGradoOnlyLabel(row)}`;
+}
+
+function buildExportBannerMeta(
+  payload: ExportMatricesPayload,
+  includeRowCount = false
+): string {
+  return [
+    payload.roleLabel ? `Rol: ${payload.roleLabel}` : null,
+    payload.institucion || null,
+    `Campaña: ${payload.campanaNombre}`,
+    `Año: ${payload.year}`,
+    includeRowCount ? `Filas: ${payload.rows.length}` : null,
+  ]
+    .filter(Boolean)
+    .join('   |   ');
 }
 
 interface DirectorSubrowSpec {
@@ -892,7 +992,11 @@ function buildDirectorSectionSubrows(
 
   secciones.forEach((sec) => {
     specs.push({
-      seccionLabel: sec.seccion,
+      seccionLabel: formatSeccionWithCounts(
+        sec.seccion,
+        sec.evaluadosCount,
+        sec.rosterTotalCount
+      ),
       showSeccionCell: true,
       seccionRowSpan: 2,
       isYear2: false,
@@ -917,14 +1021,18 @@ function buildDirectorSectionSubrows(
         const m = secMetas[sec.seccion]?.[h.index] || {};
         return {
           n: m.cantidad || '',
-          pct: m.porcentaje ? `${m.porcentaje}%` : '',
+          pct: formatMetaPctExport(m.porcentaje),
         };
       }),
     });
   });
 
   specs.push({
-    seccionLabel: 'Proy.',
+    seccionLabel: formatSeccionWithCounts(
+      'Proy.',
+      row.evaluadosCount,
+      row.rosterTotalCount
+    ),
     showSeccionCell: !isEspecialista,
     seccionRowSpan: 2,
     isYear2: false,
@@ -959,7 +1067,7 @@ function buildDirectorSectionSubrows(
           }, 0);
       return {
         n: m.cantidad || (autoSum > 0 ? String(autoSum) : ''),
-        pct: m.porcentaje ? `${m.porcentaje}%` : '',
+        pct: formatMetaPctExport(m.porcentaje),
       };
     }),
   });
@@ -1025,14 +1133,8 @@ function addExcelBanner(
   ws.getRow(1).height = 28;
 
   ws.mergeCells(2, 1, 2, totalCols);
-  const metaParts = [
-    payload.institucion || null,
-    `Campaña: ${payload.campanaNombre}`,
-    `Año: ${payload.year}`,
-    `Filas: ${payload.rows.length}`,
-  ].filter(Boolean);
   const subCell = ws.getCell(2, 1);
-  subCell.value = metaParts.join('   |   ');
+  subCell.value = buildExportBannerMeta(payload, true);
   styleExcelCell(subCell, {
     bgHex: 'F1F5F9',
     textHex: '334155',
@@ -1160,25 +1262,19 @@ export async function exportGestionEstrategicaToExcel(
   // =========================================================================
   {
     const ws = initSheet(tabLabels.general);
-    const showSeccionColGen = !payload.isDocente && !payload.isEspecialista;
-    const proyColsCount = payload.isDocente
-      ? 1 + hitos.length * 2
-      : (showSeccionColGen ? 2 : 1) + hitos.length * 2 + 3;
-    const totalCols = 3 + 3 + 4 + 3 + 3 + proyColsCount + 1;
+    const showSeccionColGen = !payload.isEspecialista;
+    const proyColsCount =
+      (showSeccionColGen ? 3 : 2) +
+      hitos.length * 2 +
+      (payload.isDocente ? 0 : 3);
+    const totalCols = 3 + 3 + 4 + 3 + 3 + proyColsCount;
     let r = addExcelBanner(ws, totalCols, payload, tabLabels.general);
 
     const colWidths = [
       28, 34, 15, 18, 12, 10, 26, 26, 26, 26, 22, 22, 22, 22, 22, 22,
-      ...(payload.isDocente
-        ? [18, ...hitos.flatMap(() => [9, 9]), 14]
-        : [
-            ...(showSeccionColGen ? [10, 22] : [24]),
-            ...hitos.flatMap(() => [9, 9]),
-            14,
-            26,
-            26,
-            24,
-          ]),
+      ...(showSeccionColGen ? [14, 20, 14] : [24, 14]),
+      ...hitos.flatMap(() => [9, 9]),
+      ...(payload.isDocente ? [] : [26, 26, 24]),
     ];
     colWidths.forEach((w, i) => {
       ws.getColumn(i + 1).width = w;
@@ -1199,39 +1295,50 @@ export async function exportGestionEstrategicaToExcel(
     ];
 
     const proyLabelColGen = showSeccionColGen ? 18 : 17;
-    const metasStartCol = payload.isDocente ? 18 : proyLabelColGen + 1;
-    if (payload.isDocente) {
-      topHeaders.push(
-        { label: 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN', col: 17, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) },
-        { label: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, col: 18, span: hitos.length * 2, bg: resolveTwBgHex(palette.proyMetasHeaderTh), txt: resolveTwTextHex(palette.proyMetasHeaderTh) },
-        { label: 'TENDENCIA', col: 18 + hitos.length * 2, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyTendenciaTh), txt: resolveTwTextHex(palette.proyTendenciaTh) }
-      );
-    } else {
-      const metasEndCol = metasStartCol + hitos.length * 2 - 1;
-      if (showSeccionColGen) {
-        topHeaders.push({
-          label: 'SECCIÓN',
-          col: 17,
-          vSpan: headerDepth,
-          bg: resolveTwBgHex(palette.proyHeaderTh),
-          txt: resolveTwTextHex(palette.proyHeaderTh),
-        });
-      }
-      topHeaders.push(
-        {
-          label: payload.isEspecialista
+    const tendColGen = proyLabelColGen + 1;
+    const metasStartCol = tendColGen + 1;
+    const metasEndCol = metasStartCol + hitos.length * 2 - 1;
+    if (showSeccionColGen) {
+      topHeaders.push({
+        label: 'SECCIÓN',
+        col: 17,
+        vSpan: headerDepth,
+        bg: resolveTwBgHex(palette.proyHeaderTh),
+        txt: resolveTwTextHex(palette.proyHeaderTh),
+      });
+    }
+    topHeaders.push(
+      {
+        label: payload.isDocente
+          ? 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN'
+          : payload.isEspecialista
             ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}`
             : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN',
-          col: proyLabelColGen,
-          vSpan: headerDepth,
-          bg: resolveTwBgHex(palette.proyHeaderTh),
-          txt: resolveTwTextHex(palette.proyHeaderTh),
-        },
-        { label: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, col: metasStartCol, span: hitos.length * 2, bg: resolveTwBgHex(palette.proyMetasHeaderTh), txt: resolveTwTextHex(palette.proyMetasHeaderTh) },
-        { label: 'TENDENCIA', col: metasEndCol + 1, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyTendenciaTh), txt: resolveTwTextHex(palette.proyTendenciaTh) },
-        { label: 'ACCIÓN ESTRATÉGICA', col: metasEndCol + 2, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) },
-        { label: 'ACTIVIDADES OPERATIVAS', col: metasEndCol + 3, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) },
-        { label: 'CRONOGRAMA / RESPONSABLE', col: metasEndCol + 4, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) }
+        col: proyLabelColGen,
+        vSpan: headerDepth,
+        bg: resolveTwBgHex(palette.proyHeaderTh),
+        txt: resolveTwTextHex(palette.proyHeaderTh),
+      },
+      {
+        label: 'TENDENCIA',
+        col: tendColGen,
+        vSpan: headerDepth,
+        bg: resolveTwBgHex(palette.proyTendenciaTh),
+        txt: resolveTwTextHex(palette.proyTendenciaTh),
+      },
+      {
+        label: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`,
+        col: metasStartCol,
+        span: hitos.length * 2,
+        bg: resolveTwBgHex(palette.proyMetasHeaderTh),
+        txt: resolveTwTextHex(palette.proyMetasHeaderTh),
+      }
+    );
+    if (!payload.isDocente) {
+      topHeaders.push(
+        { label: 'ACCIÓN ESTRATÉGICA', col: metasEndCol + 1, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) },
+        { label: 'ACTIVIDADES OPERATIVAS', col: metasEndCol + 2, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) },
+        { label: 'CRONOGRAMA / RESPONSABLE', col: metasEndCol + 3, vSpan: headerDepth, bg: resolveTwBgHex(palette.proyHeaderTh), txt: resolveTwTextHex(palette.proyHeaderTh) }
       );
     }
 
@@ -1300,10 +1407,13 @@ export async function exportGestionEstrategicaToExcel(
     const isUnifiedDiagnostico = Boolean(payload.unifiedFodaDiagnostico) && rows.length > 0;
     const isUnifiedFodaPorArea = Boolean(payload.unifiedFodaPorArea);
     const isUnifiedFodaGlobal = isUnifiedDiagnostico && !isUnifiedFodaPorArea;
+    const isUnifiedAccionPorAreaExcelGeneral =
+      Boolean(payload.unifiedAccionPorArea) && !payload.isDocente;
     const isUnifiedAccionExcelGeneral =
-      Boolean(payload.unifiedAccionPorNivelArea) &&
-      !payload.isDocente &&
-      !payload.isEspecialista;
+      isUnifiedAccionPorAreaExcelGeneral ||
+      (Boolean(payload.unifiedAccionPorNivelArea) &&
+        !payload.isDocente &&
+        !payload.isEspecialista);
     const isUnifiedObjetivoGlobal = Boolean(payload.unifiedObjetivoGlobal);
     const isUnifiedObjetivoExcelGeneral =
       isUnifiedObjetivoGlobal || Boolean(payload.unifiedObjetivoPorArea);
@@ -1357,7 +1467,12 @@ export async function exportGestionEstrategicaToExcel(
         ...(isUnifiedIndicadorExcelGeneral
           ? []
           : [{ col: 2, val: formatIndicadorText(row), bg: resolveTwBgHex(palette.indicadoresTd) }]),
-        { col: 3, val: formatGradoText(row), bg: resolveTwBgHex(palette.gradoTd), align: 'center' },
+        {
+          col: 3,
+          val: payload.isDocente ? formatGradoOnlyText(row) : formatGradoText(row),
+          bg: resolveTwBgHex(palette.gradoTd),
+          align: 'center',
+        },
         ...(isUnifiedDiagnostico || isUnifiedFodaPorArea
           ? []
           : [
@@ -1459,23 +1574,27 @@ export async function exportGestionEstrategicaToExcel(
 
       // Proyección y Tendencia
       if (payload.isDocente) {
-        // Row startRow: año vigente
-        const y1Cell = ws.getCell(startRow, 17);
-        y1Cell.value = payload.year;
-        styleExcelCell(y1Cell, { bgHex: resolveTwBgHex(palette.proyYear1Bg), bold: true, size: 9 });
-        hitos.forEach((h, idx) => {
-          const st = getHitoStageColorTheme(idx);
-          const stat = row.hitos[h.index];
-          const cN = ws.getCell(startRow, 18 + idx * 2);
-          cN.value = stat ? stat.satisfactorioCount ?? 0 : '—';
-          styleExcelCell(cN, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
-          const cP = ws.getCell(startRow, 19 + idx * 2);
-          cP.value = stat ? `${stat.satisfactorioPct ?? 0}%` : '—';
-          styleExcelCell(cP, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
+        // Col 17: Sección
+        ws.mergeCells(startRow, 17, endRow, 17);
+        const secCell = ws.getCell(startRow, 17);
+        secCell.value = formatSeccionWithCounts(
+          resolveDocenteSeccionLabel(row),
+          row.evaluadosCount,
+          row.rosterTotalCount
+        );
+        styleExcelCell(secCell, {
+          bgHex: resolveTwBgHex(palette.proyYear1Bg),
+          bold: true,
+          size: 9,
+          align: 'center',
         });
 
-        // Row startRow+1: próximo año metas
-        const y2Cell = ws.getCell(startRow + 1, 17);
+        // Col 18: Proyección (año vigente, próximo año y relleno de actividades)
+        const y1Cell = ws.getCell(startRow, 18);
+        y1Cell.value = payload.year;
+        styleExcelCell(y1Cell, { bgHex: resolveTwBgHex(palette.proyYear1Bg), bold: true, size: 9 });
+
+        const y2Cell = ws.getCell(startRow + 1, 18);
         y2Cell.value = payload.year + 1;
         styleExcelCell(y2Cell, {
           bgHex: resolveTwBgHex(palette.proyYear2Bg),
@@ -1483,33 +1602,18 @@ export async function exportGestionEstrategicaToExcel(
           bold: true,
           size: 9,
         });
-        hitos.forEach((h, idx) => {
-          const st = getHitoStageColorTheme(idx);
-          const m = row.metasProximoAnio[h.index] || {};
-          const cN = ws.getCell(startRow + 1, 18 + idx * 2);
-          cN.value = m.cantidad || '';
-          styleExcelCell(cN, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
-          const cP = ws.getCell(startRow + 1, 19 + idx * 2);
-          cP.value = m.porcentaje ? `${m.porcentaje}%` : '';
-          styleExcelCell(cP, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
-        });
 
-        // Rows startRow+2 .. endRow: Actividades
-        ws.mergeCells(startRow + 2, 17, startRow + 2, 17 + hitos.length * 2);
-        const actLbl = ws.getCell(startRow + 2, 17);
-        actLbl.value = `ACTIVIDADES A IMPLEMENTAR PARA INCREMENTAR EL NIVEL SATISFACTORIO EL AÑO ${payload.year + 1}:`;
-        styleExcelCell(actLbl, {
+        ws.mergeCells(startRow + 2, 18, endRow, 18);
+        const fillerCell = ws.getCell(startRow + 2, 18);
+        fillerCell.value = '';
+        styleExcelCell(fillerCell, {
           bgHex: resolveTwBgHex(palette.proyActividadesBg),
-          bold: true,
           size: 8,
         });
-        ws.mergeCells(startRow + 3, 17, endRow, 17 + hitos.length * 2);
-        const actVal = ws.getCell(startRow + 3, 17);
-        actVal.value = row.actividadesProximoAnio || '';
-        styleExcelCell(actVal, { bgHex: 'FFFFFF', size: 9, vAlign: 'top' });
 
-        ws.mergeCells(startRow, 18 + hitos.length * 2, endRow, 18 + hitos.length * 2);
-        const tendCell = ws.getCell(startRow, 18 + hitos.length * 2);
+        // Col 19: Tendencia
+        ws.mergeCells(startRow, tendColGen, endRow, tendColGen);
+        const tendCell = ws.getCell(startRow, tendColGen);
         tendCell.value = formatTendencia(row.tendenciaDelta);
         styleExcelCell(tendCell, {
           bgHex: resolveTwBgHex(palette.proyTendenciaTd),
@@ -1517,6 +1621,42 @@ export async function exportGestionEstrategicaToExcel(
           size: 9,
           align: 'center',
         });
+
+        // Col 20..: Metas y Actividades
+        hitos.forEach((h, idx) => {
+          const st = getHitoStageColorTheme(idx);
+          const stat = row.hitos[h.index];
+          const cN = ws.getCell(startRow, metasStartCol + idx * 2);
+          cN.value = stat ? stat.satisfactorioCount ?? 0 : '—';
+          styleExcelCell(cN, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
+          const cP = ws.getCell(startRow, metasStartCol + 1 + idx * 2);
+          cP.value = stat ? `${stat.satisfactorioPct ?? 0}%` : '—';
+          styleExcelCell(cP, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
+        });
+
+        hitos.forEach((h, idx) => {
+          const st = getHitoStageColorTheme(idx);
+          const m = row.metasProximoAnio[h.index] || {};
+          const cN = ws.getCell(startRow + 1, metasStartCol + idx * 2);
+          cN.value = m.cantidad || '';
+          styleExcelCell(cN, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
+          const cP = ws.getCell(startRow + 1, metasStartCol + 1 + idx * 2);
+          cP.value = formatMetaPctExport(m.porcentaje);
+          styleExcelCell(cP, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
+        });
+
+        ws.mergeCells(startRow + 2, metasStartCol, startRow + 2, metasEndCol);
+        const actLbl = ws.getCell(startRow + 2, metasStartCol);
+        actLbl.value = `ACTIVIDADES A IMPLEMENTAR PARA INCREMENTAR EL NIVEL SATISFACTORIO EL AÑO ${payload.year + 1}:`;
+        styleExcelCell(actLbl, {
+          bgHex: resolveTwBgHex(palette.proyActividadesBg),
+          bold: true,
+          size: 8,
+        });
+        ws.mergeCells(startRow + 3, metasStartCol, endRow, metasEndCol);
+        const actVal = ws.getCell(startRow + 3, metasStartCol);
+        actVal.value = row.actividadesProximoAnio || '';
+        styleExcelCell(actVal, { bgHex: 'FFFFFF', size: 9, vAlign: 'top' });
       } else {
         dirSubrows.forEach((sub, sIdx) => {
           const curR = startRow + sIdx;
@@ -1550,13 +1690,14 @@ export async function exportGestionEstrategicaToExcel(
           });
         });
 
-        const metasEndCol = metasStartCol + hitos.length * 2 - 1;
-        ws.mergeCells(startRow, metasEndCol + 1, endRow, metasEndCol + 1);
-        const tendCell = ws.getCell(startRow, metasEndCol + 1);
+        ws.mergeCells(startRow, tendColGen, endRow, tendColGen);
+        const tendCell = ws.getCell(startRow, tendColGen);
         tendCell.value = formatTendencia(row.tendenciaDelta);
         styleExcelCell(tendCell, { bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, size: 9, align: 'center' });
         if (isUnifiedAccionExcelGeneral) {
-          const curGroupKey = getExportAreaNivelKey(row);
+          const curGroupKey = isUnifiedAccionPorAreaExcelGeneral
+            ? String(row.areaNombre || row.areaKey || '')
+            : getExportAreaNivelKey(row);
           if (!genActionGroupLeader) {
             genActionGroupLeader = row;
             genActionGroupKey = curGroupKey;
@@ -1912,25 +2053,20 @@ export async function exportGestionEstrategicaToExcel(
   // =========================================================================
   {
     const ws = initSheet(tabLabels.proyeccion);
-    const showSeccionColProy = !payload.isDocente && !payload.isEspecialista;
-    const totalCols = payload.isDocente
-      ? 4 + hitos.length * 2 + 1
-      : 3 + (showSeccionColProy ? 2 : 1) + hitos.length * 2 + 4;
+    const showSeccionColProy = !payload.isEspecialista;
+    const totalCols =
+      3 +
+      (showSeccionColProy ? 3 : 2) +
+      hitos.length * 2 +
+      (payload.isDocente ? 0 : 3);
     let r = addExcelBanner(ws, totalCols, payload, tabLabels.proyeccion);
     const widths = [
       28,
       34,
       14,
-      ...(payload.isDocente
-        ? [18, ...hitos.flatMap(() => [9, 9]), 14]
-        : [
-            ...(showSeccionColProy ? [10, 22] : [24]),
-            ...hitos.flatMap(() => [9, 9]),
-            14,
-            26,
-            26,
-            24,
-          ]),
+      ...(showSeccionColProy ? [14, 20, 14] : [24, 14]),
+      ...hitos.flatMap(() => [9, 9]),
+      ...(payload.isDocente ? [] : [26, 26, 24]),
     ];
     widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
 
@@ -1952,89 +2088,60 @@ export async function exportGestionEstrategicaToExcel(
     styleExcelCell(hGrado, { bgHex: resolveTwBgHex(palette.gradoTh), textHex: resolveTwTextHex(palette.gradoTh), bold: true, align: 'center' });
 
     const proyLabelColProy = showSeccionColProy ? 5 : 4;
-    const metasStartColProy = proyLabelColProy + 1;
+    const tendColProy = proyLabelColProy + 1;
+    const metasStartColProy = tendColProy + 1;
     const metasEndColProy = metasStartColProy + hitos.length * 2 - 1;
 
-    if (payload.isDocente) {
+    if (showSeccionColProy) {
       ws.mergeCells(r, 4, r + 2, 4);
-      ws.mergeCells(r, 5, r, 4 + hitos.length * 2);
-      ws.mergeCells(r, 5 + hitos.length * 2, r + 2, 5 + hitos.length * 2);
+      const hSec = ws.getCell(r, 4);
+      hSec.value = 'SECCIÓN';
+      styleExcelCell(hSec, { bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, size: 9, align: 'center' });
+    }
+    ws.mergeCells(r, proyLabelColProy, r + 2, proyLabelColProy);
+    ws.mergeCells(r, tendColProy, r + 2, tendColProy);
+    ws.mergeCells(r, metasStartColProy, r, metasEndColProy);
 
-      const hProy = ws.getCell(r, 4);
-      hProy.value = 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN';
-      styleExcelCell(hProy, { bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, size: 9, align: 'center' });
+    const hProy = ws.getCell(r, proyLabelColProy);
+    hProy.value = payload.isDocente
+      ? 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN'
+      : payload.isEspecialista
+        ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}`
+        : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN';
+    styleExcelCell(hProy, { bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, size: 9, align: 'center' });
 
-      const hMetas = ws.getCell(r, 5);
-      hMetas.value = `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`;
-      styleExcelCell(hMetas, { bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, size: 9, align: 'center' });
+    const hTend = ws.getCell(r, tendColProy);
+    hTend.value = 'TENDENCIA';
+    styleExcelCell(hTend, { bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, size: 9, align: 'center' });
 
-      hitos.forEach((h, idx) => {
-        const st = getHitoStageColorTheme(idx);
-        const c = 5 + idx * 2;
-        ws.mergeCells(r + 1, c, r + 1, c + 1);
-        const hc = ws.getCell(r + 1, c);
-        hc.value = h.mesLabel ? `${h.nombre}\n${h.mesLabel}` : h.nombre;
-        styleExcelCell(hc, { bgHex: st.headerBgHex, textHex: st.headerTextHex, bold: true, size: 8, align: 'center' });
+    const hMetas = ws.getCell(r, metasStartColProy);
+    hMetas.value = `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`;
+    styleExcelCell(hMetas, { bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, size: 9, align: 'center' });
 
-        const cn = ws.getCell(r + 2, c);
-        cn.value = 'N°';
-        styleExcelCell(cn, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
-        const cp = ws.getCell(r + 2, c + 1);
-        cp.value = '%';
-        styleExcelCell(cp, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
-      });
+    hitos.forEach((h, idx) => {
+      const st = getHitoStageColorTheme(idx);
+      const c = metasStartColProy + idx * 2;
+      ws.mergeCells(r + 1, c, r + 1, c + 1);
+      const hc = ws.getCell(r + 1, c);
+      hc.value = h.mesLabel ? `${h.nombre}\n${h.mesLabel}` : h.nombre;
+      styleExcelCell(hc, { bgHex: st.headerBgHex, textHex: st.headerTextHex, bold: true, size: 8, align: 'center' });
 
-      const hTend = ws.getCell(r, 5 + hitos.length * 2);
-      hTend.value = 'TENDENCIA';
-      styleExcelCell(hTend, { bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, align: 'center' });
-    } else {
-      if (showSeccionColProy) {
-        ws.mergeCells(r, 4, r + 2, 4);
-        const hSec = ws.getCell(r, 4);
-        hSec.value = 'SECCIÓN';
-        styleExcelCell(hSec, { bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, size: 9, align: 'center' });
-      }
-      ws.mergeCells(r, proyLabelColProy, r + 2, proyLabelColProy);
-      ws.mergeCells(r, metasStartColProy, r, metasEndColProy);
+      const cn = ws.getCell(r + 2, c);
+      cn.value = 'N°';
+      styleExcelCell(cn, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
+      const cp = ws.getCell(r + 2, c + 1);
+      cp.value = '%';
+      styleExcelCell(cp, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
+    });
+
+    if (!payload.isDocente) {
       ws.mergeCells(r, metasEndColProy + 1, r + 2, metasEndColProy + 1);
       ws.mergeCells(r, metasEndColProy + 2, r + 2, metasEndColProy + 2);
       ws.mergeCells(r, metasEndColProy + 3, r + 2, metasEndColProy + 3);
-      ws.mergeCells(r, metasEndColProy + 4, r + 2, metasEndColProy + 4);
-
-      const hProy = ws.getCell(r, proyLabelColProy);
-      hProy.value = payload.isEspecialista
-        ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}`
-        : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN';
-      styleExcelCell(hProy, { bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, size: 9, align: 'center' });
-
-      const hMetas = ws.getCell(r, metasStartColProy);
-      hMetas.value = `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`;
-      styleExcelCell(hMetas, { bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, size: 9, align: 'center' });
-
-      hitos.forEach((h, idx) => {
-        const st = getHitoStageColorTheme(idx);
-        const c = metasStartColProy + idx * 2;
-        ws.mergeCells(r + 1, c, r + 1, c + 1);
-        const hc = ws.getCell(r + 1, c);
-        hc.value = h.mesLabel ? `${h.nombre}\n${h.mesLabel}` : h.nombre;
-        styleExcelCell(hc, { bgHex: st.headerBgHex, textHex: st.headerTextHex, bold: true, size: 8, align: 'center' });
-
-        const cn = ws.getCell(r + 2, c);
-        cn.value = 'N°';
-        styleExcelCell(cn, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
-        const cp = ws.getCell(r + 2, c + 1);
-        cp.value = '%';
-        styleExcelCell(cp, { bgHex: st.subHeaderBgHex, textHex: st.subHeaderTextHex, bold: true, size: 8, align: 'center' });
-      });
-
-      const hTend = ws.getCell(r, metasEndColProy + 1);
-      hTend.value = 'TENDENCIA';
-      styleExcelCell(hTend, { bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, size: 9, align: 'center' });
-
       [
-        { col: metasEndColProy + 2, label: 'ACCIÓN ESTRATÉGICA' },
-        { col: metasEndColProy + 3, label: 'ACTIVIDADES OPERATIVAS' },
-        { col: metasEndColProy + 4, label: 'CRONOGRAMA / RESPONSABLE' },
+        { col: metasEndColProy + 1, label: 'ACCIÓN ESTRATÉGICA' },
+        { col: metasEndColProy + 2, label: 'ACTIVIDADES OPERATIVAS' },
+        { col: metasEndColProy + 3, label: 'CRONOGRAMA / RESPONSABLE' },
       ].forEach((hdr) => {
         const cell = ws.getCell(r, hdr.col);
         cell.value = hdr.label;
@@ -2044,10 +2151,13 @@ export async function exportGestionEstrategicaToExcel(
 
     r += depth;
 
+    const isUnifiedAccionPorAreaExcelProy =
+      Boolean(payload.unifiedAccionPorArea) && !payload.isDocente;
     const isUnifiedAccionExcelProy =
-      Boolean(payload.unifiedAccionPorNivelArea) &&
-      !payload.isDocente &&
-      !payload.isEspecialista;
+      isUnifiedAccionPorAreaExcelProy ||
+      (Boolean(payload.unifiedAccionPorNivelArea) &&
+        !payload.isDocente &&
+        !payload.isEspecialista);
     const isUnifiedObjetivoGlobal = Boolean(payload.unifiedObjetivoGlobal);
     const isUnifiedObjetivoExcelProy =
       isUnifiedObjetivoGlobal || Boolean(payload.unifiedObjetivoPorArea);
@@ -2061,6 +2171,14 @@ export async function exportGestionEstrategicaToExcel(
       2,
       resolveTwBgHex(palette.indicadoresTd),
       formatIndicadorText
+    );
+    const proyDocGradoTracker = createExcelColMergeTracker(
+      ws,
+      3,
+      resolveTwBgHex(palette.gradoTd),
+      formatGradoOnlyText,
+      'center',
+      'middle'
     );
     let proyActionGroupStartRow = r;
     let proyActionGroupEndRow = r - 1;
@@ -2078,13 +2196,19 @@ export async function exportGestionEstrategicaToExcel(
           ...(isUnifiedIndicadorExcelProy
             ? []
             : [{ col: 2, val: formatIndicadorText(row), bg: resolveTwBgHex(palette.indicadoresTd), align: 'left' as const }]),
-          { col: 3, val: formatGradoText(row), bg: resolveTwBgHex(palette.gradoTd), align: 'center' as const },
         ].forEach((fc) => {
           ws.mergeCells(startRow, fc.col, endRow, fc.col);
           const c = ws.getCell(startRow, fc.col);
           c.value = fc.val;
           styleExcelCell(c, { bgHex: fc.bg, size: 9, align: fc.align, vAlign: 'top' });
         });
+        proyDocGradoTracker.push(
+          row,
+          getDocenteGradoGroupKey(row),
+          startRow,
+          endRow,
+          rowIdx === rows.length - 1
+        );
         if (isUnifiedIndicadorExcelProy) {
           proyIndTracker.push(
             row,
@@ -2131,49 +2255,66 @@ export async function exportGestionEstrategicaToExcel(
           }
         }
 
-        const y1 = ws.getCell(startRow, 4);
+        ws.mergeCells(startRow, 4, endRow, 4);
+        const secCell = ws.getCell(startRow, 4);
+        secCell.value = formatSeccionWithCounts(
+          resolveDocenteSeccionLabel(row),
+          row.evaluadosCount,
+          row.rosterTotalCount
+        );
+        styleExcelCell(secCell, { bgHex: resolveTwBgHex(palette.proyYear1Bg), bold: true, size: 9, align: 'center' });
+
+        const y1 = ws.getCell(startRow, 5);
         y1.value = payload.year;
         styleExcelCell(y1, { bgHex: resolveTwBgHex(palette.proyYear1Bg), bold: true, size: 9 });
+
+        const y2 = ws.getCell(startRow + 1, 5);
+        y2.value = payload.year + 1;
+        styleExcelCell(y2, { bgHex: resolveTwBgHex(palette.proyYear2Bg), textHex: resolveTwTextHex(palette.proyYear2Text), bold: true, size: 9 });
+
+        ws.mergeCells(startRow + 2, 5, endRow, 5);
+        const filler = ws.getCell(startRow + 2, 5);
+        filler.value = '';
+        styleExcelCell(filler, { bgHex: resolveTwBgHex(palette.proyActividadesBg), size: 8 });
+
+        ws.mergeCells(startRow, tendColProy, endRow, tendColProy);
+        const tend = ws.getCell(startRow, tendColProy);
+        tend.value = formatTendencia(row.tendenciaDelta);
+        styleExcelCell(tend, { bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, size: 9, align: 'center' });
+
         hitos.forEach((h, idx) => {
           const st = getHitoStageColorTheme(idx);
           const stat = row.hitos[h.index];
-          const cn = ws.getCell(startRow, 5 + idx * 2);
+          const cn = ws.getCell(startRow, metasStartColProy + idx * 2);
           cn.value = stat ? stat.satisfactorioCount ?? 0 : '—';
           styleExcelCell(cn, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
-          const cp = ws.getCell(startRow, 6 + idx * 2);
+          const cp = ws.getCell(startRow, metasStartColProy + 1 + idx * 2);
           cp.value = stat ? `${stat.satisfactorioPct ?? 0}%` : '—';
           styleExcelCell(cp, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
         });
 
-        const y2 = ws.getCell(startRow + 1, 4);
-        y2.value = payload.year + 1;
-        styleExcelCell(y2, { bgHex: resolveTwBgHex(palette.proyYear2Bg), textHex: resolveTwTextHex(palette.proyYear2Text), bold: true, size: 9 });
         hitos.forEach((h, idx) => {
           const st = getHitoStageColorTheme(idx);
           const m = row.metasProximoAnio[h.index] || {};
-          const cn = ws.getCell(startRow + 1, 5 + idx * 2);
+          const cn = ws.getCell(startRow + 1, metasStartColProy + idx * 2);
           cn.value = m.cantidad || '';
           styleExcelCell(cn, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
-          const cp = ws.getCell(startRow + 1, 6 + idx * 2);
-          cp.value = m.porcentaje ? `${m.porcentaje}%` : '';
+          const cp = ws.getCell(startRow + 1, metasStartColProy + 1 + idx * 2);
+          cp.value = formatMetaPctExport(m.porcentaje);
           styleExcelCell(cp, { bgHex: st.bodyTintHex, bold: true, size: 9, align: 'center' });
         });
 
-        ws.mergeCells(startRow + 2, 4, startRow + 2, 4 + hitos.length * 2);
-        const actLbl = ws.getCell(startRow + 2, 4);
+        ws.mergeCells(startRow + 2, metasStartColProy, startRow + 2, metasEndColProy);
+        const actLbl = ws.getCell(startRow + 2, metasStartColProy);
         actLbl.value = `ACTIVIDADES A IMPLEMENTAR PARA INCREMENTAR EL NIVEL SATISFACTORIO EL AÑO ${payload.year + 1}:`;
         styleExcelCell(actLbl, { bgHex: resolveTwBgHex(palette.proyActividadesBg), bold: true, size: 8 });
 
-        ws.mergeCells(startRow + 3, 4, endRow, 4 + hitos.length * 2);
-        const actVal = ws.getCell(startRow + 3, 4);
+        ws.mergeCells(startRow + 3, metasStartColProy, endRow, metasEndColProy);
+        const actVal = ws.getCell(startRow + 3, metasStartColProy);
         actVal.value = row.actividadesProximoAnio || '';
         styleExcelCell(actVal, { bgHex: 'FFFFFF', size: 9, vAlign: 'top' });
         ws.getRow(startRow + 3).height = 46;
 
-        ws.mergeCells(startRow, 5 + hitos.length * 2, endRow, 5 + hitos.length * 2);
-        const tend = ws.getCell(startRow, 5 + hitos.length * 2);
-        tend.value = formatTendencia(row.tendenciaDelta);
-        styleExcelCell(tend, { bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, size: 9, align: 'center' });
         r = endRow + 1;
       } else {
         const dirSubrows = buildDirectorSectionSubrows(
@@ -2280,13 +2421,15 @@ export async function exportGestionEstrategicaToExcel(
           });
         });
 
-        if (endRow > startRow) ws.mergeCells(startRow, metasEndCol + 1, endRow, metasEndCol + 1);
-        const tend = ws.getCell(startRow, metasEndCol + 1);
+        if (endRow > startRow) ws.mergeCells(startRow, tendColProy, endRow, tendColProy);
+        const tend = ws.getCell(startRow, tendColProy);
         tend.value = formatTendencia(row.tendenciaDelta);
         styleExcelCell(tend, { bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, size: 9, align: 'center' });
 
         if (isUnifiedAccionExcelProy) {
-          const curGroupKey = getExportAreaNivelKey(row);
+          const curGroupKey = isUnifiedAccionPorAreaExcelProy
+            ? String(row.areaNombre || row.areaKey || '')
+            : getExportAreaNivelKey(row);
           if (!proyActionGroupLeader) {
             proyActionGroupLeader = row;
             proyActionGroupKey = curGroupKey;
@@ -2374,14 +2517,7 @@ export async function exportGestionEstrategicaToPDF(
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    const meta = [
-      payload.institucion || null,
-      `Campaña: ${payload.campanaNombre}`,
-      `Año: ${payload.year}`,
-    ]
-      .filter(Boolean)
-      .join('  |  ');
-    doc.text(meta, 14, 20);
+    doc.text(buildExportBannerMeta(payload), 14, 20);
     return 26;
   };
 
@@ -2678,9 +2814,15 @@ export async function exportGestionEstrategicaToPDF(
             (r) => String(r.areaNombre || r.areaKey || '')
           )
         : [];
+      const pdfDocGradoSpans = computeGroupedSubrowSpans(
+        rows,
+        () => 4,
+        getDocenteGradoGroupKey
+      );
       rows.forEach((row, rowIdx) => {
         const docObjSpan = isUnifiedObjetivoPdf ? pdfDocObjSpans[rowIdx] : null;
         const docIndSpan = isUnifiedIndicadorPdf ? pdfDocIndSpans[rowIdx] : null;
+        const docGradoSpan = pdfDocGradoSpans[rowIdx];
         const y1Cells: any[] = [
           ...(!docObjSpan || docObjSpan.isGroupStart
             ? [
@@ -2700,8 +2842,26 @@ export async function exportGestionEstrategicaToPDF(
                 },
               ]
             : []),
-          { content: formatGradoText(row), rowSpan: 4, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.gradoTd)), fontStyle: 'bold', halign: 'center', valign: 'middle' } },
+          ...(!docGradoSpan || docGradoSpan.isGroupStart
+            ? [
+                {
+                  content: formatGradoOnlyText(row),
+                  rowSpan: docGradoSpan ? docGradoSpan.groupTotalSubrows : 4,
+                  styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.gradoTd)), fontStyle: 'bold', halign: 'center', valign: 'middle' },
+                },
+              ]
+            : []),
+          {
+            content: formatSeccionWithCounts(
+              resolveDocenteSeccionLabel(row),
+              row.evaluadosCount,
+              row.rosterTotalCount
+            ),
+            rowSpan: 4,
+            styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyYear1Bg)), fontStyle: 'bold', halign: 'center', valign: 'middle' },
+          },
           { content: String(payload.year), styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyYear1Bg)), fontStyle: 'bold' } },
+          { content: formatTendencia(row.tendenciaDelta), rowSpan: 4, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyTendenciaTd)), fontStyle: 'bold', halign: 'center', valign: 'middle' } },
           ...hitos.flatMap((h) => {
             const stat = row.hitos[h.index];
             return [
@@ -2709,7 +2869,6 @@ export async function exportGestionEstrategicaToPDF(
               { content: stat ? `${stat.satisfactorioPct ?? 0}%` : '—', styles: { halign: 'center', fontStyle: 'bold' } },
             ];
           }),
-          { content: formatTendencia(row.tendenciaDelta), rowSpan: 4, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyTendenciaTd)), fontStyle: 'bold', halign: 'center', valign: 'middle' } },
         ];
         const y2Cells: any[] = [
           { content: String(payload.year + 1), styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyYear2Bg)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyYear2Text)), fontStyle: 'bold' } },
@@ -2719,21 +2878,26 @@ export async function exportGestionEstrategicaToPDF(
             const bg = hexToRgbTuple(st.bodyTintHex);
             return [
               { content: m.cantidad || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
-              { content: m.porcentaje ? `${m.porcentaje}%` : ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
+              { content: formatMetaPctExport(m.porcentaje) || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
             ];
           }),
         ];
         const actLabelRow = [
           {
+            content: ' ',
+            rowSpan: 2,
+            styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyActividadesBg)) },
+          },
+          {
             content: `ACTIVIDADES A IMPLEMENTAR PARA INCREMENTAR EL NIVEL SATISFACTORIO EL AÑO ${payload.year + 1}:`,
-            colSpan: 1 + hitos.length * 2,
+            colSpan: hitos.length * 2,
             styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyActividadesBg)), fontStyle: 'bold', fontSize: 6.5 },
           },
         ];
         const actValRow = [
           {
             content: row.actividadesProximoAnio || ' ',
-            colSpan: 1 + hitos.length * 2,
+            colSpan: hitos.length * 2,
           },
         ];
         body.push(y1Cells, y2Cells, actLabelRow, actValRow);
@@ -2749,9 +2913,10 @@ export async function exportGestionEstrategicaToPDF(
             { content: 'OBJETIVO', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.objetivoTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.objetivoTh)), halign: 'center' } },
             { content: 'INDICADORES', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.indicadoresTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.indicadoresTh)), halign: 'center' } },
             { content: 'GRADO', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.gradoTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.gradoTh)), halign: 'center' } },
+            { content: 'SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' } },
             { content: 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' } },
-            { content: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, colSpan: hitos.length * 2, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyMetasHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyMetasHeaderTh)), halign: 'center' } },
             { content: 'TENDENCIA', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyTendenciaTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyTendenciaTh)), halign: 'center' } },
+            { content: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, colSpan: hitos.length * 2, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyMetasHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyMetasHeaderTh)), halign: 'center' } },
           ],
           hitos.map((h, hIdx) => {
             const st = getHitoStageColorTheme(hIdx);
@@ -2772,16 +2937,26 @@ export async function exportGestionEstrategicaToPDF(
         body,
       });
     } else {
+      const isUnifiedAccionPorAreaPdf = Boolean(payload.unifiedAccionPorArea);
       const isUnifiedAccionPdf =
-        Boolean(payload.unifiedAccionPorNivelArea) && !payload.isEspecialista;
+        isUnifiedAccionPorAreaPdf ||
+        (Boolean(payload.unifiedAccionPorNivelArea) && !payload.isEspecialista);
       const pdfActionSpans = isUnifiedAccionPdf
-        ? computeAreaNivelSubrowSpans(
-            rows,
-            hitos,
-            payload.year,
-            Boolean(payload.isEspecialista),
-            payload.territorioLabel || 'UGEL'
-          )
+        ? isUnifiedAccionPorAreaPdf
+          ? computeAreaActionSubrowSpans(
+              rows,
+              hitos,
+              payload.year,
+              Boolean(payload.isEspecialista),
+              payload.territorioLabel || 'UGEL'
+            )
+          : computeAreaNivelSubrowSpans(
+              rows,
+              hitos,
+              payload.year,
+              Boolean(payload.isEspecialista),
+              payload.territorioLabel || 'UGEL'
+            )
         : [];
       const pdfDirObjSpans = isUnifiedObjetivoPdf
         ? computeGroupedSubrowSpans(
@@ -2869,14 +3044,6 @@ export async function exportGestionEstrategicaToPDF(
               fontStyle: 'bold',
             },
           });
-          sub.cells.forEach((cv, hIdx) => {
-            const st = getHitoStageColorTheme(hIdx);
-            const bg = hexToRgbTuple(st.bodyTintHex);
-            cells.push(
-              { content: cv.n || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
-              { content: cv.pct || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } }
-            );
-          });
           if (sIdx === 0) {
             cells.push({
               content: formatTendencia(row.tendenciaDelta),
@@ -2888,6 +3055,16 @@ export async function exportGestionEstrategicaToPDF(
                 valign: 'middle',
               },
             });
+          }
+          sub.cells.forEach((cv, hIdx) => {
+            const st = getHitoStageColorTheme(hIdx);
+            const bg = hexToRgbTuple(st.bodyTintHex);
+            cells.push(
+              { content: cv.n || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
+              { content: cv.pct || ' ', styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } }
+            );
+          });
+          if (sIdx === 0) {
             if (!isUnifiedAccionPdf || actionGroupMeta?.isGroupStart) {
               const actionRowSpan =
                 isUnifiedAccionPdf && actionGroupMeta
@@ -2918,8 +3095,8 @@ export async function exportGestionEstrategicaToPDF(
               ? []
               : [{ content: 'SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' as const } }]),
             { content: payload.isEspecialista ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}` : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' as const } },
-            { content: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, colSpan: hitos.length * 2, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyMetasHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyMetasHeaderTh)), halign: 'center' as const } },
             { content: 'TENDENCIA', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyTendenciaTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyTendenciaTh)), halign: 'center' as const } },
+            { content: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, colSpan: hitos.length * 2, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyMetasHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyMetasHeaderTh)), halign: 'center' as const } },
             { content: 'ACCIÓN ESTRATÉGICA', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' as const } },
             { content: 'ACTIVIDADES OPERATIVAS', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' as const } },
             { content: 'CRONOGRAMA / RESPONSABLE', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' as const } },
@@ -3054,13 +3231,7 @@ export async function exportGestionEstrategicaToWord(
     pageBreakBefore: boolean
   ) => {
     const heroBg = resolveTwBgHex(bannerPayload.palette.heroGradient, '0F766E');
-    const meta = [
-      bannerPayload.institucion || null,
-      `Campaña: ${bannerPayload.campanaNombre}`,
-      `Año: ${bannerPayload.year}`,
-    ]
-      .filter(Boolean)
-      .join('   |   ');
+    const meta = buildExportBannerMeta(bannerPayload);
 
     return [
       new Paragraph({
@@ -3389,9 +3560,10 @@ export async function exportGestionEstrategicaToWord(
             makeDocxCell('OBJETIVO', { rowSpan: 3, bgHex: resolveTwBgHex(palette.objetivoTh), textHex: resolveTwTextHex(palette.objetivoTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('INDICADORES', { rowSpan: 3, bgHex: resolveTwBgHex(palette.indicadoresTh), textHex: resolveTwTextHex(palette.indicadoresTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('GRADO', { rowSpan: 3, bgHex: resolveTwBgHex(palette.gradoTh), textHex: resolveTwTextHex(palette.gradoTh), bold: true, align: AlignmentType.CENTER }),
+            makeDocxCell('SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER }),
-            makeDocxCell(`METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('TENDENCIA', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, align: AlignmentType.CENTER }),
+            makeDocxCell(`METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, align: AlignmentType.CENTER }),
           ],
         }),
         new TableRow({
@@ -3437,9 +3609,15 @@ export async function exportGestionEstrategicaToWord(
             (r) => String(r.areaNombre || r.areaKey || '')
           )
         : [];
+      const docxDocGradoSpans = computeGroupedSubrowSpans(
+        rows,
+        () => 4,
+        getDocenteGradoGroupKey
+      );
       rows.forEach((row, rowIdx) => {
         const docObjSpan = isUnifiedObjetivoWord ? docxDocObjSpans[rowIdx] : null;
         const docIndSpan = isUnifiedIndicadorWord ? docxDocIndSpans[rowIdx] : null;
+        const docGradoSpan = docxDocGradoSpans[rowIdx];
         tableRows.push(
           new TableRow({
             children: [
@@ -3461,8 +3639,33 @@ export async function exportGestionEstrategicaToWord(
                     }),
                   ]
                 : []),
-              makeDocxCell(formatGradoText(row), { rowSpan: 4, bgHex: resolveTwBgHex(palette.gradoTd), bold: true, align: AlignmentType.CENTER, size: 8 }),
+              ...(!docGradoSpan || docGradoSpan.isGroupStart
+                ? [
+                    makeDocxCell(formatGradoOnlyText(row), {
+                      rowSpan: docGradoSpan ? docGradoSpan.groupTotalSubrows : 4,
+                      bgHex: resolveTwBgHex(palette.gradoTd),
+                      bold: true,
+                      align: AlignmentType.CENTER,
+                      size: 8,
+                    }),
+                  ]
+                : []),
+              makeDocxCell(
+                formatSeccionWithCounts(
+                  resolveDocenteSeccionLabel(row),
+                  row.evaluadosCount,
+                  row.rosterTotalCount
+                ),
+                {
+                  rowSpan: 4,
+                  bgHex: resolveTwBgHex(palette.proyYear1Bg),
+                  bold: true,
+                  align: AlignmentType.CENTER,
+                  size: 8,
+                }
+              ),
               makeDocxCell(String(payload.year), { bgHex: resolveTwBgHex(palette.proyYear1Bg), bold: true, size: 8 }),
+              makeDocxCell(formatTendencia(row.tendenciaDelta), { rowSpan: 4, bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, align: AlignmentType.CENTER, size: 8 }),
               ...hitos.flatMap((h, hIdx) => {
                 const st = getHitoStageColorTheme(hIdx);
                 const stat = row.hitos[h.index];
@@ -3471,7 +3674,6 @@ export async function exportGestionEstrategicaToWord(
                   makeDocxCell(stat ? `${stat.satisfactorioPct ?? 0}%` : '—', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 8 }),
                 ];
               }),
-              makeDocxCell(formatTendencia(row.tendenciaDelta), { rowSpan: 4, bgHex: resolveTwBgHex(palette.proyTendenciaTd), bold: true, align: AlignmentType.CENTER, size: 8 }),
             ],
           }),
           new TableRow({
@@ -3482,22 +3684,27 @@ export async function exportGestionEstrategicaToWord(
                 const m = row.metasProximoAnio[h.index] || {};
                 return [
                   makeDocxCell(m.cantidad || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 8 }),
-                  makeDocxCell(m.porcentaje ? `${m.porcentaje}%` : ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 8 }),
+                  makeDocxCell(formatMetaPctExport(m.porcentaje) || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 8 }),
                 ];
               }),
             ],
           }),
           new TableRow({
             children: [
+              makeDocxCell(' ', {
+                rowSpan: 2,
+                bgHex: resolveTwBgHex(palette.proyActividadesBg),
+                size: 7.5,
+              }),
               makeDocxCell(
                 `ACTIVIDADES A IMPLEMENTAR PARA INCREMENTAR EL NIVEL SATISFACTORIO EL AÑO ${payload.year + 1}:`,
-                { colSpan: 1 + hitos.length * 2, bgHex: resolveTwBgHex(palette.proyActividadesBg), bold: true, size: 7.5 }
+                { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyActividadesBg), bold: true, size: 7.5 }
               ),
             ],
           }),
           new TableRow({
             children: [
-              makeDocxCell(row.actividadesProximoAnio || ' ', { colSpan: 1 + hitos.length * 2, size: 8 }),
+              makeDocxCell(row.actividadesProximoAnio || ' ', { colSpan: hitos.length * 2, size: 8 }),
             ],
           })
         );
@@ -3514,8 +3721,8 @@ export async function exportGestionEstrategicaToWord(
               ? []
               : [makeDocxCell('SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 })]),
             makeDocxCell(payload.isEspecialista ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}` : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
-            makeDocxCell(`METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
             makeDocxCell('TENDENCIA', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
+            makeDocxCell(`METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
             makeDocxCell('ACCIÓN ESTRATÉGICA', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
             makeDocxCell('ACTIVIDADES OPERATIVAS', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
             makeDocxCell('CRONOGRAMA / RESPONSABLE', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER, size: 7.5 }),
@@ -3547,16 +3754,26 @@ export async function exportGestionEstrategicaToWord(
         })
       );
 
+      const isUnifiedAccionPorAreaWord = Boolean(payload.unifiedAccionPorArea);
       const isUnifiedAccionWord =
-        Boolean(payload.unifiedAccionPorNivelArea) && !payload.isEspecialista;
+        isUnifiedAccionPorAreaWord ||
+        (Boolean(payload.unifiedAccionPorNivelArea) && !payload.isEspecialista);
       const wordActionSpans = isUnifiedAccionWord
-        ? computeAreaNivelSubrowSpans(
-            rows,
-            hitos,
-            payload.year,
-            Boolean(payload.isEspecialista),
-            payload.territorioLabel || 'UGEL'
-          )
+        ? isUnifiedAccionPorAreaWord
+          ? computeAreaActionSubrowSpans(
+              rows,
+              hitos,
+              payload.year,
+              Boolean(payload.isEspecialista),
+              payload.territorioLabel || 'UGEL'
+            )
+          : computeAreaNivelSubrowSpans(
+              rows,
+              hitos,
+              payload.year,
+              Boolean(payload.isEspecialista),
+              payload.territorioLabel || 'UGEL'
+            )
         : [];
       const wordDirObjSpans = isUnifiedObjetivoWord
         ? computeGroupedSubrowSpans(
@@ -3645,13 +3862,6 @@ export async function exportGestionEstrategicaToWord(
               size: 7,
             })
           );
-          sub.cells.forEach((cv, hIdx) => {
-            const st = getHitoStageColorTheme(hIdx);
-            cells.push(
-              makeDocxCell(cv.n || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 7 }),
-              makeDocxCell(cv.pct || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 7 })
-            );
-          });
           if (sIdx === 0) {
             cells.push(
               makeDocxCell(formatTendencia(row.tendenciaDelta), {
@@ -3662,6 +3872,15 @@ export async function exportGestionEstrategicaToWord(
                 size: 7.5,
               })
             );
+          }
+          sub.cells.forEach((cv, hIdx) => {
+            const st = getHitoStageColorTheme(hIdx);
+            cells.push(
+              makeDocxCell(cv.n || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 7 }),
+              makeDocxCell(cv.pct || ' ', { bgHex: st.bodyTintHex, bold: true, align: AlignmentType.CENTER, size: 7 })
+            );
+          });
+          if (sIdx === 0) {
             if (!isUnifiedAccionWord || actionGroupMeta?.isGroupStart) {
               const actionRowSpan =
                 isUnifiedAccionWord && actionGroupMeta

@@ -541,9 +541,9 @@ describe('exportGestionEstrategicaMatrices', () => {
     await loadedWb.xlsx.load(arrayBuffer);
 
     const proySheet = loadedWb.getWorksheet('Hitos y Proyección');
-    // En Docente, fila 5 = encabezados por hito (col 5 = Hito 0 EDI, col 7 = Hito 1 EP1)
-    const hito0Fill = proySheet?.getCell(5, 5).fill as ExcelJS.FillPattern | undefined;
-    const hito1Fill = proySheet?.getCell(5, 7).fill as ExcelJS.FillPattern | undefined;
+    // En Docente, fila 5 = encabezados por hito (col 4=SECCIÓN, 5=PROYECCIÓN, 6=TENDENCIA, 7=Hito 0 EDI, 9=Hito 1 EP1)
+    const hito0Fill = proySheet?.getCell(5, 7).fill as ExcelJS.FillPattern | undefined;
+    const hito1Fill = proySheet?.getCell(5, 9).fill as ExcelJS.FillPattern | undefined;
     expect(hito0Fill?.fgColor?.argb).toBe('FFE0F2FE');
     expect(hito1Fill?.fgColor?.argb).toBe('FFD1FAE5');
   });
@@ -841,5 +841,200 @@ describe('exportGestionEstrategicaMatrices', () => {
     expect(docXml).toContain('MATEMÁTICA');
     expect(docXml).toContain('LECTURA');
     expect(docXml).toContain('Estrategia CAME global');
+  });
+
+  it('fusiona Acción, Actividades y Cronograma por área (unifiedAccionPorArea) cruzando niveles y grados para Especialista/DREP y Directores en Excel, PDF y Word', async () => {
+    const baseSec = [
+      {
+        seccion: 'A',
+        hitos: {
+          0: { puntaje: 16, totalEstudiantes: 20, satisfactorioCount: 10, satisfactorioPct: 50 },
+        },
+      },
+    ];
+    const unifiedAreaActionPayload: ExportMatricesPayload = {
+      ...samplePayload,
+      isDocente: false,
+      isEspecialista: true,
+      unifiedAccionPorArea: true,
+      rows: [
+        {
+          ...samplePayload.rows[0],
+          rowKey: '4_1__PROMEDIO_GRADO',
+          areaKey: '1',
+          areaNombre: 'Matemática',
+          nivelKey: 'nivel_1',
+          nivelLabel: 'Primaria',
+          gradoText: '4°',
+          gradoLabel: '4°',
+          seccionesData: baseSec,
+          accionEstrategica: 'Acción integral Matemática',
+          actividadesOperativas: 'Actividades integrales Matemática',
+          cronogramaResponsable: 'Mar - Dic / Especialista Mat',
+        },
+        {
+          ...samplePayload.rows[0],
+          rowKey: '7_1__PROMEDIO_GRADO',
+          areaKey: '1',
+          areaNombre: 'Matemática',
+          nivelKey: 'nivel_2',
+          nivelLabel: 'Secundaria',
+          gradoText: '7°',
+          gradoLabel: '7°',
+          seccionesData: baseSec,
+          accionEstrategica: 'Acción integral Matemática',
+          actividadesOperativas: 'Actividades integrales Matemática',
+          cronogramaResponsable: 'Mar - Dic / Especialista Mat',
+        },
+        {
+          ...samplePayload.rows[0],
+          rowKey: '4_2__PROMEDIO_GRADO',
+          areaKey: '2',
+          areaNombre: 'Comunicación',
+          nivelKey: 'nivel_1',
+          nivelLabel: 'Primaria',
+          gradoText: '4°',
+          gradoLabel: '4°',
+          seccionesData: baseSec,
+          accionEstrategica: 'Acción integral Comunicación',
+          actividadesOperativas: 'Actividades integrales Comunicación',
+          cronogramaResponsable: 'Abr - Nov / Especialista Com',
+        },
+      ],
+    };
+
+    // 1. Excel: en Hitos y Proyección (vista Especialista/DREP: 2 subfilas por grado, sin col Sección -> col J=10 es Acción, K=11 Actividades, L=12 Cronograma),
+    // Matemática Primaria + Secundaria (4° + 7° -> 4 subfilas) comparten J7:J10; Comunicación (4° -> 2 subfilas) ocupa J11:J12.
+    await exportGestionEstrategicaToExcel(unifiedAreaActionPayload);
+    const excelBuf = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(capturedBlobs[0]);
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(excelBuf);
+    const proySheet = wb.getWorksheet('Hitos y Proyección')!;
+    const merges: string[] = (proySheet.model as any).merges || [];
+    expect(merges).toContain('J7:J10');
+    expect(merges).toContain('K7:K10');
+    expect(merges).toContain('L7:L10');
+    expect(merges).toContain('J11:J12');
+
+    // 2. PDF: Matemática usa rowSpan=4 (2 grados x 2 subfilas) y la fila 7° no duplica celda
+    await exportGestionEstrategicaToPDF(unifiedAreaActionPayload);
+    const lastAutoTableCall = mockAutoTable.mock.calls[mockAutoTable.mock.calls.length - 1][1];
+    const matActionCell = lastAutoTableCall.body[0].find(
+      (c: any) => c?.content === 'Acción integral Matemática'
+    );
+    expect(matActionCell?.rowSpan).toBe(4);
+    expect(
+      lastAutoTableCall.body[2].some((c: any) => c?.content === 'Acción integral Matemática')
+    ).toBe(false);
+
+    // 3. Word (.docx): incluye textos por área
+    await exportGestionEstrategicaToWord(unifiedAreaActionPayload);
+    const wordBuf = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(capturedBlobs[1]);
+    });
+    const zip = await JSZip.loadAsync(wordBuf);
+    const docXml = await zip.file('word/document.xml')?.async('string');
+    expect(docXml).toContain('Acción integral Matemática');
+    expect(docXml).toContain('Acción integral Comunicación');
+  });
+
+  it('exporta Docente con GRADO agrupado, SECCIÓN (con Evaluados/Estudiantes), TENDENCIA antes de METAS y título/rol en Excel, PDF y Word', async () => {
+    const docenteMultiSecPayload: ExportMatricesPayload = {
+      ...samplePayload,
+      heroTitle: 'Mediación Pedagógica Docente',
+      roleLabel: 'Docente',
+      isDocente: true,
+      rows: [
+        {
+          ...samplePayload.rows[0],
+          rowKey: '4_1__A',
+          gradoText: '4° A',
+          gradoLabel: '4°',
+          seccion: 'A',
+          evaluadosCount: 18,
+          rosterTotalCount: 25,
+        },
+        {
+          ...samplePayload.rows[0],
+          rowKey: '4_1__B',
+          gradoText: '4° B',
+          gradoLabel: '4°',
+          seccion: 'B',
+          evaluadosCount: 20,
+          rosterTotalCount: 24,
+        },
+      ],
+    };
+
+    // 1. Excel: en Hitos y Proyección, col D=SECCIÓN, E=PROYECCIÓN, F=TENDENCIA, G..=METAS, y C7:C14 fusiona "4°"
+    await exportGestionEstrategicaToExcel(docenteMultiSecPayload);
+    const excelBuf = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(capturedBlobs[0]);
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(excelBuf);
+
+    const proySheet = wb.getWorksheet('Hitos y Proyección')!;
+    expect(proySheet.getCell(1, 1).value).toBe('Mediación Pedagógica Docente — Hitos y Proyección');
+    expect(String(proySheet.getCell(2, 1).value)).toContain('Rol: Docente');
+    expect(proySheet.getCell(4, 3).value).toBe('GRADO');
+    expect(proySheet.getCell(4, 4).value).toBe('SECCIÓN');
+    expect(proySheet.getCell(4, 5).value).toBe('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN');
+    expect(proySheet.getCell(4, 6).value).toBe('TENDENCIA');
+    expect(String(proySheet.getCell(4, 7).value)).toContain('METAS DE NIVEL SATISFACTORIO');
+    expect((proySheet.model as any).merges || []).toContain('C7:C14');
+    expect(String(proySheet.getCell(7, 4).value)).toContain('Evaluados: 18');
+    expect(String(proySheet.getCell(7, 4).value)).toContain('Estudiantes: 25');
+    expect(String(proySheet.getCell(11, 4).value)).toContain('Evaluados: 20');
+    expect(proySheet.getCell(8, 8).value).toBe('70%');
+
+    const genSheet = wb.getWorksheet('General')!;
+    expect(genSheet.getCell(4, 17).value).toBe('SECCIÓN');
+    expect(genSheet.getCell(4, 18).value).toBe('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN');
+    expect(genSheet.getCell(4, 19).value).toBe('TENDENCIA');
+    expect(String(genSheet.getCell(4, 20).value)).toContain('METAS DE NIVEL SATISFACTORIO');
+
+    // 2. PDF: cabecera con SECCIÓN -> PROYECCIÓN -> TENDENCIA -> METAS, y GRADO con rowSpan=8
+    await exportGestionEstrategicaToPDF(docenteMultiSecPayload);
+    const proyPdfCall = mockAutoTable.mock.calls[mockAutoTable.mock.calls.length - 1][1];
+    expect(proyPdfCall.head[0].map((c: any) => c.content)).toEqual([
+      'OBJETIVO',
+      'INDICADORES',
+      'GRADO',
+      'SECCIÓN',
+      'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN',
+      'TENDENCIA',
+      'METAS DE NIVEL SATISFACTORIO 2026-2027',
+    ]);
+    expect(proyPdfCall.body[0][2].content).toContain('4°');
+    expect(proyPdfCall.body[0][2].content).not.toContain('4° A');
+    expect(proyPdfCall.body[0][2].rowSpan).toBe(8);
+    expect(proyPdfCall.body[0][3].content).toContain('Evaluados: 18');
+
+    // 3. Word (.docx): incluye título por rol, Rol: Docente y secciones con conteos
+    await exportGestionEstrategicaToWord(docenteMultiSecPayload);
+    const wordBuf = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(capturedBlobs[1]);
+    });
+    const zip = await JSZip.loadAsync(wordBuf);
+    const docXml = await zip.file('word/document.xml')?.async('string');
+    expect(docXml).toContain('Mediación Pedagógica Docente');
+    expect(docXml).toContain('Rol: Docente');
+    expect(docXml).toContain('Evaluados: 18');
+    expect(docXml).toContain('Estudiantes: 25');
   });
 });
