@@ -11,6 +11,7 @@ import {
   MAYO_VIRTUAL_HITO_INDEX,
   resolveHitoDisplayMeta,
   resolveUgelName,
+  stripEmptyFodaRows,
   summarizeChanges,
 } from '@/components/gestion-estrategica/ugelGovernanceUtils';
 
@@ -248,6 +249,42 @@ describe('ugelGovernanceUtils', () => {
     expect(applied['4_1__PROMEDIO_GRADO'].metasProximoAnio).toEqual({
       0: { cantidad: '10', porcentaje: '50' },
       [MAYO_VIRTUAL_HITO_INDEX]: { cantidad: '18', porcentaje: '75' },
+    });
+  });
+
+  it('etiqueta nodos dinámicos de Árboles (efectoDirecto4, causaIndirecta1_2) y preserva metadatos _upperCount/_lowerSubCounts cuando hay contenido', () => {
+    const base = {
+      '4_1__PROMEDIO_GRADO': {
+        arbolProblemas: {
+          problema: 'Bajo nivel de logro',
+        },
+      },
+    };
+    const edited = {
+      '4_1__PROMEDIO_GRADO': {
+        arbolProblemas: {
+          problema: 'Bajo nivel de logro',
+          efectoDirecto4: 'Cuarto efecto detectado',
+          causaIndirecta1_2: 'Segunda subcausa',
+          _upperCount: 4,
+          _lowerSubCounts: [2, 1],
+        },
+      },
+    };
+
+    const diffs = computeFodaFieldDiffs(base as any, edited as any);
+    expect(diffs.map((d) => d.fieldLabel)).toEqual([
+      'Árbol de Problemas → Causa Indirecta 1.2',
+      'Árbol de Problemas → Efecto Directo 4',
+    ]);
+
+    const stripped = stripEmptyFodaRows(edited as any);
+    expect(stripped['4_1__PROMEDIO_GRADO'].arbolProblemas).toEqual({
+      problema: 'Bajo nivel de logro',
+      efectoDirecto4: 'Cuarto efecto detectado',
+      causaIndirecta1_2: 'Segunda subcausa',
+      _upperCount: 4,
+      _lowerSubCounts: [2, 1],
     });
   });
 });

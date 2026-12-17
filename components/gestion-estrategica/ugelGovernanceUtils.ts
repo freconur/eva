@@ -8,10 +8,82 @@ import {
   CameAxisKey,
   MatrizCameData,
 } from '@/components/gestion-estrategica/MatrizCameCell';
-import { regiones, regionTexto } from '@/fuctions/regiones';
+import { gradosDeColegio, regiones, regionTexto } from '@/fuctions/regiones';
 
 export const VIRTUAL_HITO_INDEX_OFFSET = 101;
 export const MAYO_VIRTUAL_HITO_INDEX = VIRTUAL_HITO_INDEX_OFFSET + 4; // 105
+export const GLOBAL_FODA_ROW_KEY = '__GLOBAL_CAMPANA__';
+export const GLOBAL_FODA_ROW_LABEL = 'Campaña completa · Todas las áreas y grados';
+export const AREA_NIVEL_ACTION_ROW_PREFIX = '__AREA_NIVEL__';
+export const AREA_OBJETIVO_ROW_PREFIX = '__AREA_OBJ__';
+export const AREA_FODA_ROW_PREFIX = '__AREA_FODA__';
+
+export interface RowNivelInfo {
+  nivelId: 0 | 1 | 2 | null;
+  nivelKey: string;
+  nivelLabel: string;
+  nivelOrder: number;
+}
+
+const NIVEL_LABEL_BY_ID: Record<0 | 1 | 2, string> = {
+  0: 'Inicial',
+  1: 'Primaria',
+  2: 'Secundaria',
+};
+
+/**
+ * Resuelve el nivel educativo (Inicial = 0, Primaria = 1, Secundaria = 2)
+ * a partir del campo explícito `nivel` de la evaluación o del catálogo `gradosDeColegio`.
+ */
+export const resolveRowNivelInfo = (
+  gradoNum?: number | null,
+  evalNivel?: unknown
+): RowNivelInfo => {
+  const rawNivel = Array.isArray(evalNivel) ? evalNivel[0] : evalNivel;
+  if (rawNivel !== undefined && rawNivel !== null && String(rawNivel).trim() !== '') {
+    const parsed = Number(rawNivel);
+    if (parsed === 0 || parsed === 1 || parsed === 2) {
+      return {
+        nivelId: parsed,
+        nivelKey: `nivel_${parsed}`,
+        nivelLabel: NIVEL_LABEL_BY_ID[parsed],
+        nivelOrder: parsed,
+      };
+    }
+  }
+
+  const parsedGrado = Number(gradoNum);
+  if (Number.isFinite(parsedGrado) && parsedGrado > 0) {
+    const matched = gradosDeColegio.find((g) => g.id === parsedGrado);
+    if (matched && (matched.nivel === 0 || matched.nivel === 1 || matched.nivel === 2)) {
+      const nivelId = matched.nivel as 0 | 1 | 2;
+      return {
+        nivelId,
+        nivelKey: `nivel_${nivelId}`,
+        nivelLabel: NIVEL_LABEL_BY_ID[nivelId],
+        nivelOrder: nivelId,
+      };
+    }
+  }
+
+  return {
+    nivelId: null,
+    nivelKey: 'nivel_general',
+    nivelLabel: 'General',
+    nivelOrder: 9,
+  };
+};
+
+export const buildAreaNivelActionRowKey = (
+  areaKey: string,
+  nivelKey: string
+): string => `${AREA_NIVEL_ACTION_ROW_PREFIX}${areaKey}__${nivelKey}`;
+
+export const buildAreaObjetivoRowKey = (areaKey: string): string =>
+  `${AREA_OBJETIVO_ROW_PREFIX}${areaKey}`;
+
+export const buildAreaFodaRowKey = (areaKey: string): string =>
+  `${AREA_FODA_ROW_PREFIX}${areaKey}`;
 
 export interface HitoColumnBase {
   index: number;
@@ -447,6 +519,43 @@ const stripEmptyStringsMap = (
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 };
 
+const stripEmptyTreeMap = (
+  record?: Record<string, any>
+): Record<string, any> | undefined => {
+  if (!record) return undefined;
+  const cleaned: Record<string, any> = {};
+  let hasString = false;
+  Object.entries(record).forEach(([k, v]) => {
+    if (typeof v === 'string' && v.trim() !== '') {
+      cleaned[k] = v;
+      hasString = true;
+    }
+  });
+  if (!hasString) return undefined;
+
+  if (
+    typeof record._upperCount === 'number' &&
+    Number.isFinite(record._upperCount) &&
+    record._upperCount >= 1 &&
+    record._upperCount !== 3
+  ) {
+    cleaned._upperCount = Math.floor(record._upperCount);
+  }
+
+  if (Array.isArray(record._lowerSubCounts) && record._lowerSubCounts.length >= 1) {
+    const normalizedCounts = record._lowerSubCounts.map((c: any) =>
+      Math.max(1, Math.floor(Number(c) || 1))
+    );
+    const isDefault =
+      normalizedCounts.length === 3 && normalizedCounts.every((c) => c === 1);
+    if (!isDefault) {
+      cleaned._lowerSubCounts = normalizedCounts;
+    }
+  }
+
+  return cleaned;
+};
+
 export const stripEmptyFodaRows = (
   rows: Record<string, FodaEntryLike | Partial<FodaEntryLike>>
 ): Record<string, Partial<FodaEntryLike>> => {
@@ -545,15 +654,15 @@ export const stripEmptyFodaRows = (
       }
     }
 
-    const cleanedProblemas = stripEmptyStringsMap(
-      entry.arbolProblemas as Record<string, string> | undefined
+    const cleanedProblemas = stripEmptyTreeMap(
+      entry.arbolProblemas as Record<string, any> | undefined
     );
     if (cleanedProblemas) {
       cleaned.arbolProblemas = cleanedProblemas as unknown as ArbolProblemasData;
     }
 
-    const cleanedObjetivos = stripEmptyStringsMap(
-      entry.arbolObjetivos as Record<string, string> | undefined
+    const cleanedObjetivos = stripEmptyTreeMap(
+      entry.arbolObjetivos as Record<string, any> | undefined
     );
     if (cleanedObjetivos) {
       cleaned.arbolObjetivos = cleanedObjetivos as unknown as ArbolObjetivosData;
@@ -685,6 +794,24 @@ const formatHitoLabelNumber = (rawIdx: string): string => {
 const formatPathLabel = (path: string[]): string => {
   const joined = path.join('.');
   if (FIELD_LABELS[joined]) return FIELD_LABELS[joined];
+  if (path[0] === 'arbolProblemas' && path.length === 2) {
+    const key = path[1];
+    const effMatch = key.match(/^efectoDirecto(\d+)$/);
+    if (effMatch) return `Árbol de Problemas → Efecto Directo ${effMatch[1]}`;
+    const cDirMatch = key.match(/^causaDirecta(\d+)$/);
+    if (cDirMatch) return `Árbol de Problemas → Causa Directa ${cDirMatch[1]}`;
+    const cIndMatch = key.match(/^causaIndirecta(\d+)_(\d+)$/);
+    if (cIndMatch) return `Árbol de Problemas → Causa Indirecta ${cIndMatch[1]}.${cIndMatch[2]}`;
+  }
+  if (path[0] === 'arbolObjetivos' && path.length === 2) {
+    const key = path[1];
+    const finMatch = key.match(/^finDirecto(\d+)$/);
+    if (finMatch) return `Árbol de Objetivos → Fin Directo ${finMatch[1]}`;
+    const medMatch = key.match(/^medio(\d+)$/);
+    if (medMatch) return `Árbol de Objetivos → Medio ${medMatch[1]}`;
+    const mfMatch = key.match(/^medioFundamental(\d+)_(\d+)$/);
+    if (mfMatch) return `Árbol de Objetivos → Medio Fundamental ${mfMatch[1]}.${mfMatch[2]}`;
+  }
   if (path[0] === 'proyeccionesPorHito' && path.length === 2) {
     return `Proyección ${formatHitoLabelNumber(path[1])}`;
   }
@@ -694,7 +821,9 @@ const formatPathLabel = (path: string[]): string => {
   }
   if (path[0] === 'metasDirectorPorSeccion' && path.length === 4) {
     const metric = path[3] === 'cantidad' ? 'N°' : '%';
-    return `Metas Sección ${path[1]} · ${formatHitoLabelNumber(path[2])} (${metric})`;
+    const scopeLabel =
+      path[1] === '__INSTITUCIONAL__' ? 'Consolidado del Grado' : `Sección ${path[1]}`;
+    return `Metas ${scopeLabel} · ${formatHitoLabelNumber(path[2])} (${metric})`;
   }
   return joined;
 };
@@ -748,7 +877,15 @@ export const computeFodaFieldDiffs = (
       const path = (currItem || prevItem)!.path;
       changes.push({
         rowKey,
-        rowLabel: rowLabelsMap?.[rowKey] || rowKey,
+        rowLabel:
+          rowLabelsMap?.[rowKey] ||
+          (rowKey === GLOBAL_FODA_ROW_KEY
+            ? GLOBAL_FODA_ROW_LABEL
+            : rowKey.startsWith(AREA_FODA_ROW_PREFIX)
+              ? `FODA · Área ${rowKey.slice(AREA_FODA_ROW_PREFIX.length)}`
+              : rowKey.startsWith(AREA_OBJETIVO_ROW_PREFIX)
+                ? `Objetivo · Área ${rowKey.slice(AREA_OBJETIVO_ROW_PREFIX.length)}`
+                : rowKey),
         path,
         fieldLabel: formatPathLabel(path),
         beforeText,

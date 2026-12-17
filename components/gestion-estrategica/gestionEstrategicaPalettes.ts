@@ -787,6 +787,123 @@ export const buildGestionEstrategicaPaletteFromTheme = (
   cssVars: theme.cssVars,
 });
 
+export interface HitoStageColorTheme {
+  headerClass: string;
+  mesTextClass: string;
+  subHeaderClass: string;
+  bodyTintClass: string;
+  inputBorderClass: string;
+  headerBgHex: string;
+  headerTextHex: string;
+  subHeaderBgHex: string;
+  subHeaderTextHex: string;
+  bodyTintHex: string;
+}
+
+export const HITO_STAGE_COLOR_PALETTES: HitoStageColorTheme[] = [
+  {
+    headerClass: 'bg-sky-100 text-sky-900',
+    mesTextClass: 'text-sky-700',
+    subHeaderClass: 'bg-sky-50 text-sky-900',
+    bodyTintClass: 'bg-sky-50/40',
+    inputBorderClass: 'border-sky-200 focus:ring-sky-500',
+    headerBgHex: 'E0F2FE',
+    headerTextHex: '0C4A6E',
+    subHeaderBgHex: 'F0F9FF',
+    subHeaderTextHex: '0C4A6E',
+    bodyTintHex: 'F8FCFF',
+  },
+  {
+    headerClass: 'bg-emerald-100 text-emerald-900',
+    mesTextClass: 'text-emerald-700',
+    subHeaderClass: 'bg-emerald-50 text-emerald-900',
+    bodyTintClass: 'bg-emerald-50/40',
+    inputBorderClass: 'border-emerald-200 focus:ring-emerald-500',
+    headerBgHex: 'D1FAE5',
+    headerTextHex: '064E3B',
+    subHeaderBgHex: 'ECFDF5',
+    subHeaderTextHex: '064E3B',
+    bodyTintHex: 'F5FDF9',
+  },
+  {
+    headerClass: 'bg-amber-100 text-amber-900',
+    mesTextClass: 'text-amber-700',
+    subHeaderClass: 'bg-amber-50 text-amber-900',
+    bodyTintClass: 'bg-amber-50/40',
+    inputBorderClass: 'border-amber-200 focus:ring-amber-500',
+    headerBgHex: 'FEF3C7',
+    headerTextHex: '78350F',
+    subHeaderBgHex: 'FFFBEB',
+    subHeaderTextHex: '78350F',
+    bodyTintHex: 'FFFDF5',
+  },
+  {
+    headerClass: 'bg-violet-100 text-violet-900',
+    mesTextClass: 'text-violet-700',
+    subHeaderClass: 'bg-violet-50 text-violet-900',
+    bodyTintClass: 'bg-violet-50/40',
+    inputBorderClass: 'border-violet-200 focus:ring-violet-500',
+    headerBgHex: 'EDE9FE',
+    headerTextHex: '4C1D95',
+    subHeaderBgHex: 'F5F3FF',
+    subHeaderTextHex: '4C1D95',
+    bodyTintHex: 'FAF9FF',
+  },
+  {
+    headerClass: 'bg-rose-100 text-rose-900',
+    mesTextClass: 'text-rose-700',
+    subHeaderClass: 'bg-rose-50 text-rose-900',
+    bodyTintClass: 'bg-rose-50/40',
+    inputBorderClass: 'border-rose-200 focus:ring-rose-500',
+    headerBgHex: 'FFE4E6',
+    headerTextHex: '881337',
+    subHeaderBgHex: 'FFF1F2',
+    subHeaderTextHex: '881337',
+    bodyTintHex: 'FFF8F9',
+  },
+  {
+    headerClass: 'bg-cyan-100 text-cyan-900',
+    mesTextClass: 'text-cyan-700',
+    subHeaderClass: 'bg-cyan-50 text-cyan-900',
+    bodyTintClass: 'bg-cyan-50/40',
+    inputBorderClass: 'border-cyan-200 focus:ring-cyan-500',
+    headerBgHex: 'CFFAFE',
+    headerTextHex: '164E63',
+    subHeaderBgHex: 'ECFEFF',
+    subHeaderTextHex: '164E63',
+    bodyTintHex: 'F5FEFF',
+  },
+  {
+    headerClass: 'bg-indigo-100 text-indigo-900',
+    mesTextClass: 'text-indigo-700',
+    subHeaderClass: 'bg-indigo-50 text-indigo-900',
+    bodyTintClass: 'bg-indigo-50/40',
+    inputBorderClass: 'border-indigo-200 focus:ring-indigo-500',
+    headerBgHex: 'E0E7FF',
+    headerTextHex: '312E81',
+    subHeaderBgHex: 'EEF2FF',
+    subHeaderTextHex: '312E81',
+    bodyTintHex: 'F7F8FF',
+  },
+  {
+    headerClass: 'bg-orange-100 text-orange-900',
+    mesTextClass: 'text-orange-700',
+    subHeaderClass: 'bg-orange-50 text-orange-900',
+    bodyTintClass: 'bg-orange-50/40',
+    inputBorderClass: 'border-orange-200 focus:ring-orange-500',
+    headerBgHex: 'FFEDD5',
+    headerTextHex: '7C2D12',
+    subHeaderBgHex: 'FFF7ED',
+    subHeaderTextHex: '7C2D12',
+    bodyTintHex: 'FFFBF7',
+  },
+];
+
+export const getHitoStageColorTheme = (stageIdx: number): HitoStageColorTheme => {
+  const safeIdx = Math.abs(Math.floor(stageIdx)) % HITO_STAGE_COLOR_PALETTES.length;
+  return HITO_STAGE_COLOR_PALETTES[safeIdx];
+};
+
 export const getGestionEstrategicaPalette = (
   paletteId?: string,
   customColorHex?: string

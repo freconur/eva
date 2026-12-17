@@ -89,6 +89,7 @@ interface Props {
   effectiveYear?: number;
   campanaNombre?: string;
   roleLabel?: string;
+  hideSecciones?: boolean;
 }
 
 interface StageAnalyticsPoint {
@@ -247,6 +248,7 @@ export const GraficoProyeccionFodaModal: React.FC<Props> = ({
   effectiveYear,
   campanaNombre,
   roleLabel,
+  hideSecciones = false,
 }) => {
   const [mounted, setMounted] = useState(false);
   const [selectedRowKey, setSelectedRowKey] = useState<string>('');
@@ -288,8 +290,8 @@ export const GraficoProyeccionFodaModal: React.FC<Props> = ({
   );
 
   const seccionesList = useMemo(
-    () => activeRow?.seccionesData || [],
-    [activeRow]
+    () => (hideSecciones ? [] : activeRow?.seccionesData || []),
+    [activeRow, hideSecciones]
   );
 
   // Resolver mapa de resultados reales según alcance (Consolidado vs Sección específica)
@@ -822,7 +824,7 @@ export const GraficoProyeccionFodaModal: React.FC<Props> = ({
                   ? `Sección ${selectedScope}`
                   : activeRow.isGradoPromedio
                     ? 'Promedio del Grado'
-                    : seccionesList.length > 0
+                    : hideSecciones || seccionesList.length > 0
                       ? 'Consolidado del Grado'
                       : `Sección ${activeRow.seccion}`}
               </p>
@@ -861,9 +863,9 @@ export const GraficoProyeccionFodaModal: React.FC<Props> = ({
                   name: `${r.areaNombre} — ${r.gradoLabel}${
                     r.isGradoPromedio
                       ? ' (Promedio del Grado)'
-                      : r.seccionesData && r.seccionesData.length > 0
+                      : !hideSecciones && r.seccionesData && r.seccionesData.length > 0
                         ? ` (${r.seccionesData.length} secciones)`
-                        : r.seccion
+                        : !hideSecciones && r.seccion
                           ? ` · Sección ${r.seccion}`
                           : ''
                   }`,

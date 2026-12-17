@@ -2,6 +2,10 @@ import React, { useCallback } from 'react';
 import {
   ArbolObjetivosData,
   ArbolProblemasData,
+  OBJETIVOS_TREE_SPEC,
+  PROBLEMAS_TREE_SPEC,
+  resolveTreeLowerSubCounts,
+  resolveTreeUpperCount,
 } from '@/components/gestion-estrategica/ArbolesMatriz';
 
 export type CameAxisKey = 'corregir' | 'afrontar' | 'mantener' | 'explotar';
@@ -89,39 +93,51 @@ export function buildCameAxisInsumos(
 ): CameAxisInsumoItem[] {
   if (!source) return [];
   const items: CameAxisInsumoItem[] = [];
-  const ap = source.arbolProblemas;
-  const ao = source.arbolObjetivos;
+  const ap = source.arbolProblemas as Record<string, any> | undefined;
+  const ao = source.arbolObjetivos as Record<string, any> | undefined;
 
   if (axis === 'corregir') {
     pushIfFilled(items, 'Debilidades (FODA)', source.debilidades);
-    pushIfFilled(items, 'Causa directa 1', ap?.causaDirecta1);
-    pushIfFilled(items, 'Causa directa 2', ap?.causaDirecta2);
-    pushIfFilled(items, 'Causa directa 3', ap?.causaDirecta3);
-    pushIfFilled(items, 'Causa indirecta 1.1', ap?.causaIndirecta1_1);
-    pushIfFilled(items, 'Causa indirecta 2.1', ap?.causaIndirecta2_1);
-    pushIfFilled(items, 'Causa indirecta 3.1', ap?.causaIndirecta3_1);
+    const subCounts = resolveTreeLowerSubCounts(ap, PROBLEMAS_TREE_SPEC);
+    subCounts.forEach((_, idx) => {
+      const i = idx + 1;
+      pushIfFilled(items, `Causa directa ${i}`, ap?.[`causaDirecta${i}`]);
+    });
+    subCounts.forEach((subCount, idx) => {
+      const i = idx + 1;
+      for (let j = 1; j <= subCount; j++) {
+        pushIfFilled(items, `Causa indirecta ${i}.${j}`, ap?.[`causaIndirecta${i}_${j}`]);
+      }
+    });
   } else if (axis === 'afrontar') {
     pushIfFilled(items, 'Amenazas (FODA)', source.amenazas);
     pushIfFilled(items, 'Problema central', ap?.problema);
     pushIfFilled(items, 'Efecto final', ap?.efectoFinal);
-    pushIfFilled(items, 'Efecto directo 1', ap?.efectoDirecto1);
-    pushIfFilled(items, 'Efecto directo 2', ap?.efectoDirecto2);
-    pushIfFilled(items, 'Efecto directo 3', ap?.efectoDirecto3);
+    const upperCount = resolveTreeUpperCount(ap, PROBLEMAS_TREE_SPEC.upperPrefix);
+    for (let i = 1; i <= upperCount; i++) {
+      pushIfFilled(items, `Efecto directo ${i}`, ap?.[`efectoDirecto${i}`]);
+    }
   } else if (axis === 'mantener') {
     pushIfFilled(items, 'Fortalezas (FODA)', source.fortalezas);
     pushIfFilled(items, 'Fin último', ao?.finUltimo);
-    pushIfFilled(items, 'Fin directo 1', ao?.finDirecto1);
-    pushIfFilled(items, 'Fin directo 2', ao?.finDirecto2);
-    pushIfFilled(items, 'Fin directo 3', ao?.finDirecto3);
+    const upperCount = resolveTreeUpperCount(ao, OBJETIVOS_TREE_SPEC.upperPrefix);
+    for (let i = 1; i <= upperCount; i++) {
+      pushIfFilled(items, `Fin directo ${i}`, ao?.[`finDirecto${i}`]);
+    }
   } else if (axis === 'explotar') {
     pushIfFilled(items, 'Oportunidades (FODA)', source.oportunidades);
     pushIfFilled(items, 'Objetivo central', ao?.objetivoCentral);
-    pushIfFilled(items, 'Estrategia/Medio 1', ao?.medio1);
-    pushIfFilled(items, 'Estrategia/Medio 2', ao?.medio2);
-    pushIfFilled(items, 'Estrategia/Medio 3', ao?.medio3);
-    pushIfFilled(items, 'Medio fundamental 1.1', ao?.medioFundamental1_1);
-    pushIfFilled(items, 'Medio fundamental 2.1', ao?.medioFundamental2_1);
-    pushIfFilled(items, 'Medio fundamental 3.1', ao?.medioFundamental3_1);
+    const subCounts = resolveTreeLowerSubCounts(ao, OBJETIVOS_TREE_SPEC);
+    subCounts.forEach((_, idx) => {
+      const i = idx + 1;
+      pushIfFilled(items, `Estrategia/Medio ${i}`, ao?.[`medio${i}`]);
+    });
+    subCounts.forEach((subCount, idx) => {
+      const i = idx + 1;
+      for (let j = 1; j <= subCount; j++) {
+        pushIfFilled(items, `Medio fundamental ${i}.${j}`, ao?.[`medioFundamental${i}_${j}`]);
+      }
+    });
   }
 
   return items;
@@ -160,14 +176,14 @@ export const MatrizCameCell: React.FC<MatrizCameCellProps> = React.memo(
     );
 
     return (
-      <div className="min-w-[680px] w-full bg-white text-xs divide-y divide-slate-200">
+      <div className="min-w-[680px] w-full flex-1 h-full flex flex-col bg-white text-xs divide-y divide-slate-200">
         {CAME_AXES.map((axis) => {
           const entry = value?.[axis.key] || {};
           const insumos = buildCameAxisInsumos(axis.key, insumosSource);
           return (
             <div
               key={axis.key}
-              className="grid grid-cols-[6.5rem_14.5rem_1fr_1fr] divide-x divide-slate-200"
+              className="flex-1 min-h-[88px] grid grid-cols-[6.5rem_14.5rem_1fr_1fr] divide-x divide-slate-200"
             >
               <div
                 className={`${axis.rowBgClass} ${axis.badgeTextClass} p-2.5 font-extrabold text-[11px] tracking-wide flex items-start`}

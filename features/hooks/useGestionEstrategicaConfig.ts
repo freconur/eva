@@ -138,6 +138,9 @@ export const useGestionEstrategicaConfig = () => {
   const [mesesVirtualesPorCampana, setMesesVirtualesPorCampana] = useState<
     Record<string, number[]>
   >({});
+  const [accionUnificadaDirectorPorCampana, setAccionUnificadaDirectorPorCampana] = useState<
+    Record<string, boolean>
+  >({});
   const [loadingMatrizDoc, setLoadingMatrizDoc] = useState(true);
   const [loadingConfigDoc, setLoadingConfigDoc] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -282,6 +285,20 @@ export const useGestionEstrategicaConfig = () => {
           } else {
             setMesesVirtualesPorCampana({});
           }
+
+          const normalizeBoolMap = (raw: unknown): Record<string, boolean> => {
+            const out: Record<string, boolean> = {};
+            if (raw && typeof raw === 'object') {
+              Object.entries(raw as Record<string, unknown>).forEach(([campId, val]) => {
+                if (val === true) out[campId] = true;
+              });
+            }
+            return out;
+          };
+
+          setAccionUnificadaDirectorPorCampana(
+            normalizeBoolMap(data.accionUnificadaDirectorPorCampana)
+          );
         } else {
           setCampanasVisiblesDirector([DEFAULT_CAMPANA_ID]);
           setCampanasVisiblesEspecialista([DEFAULT_CAMPANA_ID]);
@@ -289,6 +306,7 @@ export const useGestionEstrategicaConfig = () => {
           setAccesoConfig(DEFAULT_GESTION_ESTRATEGICA_ACCESO);
           setIndicadoresPorCampana({});
           setMesesVirtualesPorCampana({});
+          setAccionUnificadaDirectorPorCampana({});
         }
         setLoadingConfigDoc(false);
       },
@@ -630,6 +648,67 @@ export const useGestionEstrategicaConfig = () => {
     [mesesVirtualesPorCampana]
   );
 
+  const persistCampanaBooleanFlag = useCallback(
+    async (opts: {
+      field: string;
+      prev: Record<string, boolean>;
+      setter: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+      campanaId: string;
+      enabled: boolean;
+      successOn: string;
+      successOff: string;
+      errorMsg: string;
+    }): Promise<boolean> => {
+      const next: Record<string, boolean> = { ...opts.prev };
+      if (opts.enabled) {
+        next[opts.campanaId] = true;
+      } else {
+        delete next[opts.campanaId];
+      }
+
+      opts.setter(next);
+      setIsSaving(true);
+      try {
+        await setDoc(
+          doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID),
+          {
+            [opts.field]: next,
+            ultimaActualizacion: new Date(),
+          },
+          { merge: true }
+        );
+        toast.success(opts.enabled ? opts.successOn : opts.successOff);
+        return true;
+      } catch (error) {
+        console.error(`Error al guardar ${opts.field}:`, error);
+        opts.setter(opts.prev);
+        toast.error(opts.errorMsg);
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    []
+  );
+
+  const saveAccionUnificadaDirectorCampana = useCallback(
+    (campanaId: string, enabled: boolean) =>
+      persistCampanaBooleanFlag({
+        field: 'accionUnificadaDirectorPorCampana',
+        prev: accionUnificadaDirectorPorCampana,
+        setter: setAccionUnificadaDirectorPorCampana,
+        campanaId,
+        enabled,
+        successOn:
+          'Acción, Actividades y Cronograma unificados por nivel y área habilitados para Directores',
+        successOff:
+          'Acción, Actividades y Cronograma restaurados por grado (modo base) para Directores',
+        errorMsg:
+          'No se pudo actualizar el modo de Acción, Actividades y Cronograma para Directores',
+      }),
+    [accionUnificadaDirectorPorCampana, persistCampanaBooleanFlag]
+  );
+
   return {
     campanas,
     campanasVisiblesDirector,
@@ -641,6 +720,7 @@ export const useGestionEstrategicaConfig = () => {
     accesoConfig,
     indicadoresPorCampana,
     mesesVirtualesPorCampana,
+    accionUnificadaDirectorPorCampana,
     loading: loadingMatrizDoc || loadingConfigDoc,
     isSaving,
     toggleCampanaDirector,
@@ -652,5 +732,6 @@ export const useGestionEstrategicaConfig = () => {
     toggleRolNivelAcceso,
     saveIndicadoresCampana,
     saveMesesVirtualesCampana,
+    saveAccionUnificadaDirectorCampana,
   };
 };

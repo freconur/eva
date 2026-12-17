@@ -153,6 +153,7 @@ export const AdminGestionEstrategica: React.FC = () => {
     campanasVisiblesDocente,
     indicadoresPorCampana,
     mesesVirtualesPorCampana = {},
+    accionUnificadaDirectorPorCampana = {},
     loading,
     isSaving,
     toggleCampanaDirector,
@@ -161,6 +162,7 @@ export const AdminGestionEstrategica: React.FC = () => {
     setCampanasVisiblesRolBulk,
     saveIndicadoresCampana,
     saveMesesVirtualesCampana,
+    saveAccionUnificadaDirectorCampana,
   } = useGestionEstrategicaConfig();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'matriz' | 'configuracion'>('matriz');
@@ -394,27 +396,60 @@ export const AdminGestionEstrategica: React.FC = () => {
     [resolveCategoryName]
   );
 
+  const resolveAreaIndicadoresRol = useCallback(
+    (
+      campData: IndicadoresCampana,
+      catId: string,
+      gradoCats: Array<{ key: string; catId: string }>
+    ): IndicadoresRol => {
+      if (
+        campData.porCategoria &&
+        Object.prototype.hasOwnProperty.call(campData.porCategoria, catId)
+      ) {
+        return {
+          ...EMPTY_INDICADORES_ROL,
+          ...(campData.porCategoria[catId] || {}),
+        };
+      }
+      const legacyGc = gradoCats.find((gc) => {
+        if ((gc.catId || 'general') !== catId) return false;
+        const entry = campData.porGradoCategoria?.[gc.key];
+        return Boolean(
+          entry?.director?.trim() ||
+            entry?.docente?.trim() ||
+            entry?.especialista?.trim()
+        );
+      });
+      if (legacyGc) {
+        return {
+          ...EMPTY_INDICADORES_ROL,
+          ...(campData.porGradoCategoria?.[legacyGc.key] || {}),
+        };
+      }
+      return { ...EMPTY_INDICADORES_ROL };
+    },
+    []
+  );
+
   const handleDraftChange = (
     campanaId: string,
     field: IndicadorRoleKey,
     value: string,
-    gradoCatKey?: string
+    catId?: string,
+    gradoCats: Array<{ key: string; catId: string }> = []
   ) => {
     setDraftIndicadores((prev) => {
       const currentCamp = prev[campanaId] || EMPTY_INDICADORES_CAMPANA;
-      if (gradoCatKey) {
-        const currentGc = {
-          ...EMPTY_INDICADORES_ROL,
-          ...(currentCamp.porGradoCategoria?.[gradoCatKey] || {}),
-        };
+      if (catId) {
+        const currentCat = resolveAreaIndicadoresRol(currentCamp, catId, gradoCats);
         return {
           ...prev,
           [campanaId]: {
             ...currentCamp,
-            porGradoCategoria: {
-              ...(currentCamp.porGradoCategoria || {}),
-              [gradoCatKey]: {
-                ...currentGc,
+            porCategoria: {
+              ...(currentCamp.porCategoria || {}),
+              [catId]: {
+                ...currentCat,
                 [field]: value,
               },
             },
@@ -469,25 +504,23 @@ export const AdminGestionEstrategica: React.FC = () => {
     campanaId: string,
     sourceField: IndicadorRoleKey,
     targetField: IndicadorRoleKey,
-    gradoCatKey?: string
+    catId?: string,
+    gradoCats: Array<{ key: string; catId: string }> = []
   ) => {
     setDraftIndicadores((prev) => {
       const currentCamp = prev[campanaId] || EMPTY_INDICADORES_CAMPANA;
-      if (gradoCatKey) {
-        const currentGc = {
-          ...EMPTY_INDICADORES_ROL,
-          ...(currentCamp.porGradoCategoria?.[gradoCatKey] || {}),
-        };
-        const sourceVal = currentGc[sourceField] || '';
+      if (catId) {
+        const currentCat = resolveAreaIndicadoresRol(currentCamp, catId, gradoCats);
+        const sourceVal = currentCat[sourceField] || '';
         if (!sourceVal.trim()) return prev;
         return {
           ...prev,
           [campanaId]: {
             ...currentCamp,
-            porGradoCategoria: {
-              ...(currentCamp.porGradoCategoria || {}),
-              [gradoCatKey]: {
-                ...currentGc,
+            porCategoria: {
+              ...(currentCamp.porCategoria || {}),
+              [catId]: {
+                ...currentCat,
                 [targetField]: sourceVal,
               },
             },
@@ -508,10 +541,11 @@ export const AdminGestionEstrategica: React.FC = () => {
 
   const handleDuplicateRolesAcrossRows = (
     campanaId: string,
-    targetGradoCats: Array<{ key: string }>,
+    targetCats: Array<{ id: string }>,
+    gradoCats: Array<{ key: string; catId: string }>,
     sourceField: IndicadorRoleKey,
     targetSpec: IndicadorRoleKey | 'otros',
-    hasGrados: boolean
+    hasAreas: boolean
   ) => {
     const targetFields: IndicadorRoleKey[] =
       targetSpec === 'otros'
@@ -526,7 +560,7 @@ export const AdminGestionEstrategica: React.FC = () => {
     setDraftIndicadores((prev) => {
       const currentCamp = prev[campanaId] || EMPTY_INDICADORES_CAMPANA;
 
-      if (!hasGrados) {
+      if (!hasAreas) {
         const val = currentCamp[sourceField] || '';
         if (!val.trim()) return prev;
         copiedCount = 1;
@@ -543,19 +577,16 @@ export const AdminGestionEstrategica: React.FC = () => {
         };
       }
 
-      const nextPorGc = { ...(currentCamp.porGradoCategoria || {}) };
-      targetGradoCats.forEach((gc) => {
-        const currentGc = {
-          ...EMPTY_INDICADORES_ROL,
-          ...(nextPorGc[gc.key] || {}),
-        };
-        const sourceVal = currentGc[sourceField] || '';
+      const nextPorCat = { ...(currentCamp.porCategoria || {}) };
+      targetCats.forEach((cat) => {
+        const currentCat = resolveAreaIndicadoresRol(currentCamp, cat.id, gradoCats);
+        const sourceVal = currentCat[sourceField] || '';
         if (sourceVal.trim()) {
-          const updatedGc = { ...currentGc };
+          const updatedCat = { ...currentCat };
           targetFields.forEach((tf) => {
-            updatedGc[tf] = sourceVal;
+            updatedCat[tf] = sourceVal;
           });
-          nextPorGc[gc.key] = updatedGc;
+          nextPorCat[cat.id] = updatedCat;
           copiedCount++;
         }
       });
@@ -565,7 +596,7 @@ export const AdminGestionEstrategica: React.FC = () => {
         ...prev,
         [campanaId]: {
           ...currentCamp,
-          porGradoCategoria: nextPorGc,
+          porCategoria: nextPorCat,
         },
       };
     });
@@ -589,38 +620,36 @@ export const AdminGestionEstrategica: React.FC = () => {
 
   const handleApplyBulkIndicador = (
     campanaId: string,
+    uniqueCats: Array<{ id: string }>,
     gradoCats: Array<{ key: string; catId: string }>
   ) => {
     const panel = getBulkPanelState(campanaId);
     const cleanText = panel.texto.trim();
     const selectedRoles = INDICADOR_ROLES.map((r) => r.key).filter((k) => panel.roles[k]);
-    if (!cleanText || gradoCats.length === 0 || selectedRoles.length === 0) return;
+    if (!cleanText || uniqueCats.length === 0 || selectedRoles.length === 0) return;
 
-    const targetRows = gradoCats.filter(
-      (gc) => panel.catFilter === 'all' || (gc.catId || 'general') === panel.catFilter
+    const targetRows = uniqueCats.filter(
+      (cat) => panel.catFilter === 'all' || cat.id === panel.catFilter
     );
     if (targetRows.length === 0) return;
 
     setDraftIndicadores((prev) => {
       const currentCamp = prev[campanaId] || EMPTY_INDICADORES_CAMPANA;
-      const nextPorGc = { ...(currentCamp.porGradoCategoria || {}) };
+      const nextPorCat = { ...(currentCamp.porCategoria || {}) };
 
-      targetRows.forEach((gc) => {
-        const currentGc = {
-          ...EMPTY_INDICADORES_ROL,
-          ...(nextPorGc[gc.key] || {}),
-        };
+      targetRows.forEach((cat) => {
+        const currentCat = resolveAreaIndicadoresRol(currentCamp, cat.id, gradoCats);
         selectedRoles.forEach((rk) => {
-          currentGc[rk] = panel.texto;
+          currentCat[rk] = panel.texto;
         });
-        nextPorGc[gc.key] = currentGc;
+        nextPorCat[cat.id] = currentCat;
       });
 
       return {
         ...prev,
         [campanaId]: {
           ...currentCamp,
-          porGradoCategoria: nextPorGc,
+          porCategoria: nextPorCat,
         },
       };
     });
@@ -630,7 +659,7 @@ export const AdminGestionEstrategica: React.FC = () => {
       .join(', ');
     toast.info(
       `Indicador aplicado a ${targetRows.length} ${
-        targetRows.length === 1 ? 'fila' : 'filas'
+        targetRows.length === 1 ? 'área' : 'áreas'
       } (${rolesLabel}). Recuerda guardar los cambios.`
     );
   };
@@ -741,6 +770,20 @@ export const AdminGestionEstrategica: React.FC = () => {
     }
   };
 
+  const handleToggleAccionUnificadaDirector = async (
+    campId: string,
+    enabled: boolean
+  ) => {
+    if (typeof saveAccionUnificadaDirectorCampana !== 'function') return;
+    const key = `accion-unificada:${campId}`;
+    setSavingSwitchKey(key);
+    try {
+      await saveAccionUnificadaDirectorCampana(campId, enabled);
+    } finally {
+      setSavingSwitchKey(null);
+    }
+  };
+
   const applyBulkVisibility = async (nextIds: string[], msg: string) => {
     if (typeof setCampanasVisiblesRolBulk === 'function') {
       await setCampanasVisiblesRolBulk(filterRoleVisibilidad, nextIds, msg);
@@ -798,24 +841,22 @@ export const AdminGestionEstrategica: React.FC = () => {
         );
 
       const configuredCount =
-        gradoCats.length > 0
-          ? gradoCats.filter((gc) =>
-              hasAnyRoleText(
-                saved.porGradoCategoria?.[gc.key] || saved.porCategoria?.[gc.catId]
-              )
+        uniqueCats.length > 0
+          ? uniqueCats.filter((cat) =>
+              hasAnyRoleText(resolveAreaIndicadoresRol(saved, cat.id, gradoCats))
             ).length
           : hasAnyRoleText(saved)
             ? 1
             : 0;
-      const totalCount = gradoCats.length > 0 ? gradoCats.length : 1;
+      const totalCount = uniqueCats.length > 0 ? uniqueCats.length : 1;
       const isConfigured = configuredCount > 0;
       const isDirty =
-        gradoCats.length > 0
-          ? gradoCats.some((gc) => {
-              const sGc = saved.porGradoCategoria?.[gc.key] || EMPTY_INDICADORES_ROL;
-              const dGc = draft.porGradoCategoria?.[gc.key] || EMPTY_INDICADORES_ROL;
+        uniqueCats.length > 0
+          ? uniqueCats.some((cat) => {
+              const sCat = resolveAreaIndicadoresRol(saved, cat.id, gradoCats);
+              const dCat = resolveAreaIndicadoresRol(draft, cat.id, gradoCats);
               return INDICADOR_ROLES.some(
-                (r) => (dGc[r.key] || '').trim() !== (sGc[r.key] || '').trim()
+                (r) => (dCat[r.key] || '').trim() !== (sCat[r.key] || '').trim()
               );
             })
           : INDICADOR_ROLES.some(
@@ -834,7 +875,13 @@ export const AdminGestionEstrategica: React.FC = () => {
         isDirty,
       };
     });
-  }, [campanas, indicadoresPorCampana, draftIndicadores, getCampaignGradoCategorias]);
+  }, [
+    campanas,
+    indicadoresPorCampana,
+    draftIndicadores,
+    getCampaignGradoCategorias,
+    resolveAreaIndicadoresRol,
+  ]);
 
   const indTotalCount = campanasIndicadoresMeta.length;
   const indConfiguredTotal = campanasIndicadoresMeta.filter((i) => i.isConfigured).length;
@@ -1223,6 +1270,44 @@ export const AdminGestionEstrategica: React.FC = () => {
                                       : 'Meses extra proyección'}
                                   </span>
                                 </button>
+                                {(() => {
+                                  const isAccionUnificada = Boolean(
+                                    accionUnificadaDirectorPorCampana?.[camp.id]
+                                  );
+                                  const isSavingAccionUnificada =
+                                    savingSwitchKey === `accion-unificada:${camp.id}`;
+                                  return (
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={isAccionUnificada}
+                                      title={`Activa para que el Director gestione una sola Acción estratégica, Actividades operativas y Cronograma / Responsable por nivel educativo y área en ${camp.nombre}.`}
+                                      disabled={isSaving}
+                                      onClick={() =>
+                                        handleToggleAccionUnificadaDirector(
+                                          camp.id,
+                                          !isAccionUnificada
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                                        isAccionUnificada
+                                          ? 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/80'
+                                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
+                                      }`}
+                                    >
+                                      {isSavingAccionUnificada ? (
+                                        <RiLoader4Line className="animate-spin text-xs shrink-0" />
+                                      ) : (
+                                        <RiStackLine aria-hidden="true" className="text-xs shrink-0" />
+                                      )}
+                                      <span>
+                                        {isAccionUnificada
+                                          ? 'Acción/Actividades/Cronograma: Por nivel y área (Director)'
+                                          : 'Acción/Actividades/Cronograma: Por grado'}
+                                      </span>
+                                    </button>
+                                  );
+                                })()}
                               </div>
                             </div>
 
@@ -1596,18 +1681,20 @@ export const AdminGestionEstrategica: React.FC = () => {
                                 </span>
                               )}
                               {uniqueCats.map((cat) => {
-                                const hasCat = gradoCats
-                                  .filter((gc) => (gc.catId || 'general') === cat.id)
-                                  .some((gc) => {
-                                    const sGc =
-                                      saved.porGradoCategoria?.[gc.key] ||
-                                      saved.porCategoria?.[gc.catId];
-                                    return Boolean(
-                                      sGc?.director?.trim() ||
-                                        sGc?.docente?.trim() ||
-                                        sGc?.especialista?.trim()
+                                const hasCat = Boolean(
+                                  (() => {
+                                    const sCat = resolveAreaIndicadoresRol(
+                                      saved,
+                                      cat.id,
+                                      gradoCats
                                     );
-                                  });
+                                    return (
+                                      (sCat.director || '').trim() ||
+                                      (sCat.docente || '').trim() ||
+                                      (sCat.especialista || '').trim()
+                                    );
+                                  })()
+                                );
                                 return (
                                   <span
                                     key={`pill-${camp.id}-${cat.id}`}
@@ -1653,12 +1740,10 @@ export const AdminGestionEstrategica: React.FC = () => {
                             const bulkPanel = getBulkPanelState(camp.id);
                             const selectedArea = campanaAreaFilter[camp.id] || 'all';
                             const selectedRoleView = campanaRoleView[camp.id] || 'todos';
-                            const visibleGradoCats =
+                            const visibleAreas =
                               selectedArea === 'all'
-                                ? gradoCats
-                                : gradoCats.filter(
-                                    (gc) => (gc.catId || 'general') === selectedArea
-                                  );
+                                ? uniqueCats
+                                : uniqueCats.filter((cat) => cat.id === selectedArea);
                             const rolesToRender =
                               selectedRoleView === 'todos'
                                 ? INDICADOR_ROLES
@@ -1670,20 +1755,24 @@ export const AdminGestionEstrategica: React.FC = () => {
                             };
 
                             const hasSourceTextInScope =
-                              gradoCats.length > 0
-                                ? visibleGradoCats.some((gc) =>
+                              uniqueCats.length > 0
+                                ? visibleAreas.some((cat) =>
                                     Boolean(
                                       (
-                                        draft.porGradoCategoria?.[gc.key]?.[dupPair.source] || ''
+                                        resolveAreaIndicadoresRol(
+                                          draft,
+                                          cat.id,
+                                          gradoCats
+                                        )[dupPair.source] || ''
                                       ).trim()
                                     )
                                   )
                                 : Boolean((draft[dupPair.source] || '').trim());
 
-                            const bulkTargetCount = gradoCats.filter(
-                              (gc) =>
+                            const bulkTargetCount = uniqueCats.filter(
+                              (cat) =>
                                 bulkPanel.catFilter === 'all' ||
-                                (gc.catId || 'general') === bulkPanel.catFilter
+                                cat.id === bulkPanel.catFilter
                             ).length;
                             const bulkSelectedRolesCount = INDICADOR_ROLES.filter(
                               (r) => bulkPanel.roles[r.key]
@@ -1693,7 +1782,7 @@ export const AdminGestionEstrategica: React.FC = () => {
                             <div className="px-4 pb-4 pt-3 bg-slate-50/70 border-t border-slate-100 space-y-3">
                               {/* Barra 1: Organización interna por Área y Rol */}
                               <div className="p-3 rounded-xl border border-slate-200/80 bg-white flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                                {gradoCats.length > 0 && uniqueCats.length > 1 ? (
+                                {uniqueCats.length > 1 ? (
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="text-xs font-bold text-slate-500 mr-1">
                                       Área:
@@ -1712,32 +1801,27 @@ export const AdminGestionEstrategica: React.FC = () => {
                                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                                       }`}
                                     >
-                                      Todas ({gradoCats.length})
+                                      Todas ({uniqueCats.length})
                                     </button>
-                                    {uniqueCats.map((cat) => {
-                                      const count = gradoCats.filter(
-                                        (gc) => (gc.catId || 'general') === cat.id
-                                      ).length;
-                                      return (
-                                        <button
-                                          key={`area-tab-${camp.id}-${cat.id}`}
-                                          type="button"
-                                          onClick={() =>
-                                            setCampanaAreaFilter((prev) => ({
-                                              ...prev,
-                                              [camp.id]: cat.id,
-                                            }))
-                                          }
-                                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                                            selectedArea === cat.id
-                                              ? 'bg-indigo-600 text-white shadow-xs'
-                                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                                          }`}
-                                        >
-                                          {cat.nombre} ({count})
-                                        </button>
-                                      );
-                                    })}
+                                    {uniqueCats.map((cat) => (
+                                      <button
+                                        key={`area-tab-${camp.id}-${cat.id}`}
+                                        type="button"
+                                        onClick={() =>
+                                          setCampanaAreaFilter((prev) => ({
+                                            ...prev,
+                                            [camp.id]: cat.id,
+                                          }))
+                                        }
+                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                                          selectedArea === cat.id
+                                            ? 'bg-indigo-600 text-white shadow-xs'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                                        }`}
+                                      >
+                                        {cat.nombre}
+                                      </button>
+                                    ))}
                                   </div>
                                 ) : (
                                   <span className="text-xs font-semibold text-slate-500">
@@ -1850,10 +1934,11 @@ export const AdminGestionEstrategica: React.FC = () => {
                                       onClick={() =>
                                         handleDuplicateRolesAcrossRows(
                                           camp.id,
-                                          visibleGradoCats,
+                                          visibleAreas,
+                                          gradoCats,
                                           dupPair.source,
                                           dupPair.target,
-                                          gradoCats.length > 0
+                                          uniqueCats.length > 0
                                         )
                                       }
                                       className="min-h-[34px] px-3 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
@@ -1863,7 +1948,7 @@ export const AdminGestionEstrategica: React.FC = () => {
                                     </button>
                                   </div>
 
-                                  {gradoCats.length > 0 && (
+                                  {uniqueCats.length > 1 && (
                                     <button
                                       type="button"
                                       aria-expanded={bulkPanel.open}
@@ -1881,12 +1966,12 @@ export const AdminGestionEstrategica: React.FC = () => {
                                       }`}
                                     >
                                       <RiStackLine className="text-sm" />
-                                      <span>Aplicar mismo indicador a varios grados</span>
+                                      <span>Aplicar mismo indicador a varias áreas</span>
                                     </button>
                                   )}
                                 </div>
 
-                                {gradoCats.length > 0 && bulkPanel.open && (
+                                {uniqueCats.length > 1 && bulkPanel.open && (
                                   <div className="pt-3 border-t border-slate-100 space-y-3">
                                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                                       <div>
@@ -1894,7 +1979,7 @@ export const AdminGestionEstrategica: React.FC = () => {
                                           htmlFor={`bulk-cat-${camp.id}`}
                                           className="block text-xs font-bold text-slate-600 mb-1"
                                         >
-                                          Grados y áreas destino:
+                                          Áreas destino:
                                         </label>
                                         <select
                                           id={`bulk-cat-${camp.id}`}
@@ -1907,18 +1992,13 @@ export const AdminGestionEstrategica: React.FC = () => {
                                           className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                         >
                                           <option value="all">
-                                            Todos los grados y áreas ({gradoCats.length})
+                                            Todas las áreas ({uniqueCats.length})
                                           </option>
-                                          {uniqueCats.map((cat) => {
-                                            const count = gradoCats.filter(
-                                              (gc) => (gc.catId || 'general') === cat.id
-                                            ).length;
-                                            return (
-                                              <option key={cat.id} value={cat.id}>
-                                                Todos los grados de {cat.nombre} ({count})
-                                              </option>
-                                            );
-                                          })}
+                                          {uniqueCats.map((cat) => (
+                                            <option key={cat.id} value={cat.id}>
+                                              {cat.nombre}
+                                            </option>
+                                          ))}
                                         </select>
                                       </div>
 
@@ -2018,13 +2098,15 @@ export const AdminGestionEstrategica: React.FC = () => {
                                           bulkTargetCount === 0 ||
                                           bulkSelectedRolesCount === 0
                                         }
-                                        onClick={() => handleApplyBulkIndicador(camp.id, gradoCats)}
+                                        onClick={() =>
+                                          handleApplyBulkIndicador(camp.id, uniqueCats, gradoCats)
+                                        }
                                         className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold inline-flex items-center gap-1.5"
                                       >
                                         <RiStackLine className="text-sm" />
                                         <span>
                                           Aplicar a {bulkTargetCount}{' '}
-                                          {bulkTargetCount === 1 ? 'grado/área' : 'grados/áreas'}
+                                          {bulkTargetCount === 1 ? 'área' : 'áreas'}
                                         </span>
                                       </button>
                                     </div>
@@ -2032,8 +2114,8 @@ export const AdminGestionEstrategica: React.FC = () => {
                                 )}
                               </div>
 
-                              {/* Matriz tabular de grados/áreas x roles */}
-                              {gradoCats.length > 0 ? (
+                              {/* Matriz tabular de áreas x roles (1 indicador por área) */}
+                              {uniqueCats.length > 0 ? (
                                 <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
                                   <div className="overflow-auto max-h-[560px]">
                                     <table
@@ -2047,7 +2129,7 @@ export const AdminGestionEstrategica: React.FC = () => {
                                             scope="col"
                                             className="sticky left-0 z-30 bg-slate-100 w-[195px] min-w-[195px] px-3.5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 border-r border-slate-200"
                                           >
-                                            Grado / Área
+                                            Área
                                           </th>
                                           {rolesToRender.map((roleCfg) => {
                                             const headerBg =
@@ -2078,104 +2160,75 @@ export const AdminGestionEstrategica: React.FC = () => {
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-slate-200 text-xs">
-                                        {visibleGradoCats.map((gc) => {
-                                          const gcDraft = {
-                                            ...EMPTY_INDICADORES_ROL,
-                                            ...(draft.porGradoCategoria?.[gc.key] || {}),
-                                          };
+                                        {visibleAreas.map((cat) => {
+                                          const catDraft = resolveAreaIndicadoresRol(
+                                            draft,
+                                            cat.id,
+                                            gradoCats
+                                          );
+                                          const gradosInArea = Array.from(
+                                            new Set(
+                                              gradoCats
+                                                .filter((gc) => (gc.catId || 'general') === cat.id)
+                                                .map((gc) => gc.gradoLabel)
+                                            )
+                                          );
                                           const rowCopySource =
-                                            gcDraft.director.trim() ||
-                                            gcDraft.especialista.trim() ||
-                                            gcDraft.docente.trim();
-                                          const filledRolesCount = INDICADOR_ROLES.filter((r) =>
-                                            Boolean(gcDraft[r.key].trim())
-                                          ).length;
+                                            (catDraft.director || '').trim() ||
+                                            (catDraft.especialista || '').trim() ||
+                                            (catDraft.docente || '').trim();
 
                                           return (
                                             <tr
-                                              key={`ind-gc-${camp.id}-${gc.key}`}
+                                              key={`ind-cat-${camp.id}-${cat.id}`}
                                               className="align-top hover:bg-slate-50/40"
                                             >
                                               <td className="sticky left-0 z-10 bg-white align-top p-3 border-r border-slate-200 w-[195px] min-w-[195px] shadow-[inset_-1px_0_0_0_#e2e8f0]">
-                                                <div className="flex flex-col items-start gap-2">
-                                                  <div className="flex flex-wrap items-center gap-1.5">
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-extrabold bg-slate-100 text-slate-800 border border-slate-200">
-                                                      {gc.gradoLabel}
+                                                <div className="flex flex-col items-start gap-1.5">
+                                                  <span className="text-xs font-extrabold uppercase tracking-wide text-slate-900 leading-snug">
+                                                    {cat.nombre}
+                                                  </span>
+                                                  {gradosInArea.length > 0 && (
+                                                    <span className="text-[11px] font-medium text-slate-500">
+                                                      Grados: {gradosInArea.join(', ')}
                                                     </span>
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 leading-snug">
-                                                      {gc.catNombre}
-                                                    </span>
-                                                  </div>
-
-                                                  <div className="flex flex-wrap items-center gap-1">
-                                                    {INDICADOR_ROLES.map((r) => {
-                                                      const isFilled = Boolean(
-                                                        gcDraft[r.key].trim()
-                                                      );
-                                                      return (
-                                                        <span
-                                                          key={`dot-${gc.key}-${r.key}`}
-                                                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold border ${
-                                                            isFilled
-                                                              ? r.badgeClass
-                                                              : 'bg-slate-50 text-slate-400 border-slate-200'
-                                                          }`}
-                                                          title={`${r.label}: ${
-                                                            isFilled ? 'Configurado' : 'Pendiente'
-                                                          }`}
-                                                        >
-                                                          <span
-                                                            className={`w-1.5 h-1.5 rounded-full ${
-                                                              isFilled
-                                                                ? r.dotClass
-                                                                : 'bg-slate-300'
-                                                            }`}
-                                                          />
-                                                          {r.shortLabel}
-                                                        </span>
-                                                      );
-                                                    })}
-                                                    <span className="text-xs text-slate-400 font-medium">
-                                                      {filledRolesCount}/3
-                                                    </span>
-                                                  </div>
-
-                                                  {gradoCats.length > 1 && rowCopySource && (
+                                                  )}
+                                                  {uniqueCats.length > 1 && rowCopySource && (
                                                     <button
                                                       type="button"
                                                       onClick={() =>
                                                         updateBulkPanelState(camp.id, {
                                                           open: true,
                                                           texto: rowCopySource,
-                                                          catFilter: gc.catId || 'general',
+                                                          catFilter: cat.id,
                                                         })
                                                       }
-                                                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
-                                                      title="Usar este indicador para replicarlo a otros grados"
+                                                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline mt-0.5"
+                                                      title="Usar este indicador para replicarlo a otras áreas"
                                                     >
                                                       <RiStackLine className="text-xs" />
-                                                      <span>Replicar a todos</span>
+                                                      <span>Replicar a otras áreas</span>
                                                     </button>
                                                   )}
                                                 </div>
                                               </td>
 
                                               {rolesToRender.map((roleCfg) => {
-                                                const fieldVal = gcDraft[roleCfg.key];
+                                                const fieldVal = catDraft[roleCfg.key] || '';
                                                 const copyCandidate = INDICADOR_ROLES.find(
                                                   (other) =>
                                                     other.key !== roleCfg.key &&
-                                                    gcDraft[other.key].trim() !== '' &&
-                                                    gcDraft[other.key] !== fieldVal
+                                                    (catDraft[other.key] || '').trim() !== '' &&
+                                                    (catDraft[other.key] || '') !== fieldVal
                                                 );
                                                 return (
                                                   <td
-                                                    key={`field-${camp.id}-${gc.key}-${roleCfg.key}`}
+                                                    key={`field-${camp.id}-${cat.id}-${roleCfg.key}`}
                                                     className="p-2.5 align-top border-r last:border-r-0 border-slate-200 bg-white focus-within:bg-slate-50/50"
                                                   >
                                                     <textarea
-                                                      id={`ind-${roleCfg.key}-${camp.id}-${gc.key}`}
-                                                      aria-label={`${roleCfg.label} (${gc.gradoLabel} · ${gc.catNombre})`}
+                                                      id={`ind-${roleCfg.key}-${camp.id}-${cat.id}`}
+                                                      aria-label={`${roleCfg.label} (${cat.nombre})`}
                                                       rows={rolesToRender.length === 1 ? 3 : 4}
                                                       value={fieldVal}
                                                       onChange={(e) =>
@@ -2183,10 +2236,11 @@ export const AdminGestionEstrategica: React.FC = () => {
                                                           camp.id,
                                                           roleCfg.key,
                                                           e.target.value,
-                                                          gc.key
+                                                          cat.id,
+                                                          gradoCats
                                                         )
                                                       }
-                                                      placeholder={`Indicador ${roleCfg.label} (${gc.gradoLabel} ${gc.catNombre})...`}
+                                                      placeholder={`Indicador ${roleCfg.label} (${cat.nombre})...`}
                                                       className={`w-full min-h-[96px] p-2 rounded-lg border border-slate-200/90 bg-slate-50/30 text-xs text-slate-700 leading-relaxed placeholder-slate-400 focus:outline-none focus:ring-2 ${roleCfg.focusClass} focus:bg-white resize-y`}
                                                     />
                                                     {copyCandidate && (
@@ -2198,7 +2252,8 @@ export const AdminGestionEstrategica: React.FC = () => {
                                                               camp.id,
                                                               copyCandidate.key,
                                                               roleCfg.key,
-                                                              gc.key
+                                                              cat.id,
+                                                              gradoCats
                                                             )
                                                           }
                                                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-slate-600 text-xs font-semibold transition-colors"

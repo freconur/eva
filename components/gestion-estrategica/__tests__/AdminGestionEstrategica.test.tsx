@@ -8,6 +8,7 @@ const mockToggleCampanaRol = jest.fn();
 const mockSetCampanasVisiblesRolBulk = jest.fn();
 const mockSaveIndicadoresCampana = jest.fn();
 const mockSaveMesesVirtualesCampana = jest.fn();
+const mockSaveAccionUnificadaDirectorCampana = jest.fn();
 const mockGetDoc = jest.fn();
 
 jest.mock('@/firebase/firebase.config', () => ({
@@ -63,6 +64,7 @@ let mockVisiblesEspecialista = ['default'];
 let mockVisiblesDocente = ['default'];
 const mockIndicadoresPorCampana = {};
 let mockMesesVirtualesPorCampana: Record<string, number[]> = {};
+let mockAccionUnificadaDirectorPorCampana: Record<string, boolean> = {};
 
 jest.mock('next/head', () => ({
   __esModule: true,
@@ -100,6 +102,7 @@ jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
     campanasVisiblesDocente: mockVisiblesDocente,
     indicadoresPorCampana: mockIndicadoresPorCampana,
     mesesVirtualesPorCampana: mockMesesVirtualesPorCampana,
+    accionUnificadaDirectorPorCampana: mockAccionUnificadaDirectorPorCampana,
     loading: false,
     isSaving: false,
     toggleCampanaDirector: mockToggleCampanaDirector,
@@ -108,6 +111,7 @@ jest.mock('@/features/hooks/useGestionEstrategicaConfig', () => ({
     setCampanasVisiblesRolBulk: mockSetCampanasVisiblesRolBulk,
     saveIndicadoresCampana: mockSaveIndicadoresCampana,
     saveMesesVirtualesCampana: mockSaveMesesVirtualesCampana,
+    saveAccionUnificadaDirectorCampana: mockSaveAccionUnificadaDirectorCampana,
   }),
 }));
 
@@ -120,11 +124,13 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     mockVisiblesEspecialista = ['default'];
     mockVisiblesDocente = ['default'];
     mockMesesVirtualesPorCampana = {};
+    mockAccionUnificadaDirectorPorCampana = {};
     mockToggleCampanaDirector.mockResolvedValue(true);
     mockSetCampanasVisiblesDirectorBulk.mockResolvedValue(true);
     mockToggleCampanaRol.mockResolvedValue(true);
     mockSetCampanasVisiblesRolBulk.mockResolvedValue(true);
     mockSaveMesesVirtualesCampana.mockResolvedValue(true);
+    mockSaveAccionUnificadaDirectorCampana.mockResolvedValue(true);
     mockGetDoc.mockImplementation(async (ref: { path: string }) => {
       if (ref.path === 'evaluaciones/eval_mar') {
         return { exists: () => true, data: () => ({ mesDelExamen: 2 }) };
@@ -261,87 +267,87 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     // Expandir la campaña principal en la sección de Indicadores
     fireEvent.click(screen.getByRole('button', { name: /Campaña Principal 2026/i }));
 
-    // Escribir en Director de 1° LEE ('1_1')
-    const dirLeeInput = screen.getByLabelText(/Director \(1° · LEE\)/i);
+    // Escribir en Director de LEE ('1')
+    const dirLeeInput = screen.getByLabelText(/Director \(LEE\)/i);
     fireEvent.change(dirLeeInput, {
-      target: { value: 'Meta 1° Lectura: 80% satisfactorio' },
+      target: { value: 'Meta Lectura: 80% satisfactorio' },
     });
 
-    // En la fila 1° LEE aparecen botones "Copiar de Director" para Docente y Especialista
+    // En la fila LEE aparecen botones "Copiar de Director" para Docente y Especialista
     const copyBtns = screen.getAllByRole('button', { name: /Copiar de Director/i });
     expect(copyBtns).toHaveLength(2);
     fireEvent.click(copyBtns[0]);
-    const docLeeInput = screen.getByLabelText(/Docente \(1° · LEE\)/i) as HTMLTextAreaElement;
-    expect(docLeeInput.value).toBe('Meta 1° Lectura: 80% satisfactorio');
+    const docLeeInput = screen.getByLabelText(/Docente \(LEE\)/i) as HTMLTextAreaElement;
+    expect(docLeeInput.value).toBe('Meta Lectura: 80% satisfactorio');
 
-    // Escribir en Director de 1° RESUELVE PROBLEMAS ('1_2') y usar Duplicar en vista hacia los otros 2 roles
-    const dirMatInput = screen.getByLabelText(/Director \(1° · RESUELVE PROBLEMAS\)/i);
+    // Escribir en Director de RESUELVE PROBLEMAS ('2') y usar Duplicar en vista hacia los otros 2 roles
+    const dirMatInput = screen.getByLabelText(/Director \(RESUELVE PROBLEMAS\)/i);
     fireEvent.change(dirMatInput, {
-      target: { value: 'Meta 1° Matemática: 75% satisfactorio' },
+      target: { value: 'Meta Matemática: 75% satisfactorio' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Duplicar en vista/i }));
 
     const docMatInput = screen.getByLabelText(
-      /Docente \(1° · RESUELVE PROBLEMAS\)/i
+      /Docente \(RESUELVE PROBLEMAS\)/i
     ) as HTMLTextAreaElement;
     const espMatInput = screen.getByLabelText(
-      /Especialista \(1° · RESUELVE PROBLEMAS\)/i
+      /Especialista \(RESUELVE PROBLEMAS\)/i
     ) as HTMLTextAreaElement;
-    expect(docMatInput.value).toBe('Meta 1° Matemática: 75% satisfactorio');
-    expect(espMatInput.value).toBe('Meta 1° Matemática: 75% satisfactorio');
+    expect(docMatInput.value).toBe('Meta Matemática: 75% satisfactorio');
+    expect(espMatInput.value).toBe('Meta Matemática: 75% satisfactorio');
 
     // Probar filtro interno por rol ("Solo Especialista") y luego por área ("RESUELVE PROBLEMAS")
     fireEvent.click(screen.getByRole('button', { name: /Solo Especialista/i }));
-    expect(screen.queryByLabelText(/Director \(1° · LEE\)/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Especialista \(1° · LEE\)/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Director \(LEE\)/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Especialista \(LEE\)/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /RESUELVE PROBLEMAS \(1\)/i }));
-    expect(screen.queryByLabelText(/Especialista \(1° · LEE\)/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Especialista \(1° · RESUELVE PROBLEMAS\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'RESUELVE PROBLEMAS' }));
+    expect(screen.queryByLabelText(/Especialista \(LEE\)/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Especialista \(RESUELVE PROBLEMAS\)/i)).toBeInTheDocument();
 
     // Volver a "Todas" las áreas y "Todos los roles (3)"
     fireEvent.click(screen.getByRole('button', { name: /Todas \(2\)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Todos los roles \(3\)/i }));
 
-    // Abrir aplicación masiva a varios grados/roles y aplicar un indicador común a los 3 roles
+    // Abrir aplicación masiva a varias áreas/roles y aplicar un indicador común a los 3 roles
     fireEvent.click(
-      screen.getByRole('button', { name: /Aplicar mismo indicador a varios grados/i })
+      screen.getByRole('button', { name: /Aplicar mismo indicador a varias áreas/i })
     );
     const bulkTextarea = screen.getByLabelText(/Texto del indicador común:/i);
     fireEvent.change(bulkTextarea, {
       target: { value: 'Indicador regional unificado 2026' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Aplicar a 2 grados\/áreas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar a 2 áreas/i }));
 
-    expect((screen.getByLabelText(/Especialista \(1° · LEE\)/i) as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText(/Especialista \(LEE\)/i) as HTMLTextAreaElement).value).toBe(
       'Indicador regional unificado 2026'
     );
 
-    // Guardar indicadores con los 3 roles incluidos
+    // Guardar indicadores con los 3 roles incluidos (1 por área en porCategoria)
     fireEvent.click(screen.getByRole('button', { name: /Guardar Indicadores/i }));
     expect(mockSaveIndicadoresCampana).toHaveBeenCalledWith('default', {
       director: '',
       docente: '',
       especialista: '',
-      porCategoria: {},
-      porGradoCategoria: {
-        '1_1': {
+      porCategoria: {
+        '1': {
           director: 'Indicador regional unificado 2026',
           docente: 'Indicador regional unificado 2026',
           especialista: 'Indicador regional unificado 2026',
         },
-        '1_2': {
+        '2': {
           director: 'Indicador regional unificado 2026',
           docente: 'Indicador regional unificado 2026',
           especialista: 'Indicador regional unificado 2026',
         },
       },
+      porGradoCategoria: {},
     });
 
     // Probar Descartar cambios
     fireEvent.click(screen.getByRole('button', { name: /Descartar cambios/i }));
-    expect((screen.getByLabelText(/Especialista \(1° · LEE\)/i) as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText(/Especialista \(LEE\)/i) as HTMLTextAreaElement).value).toBe('');
   });
 
   it('abre el onboarding continuo DREP desde Configuración y permite volver a Matriz con Atrás', async () => {
@@ -402,6 +408,37 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
 
     await waitFor(() => {
       expect(mockSaveMesesVirtualesCampana).toHaveBeenCalledWith('default', [4]);
+    });
+  });
+
+  it('no renderiza los switches de FODA y Árboles unificados tras activarse por defecto para todos los roles', async () => {
+    window.localStorage.setItem(
+      'eva_onboarding_gestion_estrategica_v1_admin_continuo',
+      'true'
+    );
+    openConfigTab();
+
+    expect(screen.queryByRole('button', { name: /foda\/árboles/i })).not.toBeInTheDocument();
+  });
+
+  it('permite al DREP activar o desactivar Acción, Actividades y Cronograma por nivel y área para Director por campaña', async () => {
+    window.localStorage.setItem(
+      'eva_onboarding_gestion_estrategica_v1_admin_continuo',
+      'true'
+    );
+    openConfigTab();
+
+    const switchBtns = screen.getAllByRole('switch', {
+      name: /acción\/actividades\/cronograma:/i,
+    });
+    const switchBtn = switchBtns[0];
+    expect(switchBtn).toHaveAttribute('aria-checked', 'false');
+    expect(switchBtn).toHaveTextContent('Acción/Actividades/Cronograma: Por grado');
+
+    fireEvent.click(switchBtn);
+
+    await waitFor(() => {
+      expect(mockSaveAccionUnificadaDirectorCampana).toHaveBeenCalledWith('default', true);
     });
   });
 });

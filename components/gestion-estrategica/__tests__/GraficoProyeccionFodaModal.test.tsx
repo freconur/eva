@@ -184,4 +184,61 @@ describe('GraficoProyeccionFodaModal', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('oculta el selector y etiquetas de secciones cuando hideSecciones está activo (Especialista / DREP)', () => {
+    const onClose = jest.fn();
+    render(
+      <GraficoProyeccionFodaModal
+        isOpen
+        onClose={onClose}
+        hideSecciones
+        hitoColumns={[
+          { index: 0, nombre: 'Inicio', codigo: 'EDI', mesLabel: 'Mar' },
+          { index: 1, nombre: 'Cierre', codigo: 'EDC', mesLabel: 'Dic' },
+        ]}
+        rows={[
+          {
+            rowKey: '4_1__PROMEDIO_GRADO',
+            areaNombre: 'Matemática',
+            gradoLabel: '4°',
+            seccion: '',
+            seccionesData: [
+              {
+                seccion: 'A',
+                hitos: {
+                  0: { puntaje: 14, totalEstudiantes: 10, nivel: 'Proceso', satisfactorioCount: 8, satisfactorioPct: 80 },
+                  1: { puntaje: 16, totalEstudiantes: 10, nivel: 'Satisfactorio', satisfactorioCount: 9, satisfactorioPct: 90 },
+                },
+              },
+            ],
+            hitos: {
+              0: { puntaje: 12, totalEstudiantes: 30, nivel: 'Proceso', satisfactorioCount: 15, satisfactorioPct: 50 },
+              1: { puntaje: 15, totalEstudiantes: 30, nivel: 'Satisfactorio', satisfactorioCount: 21, satisfactorioPct: 70 },
+            },
+          },
+        ]}
+        initialRowKey="4_1__PROMEDIO_GRADO"
+        proyeccionesByRow={{}}
+        fodaValuesByRow={{
+          '4_1__PROMEDIO_GRADO': {
+            metasDirectorPorSeccion: {
+              __INSTITUCIONAL__: {
+                0: { cantidad: '18', porcentaje: '60' },
+                1: { cantidad: '24', porcentaje: '80' },
+              },
+            },
+          },
+        }}
+        effectiveYear={2026}
+        campanaNombre="Campaña Diagnóstica"
+        roleLabel="Especialista UGEL"
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /alcance \/ sección/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Consolidado del Grado/i)).toBeInTheDocument();
+    expect(screen.queryByText(/1 secciones/i)).not.toBeInTheDocument();
+    expect(capturedChartData.datasets[0].data).toEqual([50, 70]);
+    expect(capturedChartData.datasets[1].data).toEqual([60, 80]);
+  });
 });
