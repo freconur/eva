@@ -991,7 +991,7 @@ describe('exportGestionEstrategicaMatrices', () => {
     expect(String(proySheet.getCell(2, 1).value)).toContain('Rol: Docente');
     expect(proySheet.getCell(4, 3).value).toBe('GRADO');
     expect(proySheet.getCell(4, 4).value).toBe('SECCIÓN');
-    expect(proySheet.getCell(4, 5).value).toBe('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN');
+    expect(proySheet.getCell(4, 5).value).toBe('PROYECCIÓN POR GRADO Y SECCIÓN');
     expect(proySheet.getCell(4, 6).value).toBe('TENDENCIA');
     expect(String(proySheet.getCell(4, 7).value)).toContain('METAS DE NIVEL SATISFACTORIO');
     expect((proySheet.model as any).merges || []).toContain('C7:C14');
@@ -1002,7 +1002,7 @@ describe('exportGestionEstrategicaMatrices', () => {
 
     const genSheet = wb.getWorksheet('General')!;
     expect(genSheet.getCell(4, 17).value).toBe('SECCIÓN');
-    expect(genSheet.getCell(4, 18).value).toBe('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN');
+    expect(genSheet.getCell(4, 18).value).toBe('PROYECCIÓN POR GRADO Y SECCIÓN');
     expect(genSheet.getCell(4, 19).value).toBe('TENDENCIA');
     expect(String(genSheet.getCell(4, 20).value)).toContain('METAS DE NIVEL SATISFACTORIO');
 
@@ -1014,7 +1014,7 @@ describe('exportGestionEstrategicaMatrices', () => {
       'INDICADORES',
       'GRADO',
       'SECCIÓN',
-      'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN',
+      'PROYECCIÓN POR GRADO Y SECCIÓN',
       'TENDENCIA',
       'METAS DE NIVEL SATISFACTORIO 2026-2027',
     ]);

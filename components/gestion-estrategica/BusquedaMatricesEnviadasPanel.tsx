@@ -11,6 +11,7 @@ import {
   FodaLastChangeMeta,
   formatAuditDateTime,
   GLOBAL_FODA_ROW_KEY,
+  INGRESO_PRIMER_GRADO_ROW_PREFIX,
   INSTITUCIONAL_META_KEY,
   MESES_PROYECCION_CATALOGO,
   stripEmptyFodaRows,
@@ -151,6 +152,18 @@ export const BusquedaMatricesEnviadasPanel: React.FC<
       if (rowKey.startsWith(AREA_OBJETIVO_ROW_PREFIX)) {
         const key = rowKey.slice(AREA_OBJETIVO_ROW_PREFIX.length);
         return `Área: ${areaNameByKey.get(key) || key}`;
+      }
+      if (rowKey.startsWith(INGRESO_PRIMER_GRADO_ROW_PREFIX)) {
+        const rest = rowKey.slice(INGRESO_PRIMER_GRADO_ROW_PREFIX.length);
+        const [areaKey, nivelKey, targetYear] = rest.split('__');
+        const nivelLabel =
+          nivelKey === 'nivel_1'
+            ? 'Primaria'
+            : nivelKey === 'nivel_2'
+              ? 'Secundaria'
+              : '';
+        const areaLabel = areaNameByKey.get(areaKey) || `Área ${areaKey}`;
+        return `${areaLabel}${nivelLabel ? ` · ${nivelLabel}` : ''} · 1° (Ingreso ${targetYear || ''})`;
       }
       if (rowKey.startsWith(AREA_NIVEL_ACTION_ROW_PREFIX)) {
         const rest = rowKey.slice(AREA_NIVEL_ACTION_ROW_PREFIX.length);

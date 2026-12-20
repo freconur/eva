@@ -58,6 +58,7 @@ import {
   RiFileList3Line,
   RiHistoryLine,
   RiLineChartLine,
+  RiLockLine,
   RiSendPlaneLine,
   RiShieldCheckLine,
   RiTeamLine,
@@ -131,6 +132,10 @@ const ConfirmarEnvioDefinitivoModal = dynamic(
     ),
   { ssr: false }
 );
+import {
+  DetalleIngresoPrimerGradoModal,
+  DocenteIngresoPrimerGradoSubmission,
+} from '@/components/gestion-estrategica/DetalleIngresoPrimerGradoModal';
 const BusquedaMatricesEnviadasPanel = dynamic(
   () =>
     import('@/components/gestion-estrategica/BusquedaMatricesEnviadasPanel').then(
@@ -150,6 +155,7 @@ import {
   buildAreaObjetivoRowKey,
   buildCompactedRowsForSave,
   buildHitoColumnsWithVirtualMonths,
+  buildIngresoPrimerGradoRowKey,
   buildTeamDraftIncrementalPayload,
   buildTeamFieldKey,
   computeFodaFieldDiffs,
@@ -172,6 +178,7 @@ import {
   GLOBAL_FODA_ROW_LABEL,
   HISTORIAL_SUBCOLLECTION,
   HitoColumnBase,
+  INGRESO_PRIMER_GRADO_ROW_PREFIX,
   INSTITUCIONAL_META_KEY,
   isSubdirectorRol,
   LEGACY_INSTITUCIONAL_META_KEY,
@@ -194,6 +201,14 @@ import {
   EMPTY_ARBOL_OBJETIVOS,
   EMPTY_ARBOL_PROBLEMAS,
 } from '@/components/gestion-estrategica/ArbolesMatriz';
+
+interface DocenteSectionMetaReflected {
+  cantidad: string;
+  porcentaje?: string;
+  autorNombre: string;
+  autorDni?: string;
+  fechaIso?: string;
+}
 
 interface FodaEntry {
   objetivo?: string;
@@ -1286,6 +1301,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   // Gobernanza UGEL / Aprobación DREP / Historial de versiones
   const [fodaVersion, setFodaVersion] = useState<number>(0);
   const [lastChangeMeta, setLastChangeMeta] = useState<FodaLastChangeMeta | null>(null);
+  // Proyecciones definitivas enviadas por docentes (solo lectura en la matriz del director por sección)
+  const [docenteMetasBySection, setDocenteMetasBySection] = useState<
+    Record<string, Record<number, DocenteSectionMetaReflected>>
+  >({});
+  const [docenteIngresoByKey, setDocenteIngresoByKey] = useState<
+    Record<string, DocenteIngresoPrimerGradoSubmission[]>
+  >({});
+  const [ingresoModalCtx, setIngresoModalCtx] = useState<{
+    incomingKey: string;
+    areaNombre: string;
+    targetYear: number;
+    seccionesDelGrado: string[];
+  } | null>(null);
   const [hasPersistedFodaDoc, setHasPersistedFodaDoc] = useState<boolean>(false);
   const [propuestasList, setPropuestasList] = useState<FodaPropuesta[]>([]);
   const [loadingPropuestas, setLoadingPropuestas] = useState<boolean>(false);
@@ -3188,6 +3216,45 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     formatSeccionLabel,
   ]);
 
+  const handleIngresoPrimerGradoMetaChange = (
+    incomingRowKey: string,
+    hitoIndex: number,
+    subField: 'cantidad' | 'porcentaje',
+    rawValue: string
+  ) => {
+    let nextValue = rawValue;
+    if (subField === 'porcentaje') {
+      const cleaned = rawValue.replace(/%/g, '').trim();
+      if (cleaned === '') {
+        nextValue = '';
+      } else {
+        const numVal = Number(cleaned);
+        if (!Number.isFinite(numVal)) return;
+        nextValue = String(Math.min(100, Math.max(0, Math.round(numVal))));
+      }
+    }
+    setFodaValues((prev) => {
+      const currentEntry = prev[incomingRowKey] || EMPTY_FODA;
+      const currentHitoMeta = currentEntry.metasProximoAnio?.[hitoIndex] || {
+        cantidad: '',
+        porcentaje: '',
+      };
+      return {
+        ...prev,
+        [incomingRowKey]: {
+          ...currentEntry,
+          metasProximoAnio: {
+            ...(currentEntry.metasProximoAnio || {}),
+            [hitoIndex]: {
+              ...currentHitoMeta,
+              [subField]: nextValue,
+            },
+          },
+        },
+      };
+    });
+  };
+
   const handleMetaDirectorSeccionChange = (
     rowKey: string,
     seccionKey: string,
@@ -3199,6 +3266,15 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     let autoCalculatedPorcentaje: string | undefined;
     if (!isDocente && subField === 'cantidad') {
       const targetRow = activeRows.find((r) => r.rowKey === rowKey);
+      if (
+        isDirectorRole &&
+        targetRow &&
+        seccionKey !== INSTITUCIONAL_META_KEY &&
+        seccionKey !== LEGACY_INSTITUCIONAL_META_KEY &&
+        docenteMetasBySection[`${targetRow.gradoCatKey}__${seccionKey}`]?.[hitoIndex]
+      ) {
+        return;
+      }
       const counts = targetRow
         ? resolveDirectorStudentCounts(targetRow, effectiveRosterByGradoSeccion)
         : null;
@@ -3700,7 +3776,34 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           }),
           hitos: row.hitos,
           metasProximoAnio: entry.metasProximoAnio || {},
-          metasDirectorPorSeccion: entry.metasDirectorPorSeccion || {},
+          metasDirectorPorSeccion: isDirectorRole
+            ? (() => {
+                const merged: Record<
+                  string,
+                  Record<number, { cantidad?: string; porcentaje?: string }>
+                > = { ...(entry.metasDirectorPorSeccion || {}) };
+                (row.seccionesData || []).forEach((secItem) => {
+                  const docSecMap =
+                    docenteMetasBySection[`${row.gradoCatKey}__${secItem.seccion}`];
+                  if (!docSecMap) return;
+                  const nextSec: Record<number, { cantidad?: string; porcentaje?: string }> = {
+                    ...(merged[secItem.seccion] || {}),
+                  };
+                  Object.entries(docSecMap).forEach(([rawHitoIdx, dm]) => {
+                    const hIdx = Number(rawHitoIdx);
+                    const effDenom =
+                      dirExportCounts?.bySeccion[secItem.seccion]?.effectiveDenominator ?? 0;
+                    const pct =
+                      effDenom > 0
+                        ? computeMetaPctFromCantidad(dm.cantidad, effDenom)
+                        : dm.porcentaje || '';
+                    nextSec[hIdx] = { cantidad: dm.cantidad, porcentaje: pct };
+                  });
+                  merged[secItem.seccion] = nextSec;
+                });
+                return merged;
+              })()
+            : entry.metasDirectorPorSeccion || {},
           proyeccionesPorHito: entry.proyeccionesPorHito || {},
           actividadesProximoAnio: entry.actividadesProximoAnio || '',
           accionEstrategica: actionEntry.accionEstrategica || '',
@@ -4272,6 +4375,231 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     currentUserData?.dni,
   ]);
 
+  // Suscripción en tiempo real a proyecciones definitivas enviadas por docentes (solo para Director / Sub-director)
+  useEffect(() => {
+    const targetDirectorDni = String(
+      directorEquipoDni || currentUserData?.dni || ''
+    ).trim();
+    if (!isDirectorRole || !targetDirectorDni || !selectedCampana?.id || !effectiveYear) {
+      setDocenteMetasBySection({});
+      setDocenteIngresoByKey({});
+      return;
+    }
+
+    let cancelled = false;
+    let activeUnsub: (() => void) | null = null;
+    let usedFallback = false;
+
+    const mapDocenteSnap = (docsArr: any[]) => {
+      const next: Record<string, Record<number, DocenteSectionMetaReflected>> = {};
+      const nextIngreso: Record<string, DocenteIngresoPrimerGradoSubmission[]> = {};
+      docsArr.forEach((d: any) => {
+        const data = typeof d.data === 'function' ? d.data() || {} : {};
+        if (String(data.rol || '') !== 'docente') return;
+        if (String(data.dniDirector || '').trim() !== targetDirectorDni) return;
+        if (String(data.campanaId || '') !== selectedCampana.id) return;
+        if (Number(data.year) !== Number(effectiveYear)) return;
+
+        const autorNombre =
+          String(data.lastChangeMeta?.autorNombre || '').trim() ||
+          `Docente DNI ${String(data.dniDocente || '').trim() || '—'}`;
+        const autorDni = data.dniDocente
+          ? String(data.dniDocente).trim()
+          : data.lastChangeMeta?.autorDni
+            ? String(data.lastChangeMeta.autorDni).trim()
+            : undefined;
+        const fechaIso = data.lastChangeMeta?.fechaIso
+          ? String(data.lastChangeMeta.fechaIso)
+          : undefined;
+
+        const rowsObj =
+          data.rows && typeof data.rows === 'object'
+            ? (data.rows as Record<string, any>)
+            : {};
+
+        Object.entries(rowsObj).forEach(([docRowKey, rawEntry]) => {
+          const metas = rawEntry?.metasProximoAnio;
+          if (!metas || typeof metas !== 'object') return;
+          Object.entries(metas as Record<string, any>).forEach(([rawHitoIdx, m]) => {
+            const hitoIdx = Number(rawHitoIdx);
+            if (!Number.isFinite(hitoIdx)) return;
+            const cantidad =
+              m?.cantidad !== undefined && m?.cantidad !== null
+                ? String(m.cantidad).trim()
+                : '';
+            if (cantidad === '') return;
+
+            const existing = next[docRowKey]?.[hitoIdx];
+            if (existing && existing.fechaIso && fechaIso && existing.fechaIso >= fechaIso) {
+              return;
+            }
+            if (!next[docRowKey]) next[docRowKey] = {};
+            next[docRowKey][hitoIdx] = {
+              cantidad,
+              porcentaje:
+                m?.porcentaje !== undefined && m?.porcentaje !== null
+                  ? String(m.porcentaje).trim()
+                  : undefined,
+              autorNombre,
+              autorDni,
+              fechaIso,
+            };
+          });
+        });
+
+        // Recopilar envíos definitivos de proyección 1° ingreso (ej. 2027 (1°)) por área/nivel
+        Object.entries(rowsObj).forEach(([docRowKey, rawEntry]) => {
+          if (!docRowKey.startsWith(INGRESO_PRIMER_GRADO_ROW_PREFIX)) return;
+          const metas = rawEntry?.metasProximoAnio;
+          if (!metas || typeof metas !== 'object') return;
+          const cleanedMetas: Record<number, { cantidad?: string; porcentaje?: string }> = {};
+          Object.entries(metas as Record<string, any>).forEach(([rawHitoIdx, m]) => {
+            const hitoIdx = Number(rawHitoIdx);
+            if (!Number.isFinite(hitoIdx)) return;
+            const qty =
+              m?.cantidad !== undefined && m?.cantidad !== null
+                ? String(m.cantidad).trim()
+                : '';
+            const pct =
+              m?.porcentaje !== undefined && m?.porcentaje !== null
+                ? String(m.porcentaje).trim()
+                : '';
+            if (qty === '' && pct === '') return;
+            cleanedMetas[hitoIdx] = {
+              ...(qty !== '' ? { cantidad: qty } : {}),
+              ...(pct !== '' ? { porcentaje: pct } : {}),
+            };
+          });
+          if (Object.keys(cleanedMetas).length === 0) return;
+
+          const rest = docRowKey.slice(INGRESO_PRIMER_GRADO_ROW_PREFIX.length);
+          const [areaPart] = rest.split('__');
+          const secSet = new Set<string>();
+          Object.keys(rowsObj).forEach((rk) => {
+            const m = rk.match(/^1_([^_]+)__(.+)$/);
+            if (!m) return;
+            const [, catPart, suffix] = m;
+            if (suffix === 'PROMEDIO_GRADO') return;
+            if (!areaPart || catPart === areaPart) {
+              secSet.add(suffix);
+            }
+          });
+
+          if (!nextIngreso[docRowKey]) nextIngreso[docRowKey] = [];
+          nextIngreso[docRowKey].push({
+            docId: String(d.id || autorDni || Math.random()),
+            dniDocente: autorDni || '',
+            autorNombre,
+            fechaIso,
+            secciones: Array.from(secSet).sort((a, b) => a.localeCompare(b, 'es')),
+            metas: cleanedMetas,
+          });
+        });
+      });
+      if (!cancelled) {
+        setDocenteMetasBySection(next);
+        setDocenteIngresoByKey(nextIngreso);
+      }
+    };
+
+    const colRef = collection(db, FODA_COLLECTION);
+    const subscribe = (useFallback: boolean) => {
+      const q = useFallback
+        ? query(
+            colRef,
+            where('rol', '==', 'docente'),
+            where('dniDirector', '==', targetDirectorDni)
+          )
+        : query(
+            colRef,
+            where('rol', '==', 'docente'),
+            where('dniDirector', '==', targetDirectorDni),
+            where('campanaId', '==', selectedCampana.id),
+            where('year', '==', effectiveYear)
+          );
+
+      activeUnsub = onSnapshot(
+        q,
+        (snap: any) => {
+          if (Array.isArray(snap?.docs)) {
+            mapDocenteSnap(snap.docs);
+          } else {
+            mapDocenteSnap([]);
+          }
+        },
+        (err: any) => {
+          if (!cancelled && !useFallback && !usedFallback && err?.code === 'failed-precondition') {
+            usedFallback = true;
+            if (typeof activeUnsub === 'function') activeUnsub();
+            subscribe(true);
+            return;
+          }
+          console.warn('No se pudieron escuchar proyecciones de docentes:', err);
+          if (!cancelled) {
+            setDocenteMetasBySection({});
+            setDocenteIngresoByKey({});
+          }
+        }
+      );
+    };
+
+    subscribe(false);
+
+    return () => {
+      cancelled = true;
+      if (typeof activeUnsub === 'function') activeUnsub();
+    };
+  }, [isDirectorRole, directorEquipoDni, currentUserData?.dni, selectedCampana?.id, effectiveYear]);
+
+  const effectiveFodaValuesForChart = useMemo<Record<string, FodaEntry>>(() => {
+    if (!isDirectorRole || Object.keys(docenteMetasBySection).length === 0) {
+      return fodaValues;
+    }
+    const next: Record<string, FodaEntry> = { ...fodaValues };
+    activeRows.forEach((row) => {
+      const baseEntry = next[row.rowKey] || EMPTY_FODA;
+      let changed = false;
+      const mergedSecMap: Record<
+        string,
+        Record<number, { cantidad?: string; porcentaje?: string }>
+      > = { ...(baseEntry.metasDirectorPorSeccion || {}) };
+      const counts = resolveDirectorStudentCounts(row, effectiveRosterByGradoSeccion);
+
+      (row.seccionesData || []).forEach((secItem) => {
+        const docSecMap = docenteMetasBySection[`${row.gradoCatKey}__${secItem.seccion}`];
+        if (!docSecMap) return;
+        const secCopy: Record<number, { cantidad?: string; porcentaje?: string }> = {
+          ...(mergedSecMap[secItem.seccion] || {}),
+        };
+        const effDenom = counts?.bySeccion[secItem.seccion]?.effectiveDenominator ?? 0;
+        Object.entries(docSecMap).forEach(([rawHitoIdx, dm]) => {
+          const hIdx = Number(rawHitoIdx);
+          const pct =
+            effDenom > 0
+              ? computeMetaPctFromCantidad(dm.cantidad, effDenom)
+              : dm.porcentaje || '';
+          secCopy[hIdx] = { cantidad: dm.cantidad, porcentaje: pct };
+          changed = true;
+        });
+        mergedSecMap[secItem.seccion] = secCopy;
+      });
+
+      if (changed) {
+        next[row.rowKey] = {
+          ...baseEntry,
+          metasDirectorPorSeccion: mergedSecMap,
+        };
+      }
+    });
+    return next;
+  }, [
+    isDirectorRole,
+    docenteMetasBySection,
+    fodaValues,
+    activeRows,
+    effectiveRosterByGradoSeccion,
+  ]);
+
   // Suscripción en tiempo real a propuestas de cambio (Admin: todas; Especialista: su UGEL/campaña)
   useEffect(() => {
     if (!isTerritorialRole || !currentUserData?.dni) {
@@ -4478,9 +4806,19 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       rowLabelsMap[buildAreaFodaRowKey(r.areaKey)] = `FODA · ${r.areaNombre}`;
       rowLabelsMap[buildAreaActionRowKey(r.areaKey)] = `Acción / Actividades / Cronograma · ${r.areaNombre}`;
       rowLabelsMap[buildAreaObjetivoRowKey(r.areaKey)] = `Objetivo único · ${r.areaNombre}`;
+      if (r.nivelKey !== 'nivel_0') {
+        const incomingKey = buildIngresoPrimerGradoRowKey(
+          r.areaKey,
+          r.nivelKey,
+          effectiveYear + 1
+        );
+        rowLabelsMap[incomingKey] = `${r.areaNombre}${
+          r.nivelLabel ? ` · ${r.nivelLabel}` : ''
+        } · 1° (Ingreso ${effectiveYear + 1})`;
+      }
     });
     return rowLabelsMap;
-  }, [rows]);
+  }, [rows, effectiveYear]);
 
   const persistEspecialistaTeamDraftChanges = useCallback(
     async ({
@@ -6261,7 +6599,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                           {lastChangeMeta.autorNombre} (DNI {lastChangeMeta.autorDni})
                           {lastChangeMeta.aprobadoPorNombre &&
                           lastChangeMeta.aprobadoPorDni !== lastChangeMeta.autorDni
-                            ? ` · Aprobado por ${lastChangeMeta.aprobadoPorNombre}`
+                            ? ' · Aprobado por Administrador'
                             : ''}{' '}
                           · {formatAuditDateTime(lastChangeMeta.fechaIso)}
                         </span>
@@ -6864,7 +7202,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                       style={HORIZ_SNAP_STYLE}
                                       className={`py-2.5 px-3 border-r border-slate-200 text-center w-36 ${palette.proyHeaderTh} leading-snug`}
                                     >
-                                      Proyección por institución y sección
+                                      Proyección por grado y sección
                                     </th>
                                     <th
                                       rowSpan={topRowSpan}
@@ -7486,6 +7824,93 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                         ? resolvedCameInsumosSource
                         : entry;
 
+                      const showIncomingFirstGradeSubrow =
+                        visProyeccion &&
+                        row.gradoOrder === 1 &&
+                        row.nivelKey !== 'nivel_0' &&
+                        (!useDocenteProy || row.showGrado);
+                      const incomingNextYear = effectiveYear + 1;
+                      const incomingKey = buildIngresoPrimerGradoRowKey(
+                        row.areaKey,
+                        row.nivelKey,
+                        incomingNextYear
+                      );
+                      const renderIncomingMetasSubrow = (rowHeightClass: string) => {
+                        const incomingEntry = fodaValues[incomingKey] || EMPTY_FODA;
+                        return (
+                          <div
+                            data-testid={`incoming-grade-metas-${row.areaKey}-${row.nivelKey}`}
+                            className={`${rowHeightClass} shrink-0 grid divide-x divide-slate-200`}
+                            style={{ gridTemplateColumns: proyMetasGridCols }}
+                          >
+                            {hitosToRender.map((hito, hitoIdx) => {
+                              const meta =
+                                incomingEntry.metasProximoAnio?.[hito.index] || {
+                                  cantidad: '',
+                                  porcentaje: '',
+                                };
+                              const stageTheme = getHitoStageColorTheme(hitoIdx);
+                              const cellQtyKey = `${incomingKey}::metasProximoAnio.${hito.index}.cantidad`;
+                              const cellPctKey = `${incomingKey}::metasProximoAnio.${hito.index}.porcentaje`;
+                              const ingresoSubs = isDirectorRole
+                                ? docenteIngresoByKey[incomingKey] || []
+                                : [];
+                              const autoIngresoSumN = ingresoSubs.reduce((acc, sub) => {
+                                const v = Number(sub.metas[hito.index]?.cantidad);
+                                return Number.isFinite(v) && v > 0 ? acc + v : acc;
+                              }, 0);
+                              return (
+                                <React.Fragment
+                                  key={`inc-${incomingKey}-${hito.index}`}
+                                >
+                                  <div className={`p-1 flex items-center justify-center ${stageTheme.bodyTintClass}`}>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      data-foda-cell={cellQtyKey}
+                                      value={meta.cantidad ?? ''}
+                                      onChange={(e) =>
+                                        handleIngresoPrimerGradoMetaChange(
+                                          incomingKey,
+                                          hito.index,
+                                          'cantidad',
+                                          e.target.value
+                                        )
+                                      }
+                                      placeholder={
+                                        autoIngresoSumN > 0 ? String(autoIngresoSumN) : 'N°'
+                                      }
+                                      aria-label={`Meta N° ${incomingNextYear} 1° ${row.areaNombre} ${hito.nombre}`}
+                                      className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
+                                    />
+                                  </div>
+                                  <div className={`p-1 flex items-center justify-center ${stageTheme.bodyTintClass}`}>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      data-foda-cell={cellPctKey}
+                                      value={meta.porcentaje ?? ''}
+                                      onChange={(e) =>
+                                        handleIngresoPrimerGradoMetaChange(
+                                          incomingKey,
+                                          hito.index,
+                                          'porcentaje',
+                                          e.target.value
+                                        )
+                                      }
+                                      placeholder="%"
+                                      aria-label={`Meta % ${incomingNextYear} 1° ${row.areaNombre} ${hito.nombre}`}
+                                      className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
+                                    />
+                                  </div>
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                        );
+                      };
+
                       return (
                         <tr
                           key={row.rowKey}
@@ -7789,6 +8214,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               </td>
                               <td className="w-36 min-w-[9rem] p-0 h-px border-r border-slate-200 align-top">
                                 <div className="flex flex-col h-full divide-y divide-slate-200">
+                                  {showIncomingFirstGradeSubrow && (
+                                    <div
+                                      data-testid={`incoming-grade-subrow-${row.areaKey}-${row.nivelKey}`}
+                                      className={`h-11 shrink-0 px-3 font-bold ${palette.proyYear2Text} text-xs flex items-center ${palette.proyYear2Bg}`}
+                                    >
+                                      {incomingNextYear} (1°)
+                                    </div>
+                                  )}
                                   <div
                                     className={`h-10 shrink-0 px-3 font-bold text-slate-800 text-xs flex items-center ${palette.proyYear1Bg}`}
                                   >
@@ -7808,6 +8241,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 className="p-0 h-px align-top"
                               >
                                 <div className="flex flex-col h-full divide-y divide-slate-200">
+                                  {showIncomingFirstGradeSubrow &&
+                                    renderIncomingMetasSubrow('h-11')}
                                   {/* Fila año vigente */}
                                   <div
                                     className="h-10 grid divide-x divide-slate-200 shrink-0"
@@ -7931,6 +8366,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
                                 const consolidatedLabelBlock = (
                                   <div className="flex-1 flex flex-col divide-y divide-slate-200">
+                                    {!showSeccionSubcol && showIncomingFirstGradeSubrow && (
+                                      <div
+                                        data-testid={`incoming-grade-subrow-${row.areaKey}-${row.nivelKey}`}
+                                        className={`h-11 shrink-0 px-2.5 font-extrabold ${palette.proyYear2Text} ${palette.proyYear2Bg} text-xs flex items-center`}
+                                      >
+                                        {incomingNextYear} (1°)
+                                      </div>
+                                    )}
                                     <div
                                       className={`flex-1 ${consolidatedY1MinH} py-2 px-2.5 font-extrabold text-slate-800 text-[11px] flex flex-col justify-center gap-0.5 ${palette.proyYear2Bg}`}
                                     >
@@ -7973,6 +8416,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
                                 const consolidatedMetasBlock = (
                                   <div className="flex-1 flex flex-col divide-y divide-slate-200">
+                                    {!showSeccionSubcol &&
+                                      showIncomingFirstGradeSubrow &&
+                                      renderIncomingMetasSubrow('h-11')}
                                     <div
                                       className={`flex-1 ${consolidatedY1MinH} grid divide-x divide-slate-200 ${palette.proyYear2Bg}`}
                                       style={{ gridTemplateColumns: proyMetasGridCols }}
@@ -8028,11 +8474,17 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                         const stageTheme = getHitoStageColorTheme(hitoIdx);
                                         const autoSumN = showSeccionSubcol
                                           ? seccionesList.reduce((acc, s) => {
-                                              const v = Number(
-                                                entry.metasDirectorPorSeccion?.[s.seccion]?.[
-                                                  hito.index
-                                                ]?.cantidad
-                                              );
+                                              const docMeta = isDirectorRole
+                                                ? docenteMetasBySection[
+                                                    `${row.gradoCatKey}__${s.seccion}`
+                                                  ]?.[hito.index]
+                                                : undefined;
+                                              const rawQty = docMeta
+                                                ? docMeta.cantidad
+                                                : entry.metasDirectorPorSeccion?.[s.seccion]?.[
+                                                    hito.index
+                                                  ]?.cantidad;
+                                              const v = Number(rawQty);
                                               return Number.isFinite(v) && v > 0 ? acc + v : acc;
                                             }, 0)
                                           : 0;
@@ -8093,8 +8545,65 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                       className="p-0 h-px border-r border-slate-200 align-top"
                                     >
                                       <div className="flex flex-col h-full divide-y divide-slate-200">
+                                        {showSeccionSubcol && showIncomingFirstGradeSubrow && (() => {
+                                          const ingresoSubs = isDirectorRole
+                                            ? docenteIngresoByKey[incomingKey] || []
+                                            : [];
+                                          const secNames = seccionesToRender.map((s) => s.seccion);
+                                          const coveredSecs = new Set<string>();
+                                          ingresoSubs.forEach((sub) =>
+                                            sub.secciones.forEach((s) => coveredSecs.add(s))
+                                          );
+                                          const totalSecs = Math.max(secNames.length, coveredSecs.size);
+                                          const countLabel =
+                                            ingresoSubs.length > 0
+                                              ? totalSecs > 0
+                                                ? `${coveredSecs.size}/${totalSecs}`
+                                                : String(ingresoSubs.length)
+                                              : null;
+                                          return (
+                                            <button
+                                              type="button"
+                                              data-testid={`incoming-grade-subrow-${row.areaKey}-${row.nivelKey}`}
+                                              onClick={() =>
+                                                setIngresoModalCtx({
+                                                  incomingKey,
+                                                  areaNombre: row.areaNombre,
+                                                  targetYear: incomingNextYear,
+                                                  seccionesDelGrado: secNames,
+                                                })
+                                              }
+                                              title={`Ver proyecciones ${incomingNextYear} (1°) enviadas por docentes de cada sección`}
+                                              className={`w-full h-11 shrink-0 grid ${secGridColClass} divide-x divide-slate-200 text-left hover:bg-teal-100/70 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500 ${palette.proyYear2Bg}`}
+                                            >
+                                              <span className={`px-2 flex items-center justify-center gap-1 text-xs font-extrabold ${palette.proyYear2Text}`}>
+                                                <span>Proy.</span>
+                                                {countLabel && (
+                                                  <span
+                                                    data-testid={`incoming-grade-count-${row.areaKey}-${row.nivelKey}`}
+                                                    className="px-1.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold leading-none"
+                                                  >
+                                                    {countLabel}
+                                                  </span>
+                                                )}
+                                              </span>
+                                              <span className={`px-2.5 flex items-center justify-between gap-1 text-xs font-extrabold ${palette.proyYear2Text} underline decoration-dotted underline-offset-2`}>
+                                                <span>{incomingNextYear} (1°)</span>
+                                                <RiTeamLine className="text-sm shrink-0 opacity-80" />
+                                              </span>
+                                            </button>
+                                          );
+                                        })()}
                                         {seccionesToRender.map((secItem) => {
                                           const secCounts = directorCounts?.bySeccion[secItem.seccion];
+                                          const docSecMetaMap = isDirectorRole
+                                            ? docenteMetasBySection[
+                                                `${row.gradoCatKey}__${secItem.seccion}`
+                                              ]
+                                            : undefined;
+                                          const firstDocMeta = docSecMetaMap
+                                            ? Object.values(docSecMetaMap)[0]
+                                            : undefined;
                                           return (
                                             <div
                                               key={`dir-sec-left-${row.rowKey}-${secItem.seccion}`}
@@ -8125,6 +8634,16 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                     </span>
                                                   )}
                                                 </div>
+                                                {firstDocMeta && (
+                                                  <span
+                                                    data-testid={`dir-sec-docente-badge-${row.rowKey}-${secItem.seccion}`}
+                                                    title={`Proyección enviada por ${firstDocMeta.autorNombre}${firstDocMeta.fechaIso ? ` · ${formatAuditDateTime(firstDocMeta.fechaIso)}` : ''}. Solo lectura.`}
+                                                    className="inline-flex items-center gap-0.5 max-w-full px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800"
+                                                  >
+                                                    <RiLockLine className="shrink-0 text-xs" />
+                                                    <span className="truncate">Docente</span>
+                                                  </span>
+                                                )}
                                               </div>
                                               <div className="flex flex-col h-full divide-y divide-slate-200">
                                                 <div
@@ -8184,6 +8703,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                       className="p-0 h-px border-r border-slate-200 align-top"
                                     >
                                       <div className="flex flex-col h-full divide-y divide-slate-200">
+                                        {showSeccionSubcol &&
+                                          showIncomingFirstGradeSubrow &&
+                                          renderIncomingMetasSubrow('h-11')}
                                         {seccionesToRender.map((secItem) => (
                                           <div
                                             key={`dir-sec-metas-${row.rowKey}-${secItem.seccion}`}
@@ -8240,7 +8762,22 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                   entry.metasDirectorPorSeccion?.[secItem.seccion]?.[
                                                     hito.index
                                                   ] || {};
+                                                const docenteHitoMeta = isDirectorRole
+                                                  ? docenteMetasBySection[
+                                                      `${row.gradoCatKey}__${secItem.seccion}`
+                                                    ]?.[hito.index]
+                                                  : undefined;
+                                                const isDocenteLocked = Boolean(docenteHitoMeta);
+                                                const effectiveSecCantidad = isDocenteLocked
+                                                  ? docenteHitoMeta!.cantidad
+                                                  : secMeta.cantidad ?? '';
+                                                const effectiveSecPorcentaje = isDocenteLocked
+                                                  ? docenteHitoMeta!.porcentaje
+                                                  : secMeta.porcentaje;
                                                 const stageTheme = getHitoStageColorTheme(hitoIdx);
+                                                const docenteLockTitle = docenteHitoMeta
+                                                  ? `Proyección definitiva enviada por ${docenteHitoMeta.autorNombre}${docenteHitoMeta.fechaIso ? ` (${formatAuditDateTime(docenteHitoMeta.fechaIso)})` : ''}. Solo lectura.`
+                                                  : undefined;
                                                 return (
                                                   <React.Fragment
                                                     key={`dir-y2-${row.rowKey}-${secItem.seccion}-${hito.index}`}
@@ -8249,26 +8786,37 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                                       <input
                                                         type="number"
                                                         min={0}
+                                                        readOnly={isDocenteLocked}
+                                                        aria-readonly={isDocenteLocked ? 'true' : undefined}
+                                                        title={docenteLockTitle}
                                                         data-foda-cell={`${row.rowKey}::metasDirectorPorSeccion.${secItem.seccion}.${hito.index}.cantidad`}
-                                                        value={secMeta.cantidad ?? ''}
-                                                        onChange={(e) =>
-                                                          handleMetaDirectorSeccionChange(
-                                                            row.rowKey,
-                                                            secItem.seccion,
-                                                            hito.index,
-                                                            'cantidad',
-                                                            e.target.value
-                                                          )
+                                                        data-docente-reflected={isDocenteLocked ? 'true' : undefined}
+                                                        value={effectiveSecCantidad}
+                                                        onChange={
+                                                          isDocenteLocked
+                                                            ? undefined
+                                                            : (e) =>
+                                                                handleMetaDirectorSeccionChange(
+                                                                  row.rowKey,
+                                                                  secItem.seccion,
+                                                                  hito.index,
+                                                                  'cantidad',
+                                                                  e.target.value
+                                                                )
                                                         }
                                                         placeholder="N°"
                                                         aria-label={`Meta N° ${effectiveYear + 1} ${row.gradoLabel} ${secItem.seccion} ${hito.nombre}`}
-                                                        className={`w-12 mx-auto block px-1 py-1 rounded-lg border ${stageTheme.inputBorderClass} bg-white text-center text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2`}
+                                                        className={`w-12 mx-auto block px-1 py-1 rounded-lg border text-center text-xs font-bold placeholder-slate-400 focus:outline-none focus:ring-2 ${
+                                                          isDocenteLocked
+                                                            ? 'border-emerald-300 bg-emerald-50/85 text-emerald-950 cursor-not-allowed'
+                                                            : `${stageTheme.inputBorderClass} bg-white text-slate-800`
+                                                        }`}
                                                       />
                                                     </div>
                                                     {renderProtectedMetaPctCell({
                                                       displayValue: resolveProtectedMetaPctDisplay(
-                                                        secMeta.cantidad,
-                                                        secMeta.porcentaje,
+                                                        effectiveSecCantidad,
+                                                        effectiveSecPorcentaje,
                                                         directorCounts?.bySeccion[secItem.seccion]
                                                           ?.effectiveDenominator ?? 0
                                                       ),
@@ -8436,7 +8984,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           rows={activeRows}
           initialRowKey={chartRowKey}
           proyeccionesByRow={proyeccionesByRow}
-          fodaValuesByRow={fodaValues}
+          fodaValuesByRow={effectiveFodaValuesForChart}
           effectiveYear={effectiveYear}
           campanaNombre={selectedCampana?.nombre}
           hideSecciones={isTerritorialRole}
@@ -8575,6 +9123,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           autorCargoLabel={`${formatUserFullName(currentUserData)} (${
             isDocente ? 'Docente' : directorCargoLabel
           })`}
+        />
+      )}
+
+      {isDirectorRole && ingresoModalCtx && (
+        <DetalleIngresoPrimerGradoModal
+          isOpen={Boolean(ingresoModalCtx)}
+          onClose={() => setIngresoModalCtx(null)}
+          areaNombre={ingresoModalCtx.areaNombre}
+          targetYear={ingresoModalCtx.targetYear}
+          hitoColumns={hitoColumns.length > 0 ? hitoColumns : [{ index: 0, nombre: 'Hito' }]}
+          submissions={docenteIngresoByKey[ingresoModalCtx.incomingKey] || []}
+          seccionesDelGrado={ingresoModalCtx.seccionesDelGrado}
         />
       )}
 

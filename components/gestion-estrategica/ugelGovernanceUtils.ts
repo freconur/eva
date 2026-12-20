@@ -38,6 +38,13 @@ export const AREA_NIVEL_ACTION_ROW_PREFIX = '__AREA_NIVEL__';
 export const AREA_ACTION_ROW_PREFIX = '__AREA_ACCION__';
 export const AREA_OBJETIVO_ROW_PREFIX = '__AREA_OBJ__';
 export const AREA_FODA_ROW_PREFIX = '__AREA_FODA__';
+export const INGRESO_PRIMER_GRADO_ROW_PREFIX = 'INGRESO_1_';
+
+export const buildIngresoPrimerGradoRowKey = (
+  areaKey: string,
+  nivelKey: string,
+  targetYear: number
+): string => `${INGRESO_PRIMER_GRADO_ROW_PREFIX}${areaKey}__${nivelKey}__${targetYear}`;
 
 export interface RowNivelInfo {
   nivelId: 0 | 1 | 2 | null;
@@ -977,7 +984,19 @@ export const computeFodaFieldDiffs = (
                 ? `Acción y Actividades · Área ${rowKey.slice(AREA_ACTION_ROW_PREFIX.length)}`
                 : rowKey.startsWith(AREA_OBJETIVO_ROW_PREFIX)
                   ? `Objetivo · Área ${rowKey.slice(AREA_OBJETIVO_ROW_PREFIX.length)}`
-                  : rowKey),
+                  : rowKey.startsWith(INGRESO_PRIMER_GRADO_ROW_PREFIX)
+                    ? (() => {
+                        const rest = rowKey.slice(INGRESO_PRIMER_GRADO_ROW_PREFIX.length);
+                        const [areaPart, nivelPart, yearPart] = rest.split('__');
+                        const nivelLabel =
+                          nivelPart === 'nivel_1'
+                            ? 'Primaria'
+                            : nivelPart === 'nivel_2'
+                              ? 'Secundaria'
+                              : '';
+                        return `1° (Ingreso ${yearPart || ''})${nivelLabel ? ` · ${nivelLabel}` : ''} · Área ${areaPart || ''}`;
+                      })()
+                    : rowKey),
         path,
         fieldLabel: formatPathLabel(path),
         beforeText,

@@ -77,6 +77,21 @@ function getAdminFirestore(): admin.firestore.Firestore | null {
     }
 
     if (!initialized) {
+      try {
+        admin.initializeApp({
+          projectId:
+            process.env.FIREBASE_PROJECT_ID ||
+            process.env.FIREBASE_ADMIN_PROJECT_ID ||
+            process.env.GA_PROJECT_ID ||
+            'evaluaciones-ugel',
+        });
+        initialized = true;
+      } catch (err) {
+        console.warn('Error al inicializar Firebase Admin con ADC:', err);
+      }
+    }
+
+    if (!initialized) {
       return null;
     }
   }

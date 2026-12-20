@@ -1317,7 +1317,7 @@ export async function exportGestionEstrategicaToExcel(
     topHeaders.push(
       {
         label: payload.isDocente
-          ? 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN'
+          ? 'PROYECCIÓN POR GRADO Y SECCIÓN'
           : payload.isEspecialista
             ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}`
             : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN',
@@ -2111,7 +2111,7 @@ export async function exportGestionEstrategicaToExcel(
 
     const hProy = ws.getCell(r, proyLabelColProy);
     hProy.value = payload.isDocente
-      ? 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN'
+      ? 'PROYECCIÓN POR GRADO Y SECCIÓN'
       : payload.isEspecialista
         ? `PROYECCIÓN POR GRADO / ${(payload.territorioLabel || 'UGEL').toUpperCase()}`
         : 'PROYECCIÓN POR SECCIÓN / INSTITUCIÓN';
@@ -2921,7 +2921,7 @@ export async function exportGestionEstrategicaToPDF(
             { content: 'INDICADORES', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.indicadoresTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.indicadoresTh)), halign: 'center' } },
             { content: 'GRADO', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.gradoTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.gradoTh)), halign: 'center' } },
             { content: 'SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' } },
-            { content: 'PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' } },
+            { content: 'PROYECCIÓN POR GRADO Y SECCIÓN', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyHeaderTh)), halign: 'center' } },
             { content: 'TENDENCIA', rowSpan: 3, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyTendenciaTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyTendenciaTh)), halign: 'center' } },
             { content: `METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, colSpan: hitos.length * 2, styles: { fillColor: hexToRgbTuple(resolveTwBgHex(palette.proyMetasHeaderTh)), textColor: hexToRgbTuple(resolveTwTextHex(palette.proyMetasHeaderTh)), halign: 'center' } },
           ],
@@ -3568,7 +3568,7 @@ export async function exportGestionEstrategicaToWord(
             makeDocxCell('INDICADORES', { rowSpan: 3, bgHex: resolveTwBgHex(palette.indicadoresTh), textHex: resolveTwTextHex(palette.indicadoresTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('GRADO', { rowSpan: 3, bgHex: resolveTwBgHex(palette.gradoTh), textHex: resolveTwTextHex(palette.gradoTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER }),
-            makeDocxCell('PROYECCIÓN POR INSTITUCIÓN Y SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER }),
+            makeDocxCell('PROYECCIÓN POR GRADO Y SECCIÓN', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyHeaderTh), textHex: resolveTwTextHex(palette.proyHeaderTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell('TENDENCIA', { rowSpan: 3, bgHex: resolveTwBgHex(palette.proyTendenciaTh), textHex: resolveTwTextHex(palette.proyTendenciaTh), bold: true, align: AlignmentType.CENTER }),
             makeDocxCell(`METAS DE NIVEL SATISFACTORIO ${payload.year}-${payload.year + 1}`, { colSpan: hitos.length * 2, bgHex: resolveTwBgHex(palette.proyMetasHeaderTh), textHex: resolveTwTextHex(palette.proyMetasHeaderTh), bold: true, align: AlignmentType.CENTER }),
           ],
