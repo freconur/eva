@@ -44,7 +44,8 @@ service cloud.firestore {
     //     evaluacion-curricular-alternativas, caracteristica-curricular, grados,
     //     region, categorias, psicolinguistica, reporte-directores, options,
     //     gestion-estrategica-foda/{docId} (+ /historial/{versionId}),
-    //     gestion-estrategica-foda-propuestas/{propuestaId}.
+    //     gestion-estrategica-foda-propuestas/{propuestaId},
+    //     gestion-estrategica-foda-borradores/{docId}.
     //   - Colecciones internas/dev/admin:
     //       titulos-cabecera, pizarras_pruebas, dev_features_costos*,
     //       dev_periodos_costos, dev_costos_periodos, test_collection.
@@ -223,7 +224,9 @@ service cloud.firestore {
 
     // Previene auto-escalamiento de privilegios o cambio de identidad en /usuarios/{userId}
     function isPrivilegeEscalationOnSelf() {
-      return !areImmutableFieldsUnchanged(['rol', 'dni', 'uid', 'isAdmin', 'admin', 'role'])
+      return !areImmutableFieldsUnchanged([
+          'rol', 'dni', 'uid', 'isAdmin', 'admin', 'role', 'rolDirectivo', 'dniDirectorTitular'
+        ])
         || !isPerfilRolUnchanged();
     }
 
@@ -528,12 +531,215 @@ service cloud.firestore {
       );
     }
 
+    function isValidFodaTeamDraftMeta(meta) {
+      return meta is map
+        && meta.keys().size() <= 4
+        && meta.keys().hasOnly(['autorDni', 'autorNombre', 'fechaIso', 'summary'])
+        && isValidFodaDniField(meta, 'autorDni')
+        && meta.get('autorNombre', null) is string
+        && meta.autorNombre.size() > 0
+        && meta.autorNombre.size() <= 200
+        && meta.get('fechaIso', null) is string
+        && meta.fechaIso.size() > 0
+        && meta.fechaIso.size() <= 64
+        && isValidNullableString(meta, 'summary', 500);
+    }
+
+    function isValidFodaTeamDraft(data, docId) {
+      let ugelId = data.get('ugelId', null);
+      return isValidDocMap(data, 12)
+        && data.keys().hasOnly([
+          'fodaDocId', 'ugelId', 'ugelNombre', 'campanaId', 'campanaNombre',
+          'year', 'version', 'rows', 'fieldAuthors', 'clearedFields',
+          'lastEditMeta', 'updatedAt'
+        ])
+        && data.get('fodaDocId', null) is string
+        && data.fodaDocId.size() > 0
+        && data.fodaDocId.size() <= 150
+        && data.fodaDocId == docId
+        && ugelId is string
+        && ugelId.size() > 0
+        && ugelId.size() <= 32
+        && ugelId.matches('^[a-zA-Z0-9_-]+$')
+        && docId.matches('^ugel_' + ugelId + '_.*')
+        && isValidNullableString(data, 'ugelNombre', 150)
+        && data.get('campanaId', null) is string
+        && data.campanaId.size() > 0
+        && data.campanaId.size() <= 100
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && (!('year' in data) || data.year == null || (data.year is number && data.year >= 2000 && data.year <= 2100))
+        && (!('version' in data) || data.version == null || (data.version is number && data.version >= 0 && data.version <= 1000000))
+        && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
+        && (!('fieldAuthors' in data) || data.fieldAuthors == null || (data.fieldAuthors is map && data.fieldAuthors.keys().size() <= 1000))
+        && (!('clearedFields' in data) || data.clearedFields == null || (data.clearedFields is map && data.clearedFields.keys().size() <= 500))
+        && data.get('lastEditMeta', null) is map
+        && isValidFodaTeamDraftMeta(data.lastEditMeta)
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function isFodaTeamDraftDocIdMatchingRegion(docId) {
+      let uidRegion = regionValueToString(getUserDocRegionByPath(request.auth.uid));
+      return docId.matches('^ugel_.*')
+        && (
+          uidRegion == ''
+          || (
+            uidRegion.matches('^[a-zA-Z0-9_-]+$')
+            ? docId.matches('^ugel_' + uidRegion + '_.*')
+            : (docId.split('_').size() > 1 && docId.split('_')[1] == uidRegion)
+          )
+        );
+    }
+
     function isValidFodaOwnerBranch(docId, field) {
       let dni = request.resource.data.get(field, '');
       return isValidFodaDniField(request.resource.data, field)
         && isFodaDniMatch(dni)
         && docId.matches('^' + dni + '_.*')
         && (resource == null || areImmutableFieldsUnchanged([field]));
+    }
+
+    // Verifica que un documento de usuario corresponda a un Sub-director vinculado al director titular
+    function isUserDataLinkedSubdirector(userData, directorDni) {
+      let rolDir = userData.get('rolDirectivo', 0);
+      let titularDni = dniValueToString(userData.get('dniDirectorTitular', ''));
+      return (rolDir == 2 || rolDir == '2')
+        && titularDni.size() > 0
+        && titularDni == directorDni;
+    }
+
+    // Verifica si el usuario autenticado es Sub-director (rolDirectivo 2 o '2') vinculado al DNI titular en /usuarios/{uid}
+    function isLinkedSubdirectorForDirector(directorDni) {
+      let normalizedDirectorDni = dniValueToString(directorDni);
+      return isAllowedDomainUser()
+        && normalizedDirectorDni.size() > 0
+        && normalizedDirectorDni.size() <= 32
+        && normalizedDirectorDni.matches('^[a-zA-Z0-9_-]+$')
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && isUserDataLinkedSubdirector(
+          get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data,
+          normalizedDirectorDni
+        );
+    }
+
+    // Fallback adicional para Sub-directores cuyo perfil está indexado por DNI (/usuarios/{selfDni} con uid == auth.uid)
+    function isLinkedSubdirectorForDirectorWithDni(directorDni, selfDni) {
+      let normalizedDirectorDni = dniValueToString(directorDni);
+      let normalizedSelfDni = dniValueToString(selfDni);
+      return isLinkedSubdirectorForDirector(normalizedDirectorDni) || (
+        isAllowedDomainUser()
+        && normalizedDirectorDni.size() > 0
+        && normalizedDirectorDni.size() <= 32
+        && normalizedDirectorDni.matches('^[a-zA-Z0-9_-]+$')
+        && normalizedSelfDni.size() > 0
+        && normalizedSelfDni.size() <= 32
+        && normalizedSelfDni.matches('^[a-zA-Z0-9_-]+$')
+        && exists(/databases/$(database)/documents/usuarios/$(normalizedSelfDni))
+        && get(/databases/$(database)/documents/usuarios/$(normalizedSelfDni)).data.get('uid', '') == request.auth.uid
+        && isUserDataLinkedSubdirector(
+          get(/databases/$(database)/documents/usuarios/$(normalizedSelfDni)).data,
+          normalizedDirectorDni
+        )
+      );
+    }
+
+    function isSelfOrLinkedDirector(directorDni) {
+      return isFodaDniMatch(directorDni) || isLinkedSubdirectorForDirector(directorDni);
+    }
+
+    function isSelfOrLinkedDirectorWithDni(directorDni, selfDni) {
+      return isFodaDniMatch(directorDni) || isLinkedSubdirectorForDirectorWithDni(directorDni, selfDni);
+    }
+
+    // Para lecturas cuando resource == null usando el prefijo {directorDni}_ del docId
+    function isSelfOrLinkedDirectorForDocId(docId) {
+      let parts = docId.split('_');
+      let prefixDni = parts.size() > 0 ? parts[0] : '';
+      return !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && isSelfOrLinkedDirector(prefixDni);
+    }
+
+    function isValidFodaDirectorBranch(docId) {
+      let dni = request.resource.data.get('dniDirector', '');
+      let lastMeta = request.resource.data.get('lastChangeMeta', null);
+      let metaAutorDni = lastMeta is map ? lastMeta.get('autorDni', '') : '';
+      return !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && isValidFodaDniField(request.resource.data, 'dniDirector')
+        && dni.matches('^[a-zA-Z0-9_-]+$')
+        && docId.matches('^' + dni + '_.*')
+        && (resource == null || areImmutableFieldsUnchanged(['dniDirector']))
+        && isSelfOrLinkedDirectorWithDni(dni, metaAutorDni);
+    }
+
+    function isValidFodaIeTeamDraft(data, docId) {
+      let dniDirector = data.get('dniDirector', null);
+      return isValidDocMap(data, 13)
+        && data.keys().hasOnly([
+          'fodaDocId', 'dniDirector', 'campanaId', 'campanaNombre',
+          'institucion', 'scopeTipo', 'year', 'version', 'rows',
+          'fieldAuthors', 'clearedFields', 'lastEditMeta', 'updatedAt'
+        ])
+        && !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && !docId.matches('^docente_.*')
+        && data.get('fodaDocId', null) is string
+        && data.fodaDocId.size() > 0
+        && data.fodaDocId.size() <= 150
+        && data.fodaDocId == docId
+        && dniDirector is string
+        && dniDirector.size() > 0
+        && dniDirector.size() <= 32
+        && dniDirector.matches('^[a-zA-Z0-9_-]+$')
+        && docId.matches('^' + dniDirector + '_.*')
+        && data.get('campanaId', null) is string
+        && data.campanaId.size() > 0
+        && data.campanaId.size() <= 100
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && isValidNullableString(data, 'institucion', 300)
+        && (!('scopeTipo' in data) || data.scopeTipo == null || data.scopeTipo == 'ie')
+        && (!('year' in data) || data.year == null || (data.year is number && data.year >= 2000 && data.year <= 2100))
+        && (!('version' in data) || data.version == null || (data.version is number && data.version >= 0 && data.version <= 1000000))
+        && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
+        && (!('fieldAuthors' in data) || data.fieldAuthors == null || (data.fieldAuthors is map && data.fieldAuthors.keys().size() <= 1000))
+        && (!('clearedFields' in data) || data.clearedFields == null || (data.clearedFields is map && data.clearedFields.keys().size() <= 500))
+        && data.get('lastEditMeta', null) is map
+        && isValidFodaTeamDraftMeta(data.lastEditMeta)
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
+    }
+
+    function isValidFodaDocenteDraft(data, docId) {
+      let dniDocente = data.get('dniDocente', null);
+      return isValidDocMap(data, 13)
+        && data.keys().hasOnly([
+          'fodaDocId', 'dniDocente', 'campanaId', 'campanaNombre',
+          'institucion', 'scopeTipo', 'year', 'version', 'rows',
+          'fieldAuthors', 'clearedFields', 'lastEditMeta', 'updatedAt'
+        ])
+        && docId.matches('^docente_.*')
+        && data.get('fodaDocId', null) is string
+        && data.fodaDocId.size() > 0
+        && data.fodaDocId.size() <= 150
+        && data.fodaDocId == docId
+        && dniDocente is string
+        && dniDocente.size() > 0
+        && dniDocente.size() <= 32
+        && dniDocente.matches('^[a-zA-Z0-9_-]+$')
+        && docId.matches('^docente_' + dniDocente + '_.*')
+        && data.get('campanaId', null) is string
+        && data.campanaId.size() > 0
+        && data.campanaId.size() <= 100
+        && isValidNullableString(data, 'campanaNombre', 300)
+        && isValidNullableString(data, 'institucion', 300)
+        && (!('scopeTipo' in data) || data.scopeTipo == null || data.scopeTipo == 'docente')
+        && (!('year' in data) || data.year == null || (data.year is number && data.year >= 2000 && data.year <= 2100))
+        && (!('version' in data) || data.version == null || (data.version is number && data.version >= 0 && data.version <= 1000000))
+        && (!('rows' in data) || data.rows == null || (data.rows is map && data.rows.keys().size() <= 300))
+        && (!('fieldAuthors' in data) || data.fieldAuthors == null || (data.fieldAuthors is map && data.fieldAuthors.keys().size() <= 1000))
+        && (!('clearedFields' in data) || data.clearedFields == null || (data.clearedFields is map && data.clearedFields.keys().size() <= 500))
+        && data.get('lastEditMeta', null) is map
+        && isValidFodaTeamDraftMeta(data.lastEditMeta)
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp);
     }
 
     // ===============================================================
@@ -585,7 +791,8 @@ service cloud.firestore {
       allow update: if isValidUsuarioPayload(request.resource.data) && (
         isAdmin() ||
         (isSelfUserDoc(userId) && !isPrivilegeEscalationOnSelf()) ||
-        (isEvaluador() && isValidEvaluadorTarget() && !isRoleChangedOrAdminTarget())
+        (isEvaluador() && isValidEvaluadorTarget() && !isRoleChangedOrAdminTarget()
+          && (isEspecialistaOrAbove() || areImmutableFieldsUnchanged(['rolDirectivo', 'dniDirectorTitular'])))
       );
 
       // Nómina de estudiantes por docente
@@ -853,13 +1060,29 @@ service cloud.firestore {
       allow delete: if isEvaluador();
     }
 
-    // --- Gestión Estratégica: Matriz FODA (Admin/DREP, Director, Docente) ---
+    // --- Gestión Estratégica: Matriz FODA (Admin/DREP, Director, Sub-director vinculado, Docente) ---
     match /gestion-estrategica-foda/{docId} {
-      allow read: if isEspecialistaOrAbove() || ((isEvaluador() || isDocente()) && isFodaOwnerOnRead(docId));
+      allow read: if isEspecialistaOrAbove()
+        || ((isEvaluador() || isDocente()) && isFodaOwnerOnRead(docId))
+        || (
+          isDirectorRole()
+          && !docId.matches('^ugel_.*')
+          && !docId.matches('^drep_.*')
+          && (
+            (resource != null && isSelfOrLinkedDirector(resource.data.get('dniDirector', ''))) ||
+            (resource == null && isSelfOrLinkedDirectorForDocId(docId))
+          )
+        )
+        || (
+          isDirectorRole()
+          && resource != null
+          && resource.data.get('rol', '') == 'docente'
+          && isSelfOrLinkedDirector(resource.data.get('dniDirector', ''))
+        );
       allow create, update: if isValidGestionEstrategicaFoda(request.resource.data)
         && (
           isAdmin() ||
-          (isDirectorRole() && isValidFodaOwnerBranch(docId, 'dniDirector')) ||
+          (isDirectorRole() && isValidFodaDirectorBranch(docId)) ||
           (isDocente() && isValidFodaOwnerBranch(docId, 'dniDocente'))
         );
       allow delete: if isAdmin();
@@ -896,6 +1119,108 @@ service cloud.firestore {
         && resource.data.get('estado', '') == 'pendiente'
         && isFodaDniMatch(resource.data.get('autorDni', ''))
       );
+    }
+
+    // --- Gestión Estratégica: Borradores por equipo UGEL, IE (Director + Sub-director vinculado) y Docente individual ---
+    match /gestion-estrategica-foda-borradores/{docId} {
+      allow read: if isAdmin() || (
+        docId.matches('^ugel_.*')
+        && isEspecialistaOrAbove()
+        && (
+          (resource != null && isValidPropuestaUgelScope(resource.data.get('ugelId', ''), '')) ||
+          (resource == null && isFodaTeamDraftDocIdMatchingRegion(docId))
+        )
+      ) || (
+        !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && !docId.matches('^docente_.*')
+        && isDirectorRole()
+        && (
+          (resource != null && isSelfOrLinkedDirector(resource.data.get('dniDirector', ''))) ||
+          (resource == null && isSelfOrLinkedDirectorForDocId(docId))
+        )
+      ) || (
+        docId.matches('^docente_.*')
+        && isDocente()
+        && (
+          (resource != null && isFodaDniMatch(resource.data.get('dniDocente', ''))) ||
+          (resource == null && docId.split('_').size() > 1 && isFodaDniMatch(docId.split('_')[1]))
+        )
+      );
+      allow create: if (
+        docId.matches('^ugel_.*')
+        && isEspecialistaOrAbove()
+        && isValidFodaTeamDraft(request.resource.data, docId)
+        && (isAdmin() || isFodaDniMatch(request.resource.data.lastEditMeta.autorDni))
+        && isValidPropuestaUgelScope(
+          request.resource.data.ugelId,
+          request.resource.data.lastEditMeta.autorDni
+        )
+      ) || (
+        !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && !docId.matches('^docente_.*')
+        && (isAdmin() || isDirectorRole())
+        && isValidFodaIeTeamDraft(request.resource.data, docId)
+        && (
+          isAdmin() || (
+            isFodaDniMatch(request.resource.data.lastEditMeta.autorDni)
+            && isSelfOrLinkedDirectorWithDni(
+              request.resource.data.dniDirector,
+              request.resource.data.lastEditMeta.autorDni
+            )
+          )
+        )
+      ) || (
+        docId.matches('^docente_.*')
+        && (isAdmin() || isDocente())
+        && isValidFodaDocenteDraft(request.resource.data, docId)
+        && (
+          isAdmin() || (
+            isFodaDniMatch(request.resource.data.dniDocente)
+            && isFodaDniMatch(request.resource.data.lastEditMeta.autorDni)
+          )
+        )
+      );
+      allow update: if (
+        docId.matches('^ugel_.*')
+        && isEspecialistaOrAbove()
+        && isValidFodaTeamDraft(request.resource.data, docId)
+        && areImmutableFieldsUnchanged(['fodaDocId', 'ugelId', 'campanaId', 'year'])
+        && (isAdmin() || isFodaDniMatch(request.resource.data.lastEditMeta.autorDni))
+        && isValidPropuestaUgelScope(
+          request.resource.data.ugelId,
+          request.resource.data.lastEditMeta.autorDni
+        )
+      ) || (
+        !docId.matches('^ugel_.*')
+        && !docId.matches('^drep_.*')
+        && !docId.matches('^docente_.*')
+        && (isAdmin() || isDirectorRole())
+        && isValidFodaIeTeamDraft(request.resource.data, docId)
+        && areImmutableFieldsUnchanged(['fodaDocId', 'dniDirector', 'campanaId', 'year'])
+        && (
+          isAdmin() || (
+            isFodaDniMatch(request.resource.data.lastEditMeta.autorDni)
+            && isSelfOrLinkedDirectorWithDni(
+              request.resource.data.dniDirector,
+              request.resource.data.lastEditMeta.autorDni
+            )
+          )
+        )
+      ) || (
+        docId.matches('^docente_.*')
+        && (isAdmin() || isDocente())
+        && isValidFodaDocenteDraft(request.resource.data, docId)
+        && areImmutableFieldsUnchanged(['fodaDocId', 'dniDocente', 'campanaId', 'year'])
+        && (
+          isAdmin() || (
+            isFodaDniMatch(request.resource.data.dniDocente)
+            && isFodaDniMatch(request.resource.data.lastEditMeta.autorDni)
+          )
+        )
+      );
+      allow delete: if isAdmin();
     }
 
     // --- Gestión Estratégica: Matriz Docente ---

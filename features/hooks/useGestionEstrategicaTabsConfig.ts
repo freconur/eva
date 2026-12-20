@@ -18,7 +18,8 @@ export type GestionEstrategicaTabKey =
   | 'arbol-problemas'
   | 'arbol-objetivos'
   | 'matriz-came'
-  | 'proyeccion';
+  | 'proyeccion'
+  | 'busqueda';
 
 export const GESTION_ESTRATEGICA_TAB_ORDER: GestionEstrategicaTabKey[] = [
   'general',
@@ -29,6 +30,16 @@ export const GESTION_ESTRATEGICA_TAB_ORDER: GestionEstrategicaTabKey[] = [
   'proyeccion',
 ];
 
+export const DIRECTOR_GESTION_ESTRATEGICA_TAB_ORDER: GestionEstrategicaTabKey[] = [
+  'general',
+  'evaluacion-cierre',
+  'foda',
+  'arbol-problemas',
+  'arbol-objetivos',
+  'proyeccion',
+  'busqueda',
+];
+
 export const ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER: GestionEstrategicaTabKey[] = [
   'general',
   'evaluacion-cierre',
@@ -37,6 +48,7 @@ export const ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER: GestionEstrategicaTabKe
   'arbol-objetivos',
   'matriz-came',
   'proyeccion',
+  'busqueda',
 ];
 
 export const DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS: Record<
@@ -50,6 +62,7 @@ export const DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS: Record<
   'arbol-objetivos': 'Árbol de Objetivos',
   'matriz-came': 'Matriz CAME',
   proyeccion: 'Hitos y Proyección',
+  busqueda: 'Búsqueda',
 };
 
 export const DEFAULT_GESTION_ESTRATEGICA_HERO_TITLES: Record<
@@ -247,6 +260,10 @@ export const useGestionEstrategicaTabsConfig = (
                 typeof remoteTabs.proyeccion === 'string' && remoteTabs.proyeccion.trim()
                   ? remoteTabs.proyeccion
                   : DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS.proyeccion,
+              busqueda:
+                typeof remoteTabs.busqueda === 'string' && remoteTabs.busqueda.trim()
+                  ? remoteTabs.busqueda
+                  : DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS.busqueda,
             });
           } else {
             setTabLabels(DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS);

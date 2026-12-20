@@ -27,6 +27,8 @@ import { RiLineChartLine } from 'react-icons/ri';
 import GenericDropdown from '@/components/common/GenericDropdown';
 import {
   HitoColumnBase,
+  INSTITUCIONAL_META_KEY,
+  LEGACY_INSTITUCIONAL_META_KEY,
   resolveHitoDisplayMeta,
 } from '@/components/gestion-estrategica/ugelGovernanceUtils';
 
@@ -177,8 +179,10 @@ export const resolveGoalForEtapa = ({
     };
   }
 
-  // En vista consolidada: priorizar __INSTITUCIONAL__, con auto-suma de secciones como respaldo para cantidad
-  const instGoal = entry?.metasDirectorPorSeccion?.['__INSTITUCIONAL__']?.[etapaIndex];
+  // En vista consolidada: priorizar INSTITUCIONAL_CONSOLIDADO (con respaldo legado __INSTITUCIONAL__), y auto-suma de secciones
+  const instGoal =
+    entry?.metasDirectorPorSeccion?.[INSTITUCIONAL_META_KEY]?.[etapaIndex] ??
+    entry?.metasDirectorPorSeccion?.[LEGACY_INSTITUCIONAL_META_KEY]?.[etapaIndex];
   if (instGoal) {
     const instPct = parseNumericInput(instGoal.porcentaje);
     let instCant = parseNumericInput(instGoal.cantidad);

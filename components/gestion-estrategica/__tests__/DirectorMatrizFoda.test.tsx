@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import {
   DirectorMatrizFoda,
   filterEffectiveGradosEntries,
@@ -11,8 +11,11 @@ const mockSetDoc = jest.fn();
 const mockDeleteDoc = jest.fn();
 const mockUpdateDoc = jest.fn();
 let onSnapshotCallback: ((snap: any) => void) | null = null;
-const mockOnSnapshot = jest.fn((_ref: any, cb: (snap: any) => void) => {
-  onSnapshotCallback = cb;
+const mockOnSnapshot = jest.fn((ref: any, cb: (snap: any) => void) => {
+  const pathStr = String(ref?.path || '');
+  if (!pathStr.startsWith('gestion-estrategica-foda')) {
+    onSnapshotCallback = cb;
+  }
   cb({ exists: () => false, data: () => ({}) });
   return jest.fn();
 });
@@ -242,8 +245,10 @@ describe('DirectorMatrizFoda (role="docente")', () => {
 
     await screen.findByText('4°');
 
-    const saveBtn = screen.getByRole('button', { name: /guardar matriz foda/i });
+    const saveBtn = screen.getByRole('button', { name: /enviar versión definitiva/i });
     fireEvent.click(saveBtn);
+    expect(await screen.findByText(/confirmar envío definitivo/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /confirmar y enviar/i }));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
@@ -398,8 +403,9 @@ describe('DirectorMatrizFoda (role="docente")', () => {
       screen.getByText(/borrador recuperado \(sin guardar\)/i)
     ).toBeInTheDocument();
 
-    // Guardar avance parcial: solo debe enviar el campo con contenido (sin strings vacíos) y limpiar borrador
-    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+    // Guardar avance parcial: abre confirmación y envía solo el campo con contenido (sin strings vacíos) y limpia borrador
+    fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
@@ -408,7 +414,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
         }),
         expect.objectContaining({
           rows: {
-            __GLOBAL_CAMPANA__: {
+            GLOBAL_CAMPANA: {
               objetivo: 'Elevar al 85% el logro satisfactorio en Matemática',
             },
           },
@@ -441,7 +447,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
           exists: () => true,
           data: () => ({
             rows: {
-              __GLOBAL_CAMPANA__: {
+              GLOBAL_CAMPANA: {
                 arbolProblemas: {
                   efectoFinal: 'Efecto previo',
                   problema: 'Problema a borrar',
@@ -458,13 +464,14 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     await screen.findByText('4°');
 
     // Borrar solo `problema` dentro de arbolProblemas y llenar solo `N°` en metasProximoAnio
-    const problemaTextarea = screen.getByLabelText(/campaña completa problema/i);
+    const problemaTextarea = await screen.findByDisplayValue('Problema a borrar');
     fireEvent.change(problemaTextarea, { target: { value: '' } });
 
     const metaCantidadInput = screen.getByLabelText(/meta n° 2028 inicio/i);
     fireEvent.change(metaCantidadInput, { target: { value: '18' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+    fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
@@ -474,7 +481,7 @@ describe('DirectorMatrizFoda (role="docente")', () => {
         expect.objectContaining({
           dniDocente: '87654321',
           rows: {
-            __GLOBAL_CAMPANA__: {
+            GLOBAL_CAMPANA: {
               arbolProblemas: {
                 efectoFinal: 'Efecto previo',
                 problema: '__deleteField__',
@@ -574,6 +581,85 @@ describe('DirectorMatrizFoda (role="docente")', () => {
     fireEvent.click(screen.getByRole('tab', { name: /evaluación de cierre/i }));
     expect(await screen.findByText('4° A')).toBeInTheDocument();
     expect(screen.getByTestId('doc-sec-counts-4_1__A')).toHaveTextContent('Evaluados: 18');
+  });
+
+  it('permite a Docente guardar borrador en Firestore y luego enviar la versión definitiva con modal de confirmación', async () => {
+    render(<DirectorMatrizFoda role="docente" />);
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+
+    // 1. Editar Fortalezas y pulsar "Guardar" (borrador individual en Firestore)
+    fireEvent.change(screen.getByPlaceholderText('Fortalezas internas...'), {
+      target: { value: 'Estudiantes participativos en Matemática' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /guardar cambios en borrador/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda-borradores/docente_87654321_camp_1_2027',
+        }),
+        expect.objectContaining({
+          fodaDocId: 'docente_87654321_camp_1_2027',
+          scopeTipo: 'docente',
+          dniDocente: '87654321',
+          version: 1,
+          rows: {
+            GLOBAL_CAMPANA: {
+              fortalezas: 'Estudiantes participativos en Matemática',
+            },
+          },
+          lastEditMeta: expect.objectContaining({
+            autorDni: '87654321',
+          }),
+        }),
+        { merge: true }
+      );
+    });
+
+    // No se publicó versión definitiva todavía
+    expect(mockSetDoc).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'gestion-estrategica-foda/87654321_camp_1_2027' }),
+      expect.anything(),
+      expect.anything()
+    );
+
+    // Banner refleja borrador v1 individual (sin etiquetas de "equipo")
+    expect(await screen.findByText('Borrador v1')).toBeInTheDocument();
+    expect(screen.getByText(/guardado en borrador \(1 cambio listo para enviar\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/última edición del equipo/i)).not.toBeInTheDocument();
+
+    // 2. Pulsar Enviar -> modal de confirmación -> Confirmar y enviar -> publica versión definitiva v1 editable
+    fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/se guardará tu avance actual/i)).toBeInTheDocument();
+    expect(screen.getByText(/\(docente\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /confirmar y enviar/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda/87654321_camp_1_2027',
+        }),
+        expect.objectContaining({
+          dniDocente: '87654321',
+          rol: 'docente',
+          version: 1,
+          lastChangeMeta: expect.objectContaining({
+            autorDni: '87654321',
+            autorRol: 'docente',
+          }),
+          rows: expect.objectContaining({
+            GLOBAL_CAMPANA: {
+              fortalezas: 'Estudiantes participativos en Matemática',
+            },
+          }),
+        }),
+        { merge: true }
+      );
+    });
+
+    expect(await screen.findByText('Versión definitiva v1')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Estudiantes participativos en Matemática')).not.toBeDisabled();
   });
 });
 
@@ -681,7 +767,9 @@ describe('DirectorMatrizFoda (role="director")', () => {
       target: { value: 'Marzo - Diciembre / Dirección' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+    fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+    expect(await screen.findByText(/confirmar envío definitivo/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /confirmar y enviar/i }));
 
     await waitFor(() => {
       expect(mockSetDoc).toHaveBeenCalledWith(
@@ -692,7 +780,7 @@ describe('DirectorMatrizFoda (role="director")', () => {
           dniDirector: '87654321',
           rol: 'director',
           rows: {
-            __GLOBAL_CAMPANA__: {
+            GLOBAL_CAMPANA: {
               objetivo: 'OE1: Mejorar competencias en Matemática',
             },
             __AREA_ACCION__1: {
@@ -1007,6 +1095,157 @@ describe('DirectorMatrizFoda (role="director")', () => {
     fireEvent.change(metaNAInput, { target: { value: '' } });
     expect(metaPctAInput).toHaveValue('');
   });
+
+  it('permite colaboración en tiempo real entre Director y Sub-director vinculado, con Guardar en equipo y Enviar con modal de confirmación', async () => {
+    const prevDni = mockCurrentUserData.dni;
+    const prevRol = mockCurrentUserData.rol;
+    mockCurrentUserData.dni = '33334444';
+    mockCurrentUserData.rol = 2;
+    (mockCurrentUserData as any).rolDirectivo = 2;
+    (mockCurrentUserData as any).dniDirectorTitular = '11112222';
+    (mockCurrentUserData as any).nombres = 'Elena';
+    (mockCurrentUserData as any).apellidos = 'Torres Rojas';
+
+    let ieDraftListener: ((snap: any) => void) | null = null;
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'gestion-estrategica-foda-borradores/11112222_camp_1_2026') {
+        ieDraftListener = cb;
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    try {
+      render(<DirectorMatrizFoda role="director" />);
+      expect(await screen.findByText('4°')).toBeInTheDocument();
+
+      // Verifica que consulta el resumen usando el DNI del Director titular (11112222)
+      expect(mockHttpsCallable).toHaveBeenCalled();
+
+      // 1. Sub-director edita Fortalezas y guarda en el borrador compartido de la IE
+      fireEvent.change(screen.getByPlaceholderText('Fortalezas internas...'), {
+        target: { value: 'Docentes comprometidos con la mejora' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /guardar cambios en el borrador del equipo/i })
+      );
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'gestion-estrategica-foda-borradores/11112222_camp_1_2026',
+          }),
+          expect.objectContaining({
+            fodaDocId: '11112222_camp_1_2026',
+            scopeTipo: 'ie',
+            dniDirector: '11112222',
+            version: 1,
+            rows: {
+              GLOBAL_CAMPANA: {
+                fortalezas: 'Docentes comprometidos con la mejora',
+              },
+            },
+            lastEditMeta: expect.objectContaining({
+              autorDni: '33334444',
+            }),
+          }),
+          { merge: true }
+        );
+      });
+
+      // No se publicó versión definitiva todavía
+      expect(mockSetDoc).not.toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'gestion-estrategica-foda/11112222_camp_1_2026' }),
+        expect.anything(),
+        expect.anything()
+      );
+
+      // 2. Simular que el Director titular (11112222) guarda Objetivo en tiempo real
+      await act(async () => {
+        ieDraftListener?.({
+          exists: () => true,
+          metadata: { hasPendingWrites: false },
+          data: () => ({
+            version: 2,
+            scopeTipo: 'ie',
+            dniDirector: '11112222',
+            lastEditMeta: {
+              autorDni: '11112222',
+              autorNombre: 'Luis Mendoza Quispe',
+              fechaIso: '2026-12-20T15:10:00.000Z',
+            },
+            fieldAuthors: {
+              'GLOBAL_CAMPANA__FPATH__fortalezas': {
+                autorDni: '33334444',
+                autorNombre: 'Elena Torres Rojas',
+                fechaIso: '2026-12-20T15:05:00.000Z',
+              },
+              'GLOBAL_CAMPANA__FPATH__objetivo': {
+                autorDni: '11112222',
+                autorNombre: 'Luis Mendoza Quispe',
+                fechaIso: '2026-12-20T15:10:00.000Z',
+              },
+            },
+            rows: {
+              GLOBAL_CAMPANA: {
+                fortalezas: 'Docentes comprometidos con la mejora',
+                objetivo: 'Meta IE consensuada',
+              },
+            },
+          }),
+        });
+      });
+
+      expect(await screen.findByDisplayValue('Meta IE consensuada')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Docentes comprometidos con la mejora')).toBeInTheDocument();
+      expect(screen.getByText('Luis Mendoza')).toBeInTheDocument();
+      expect(screen.getByText(/borrador de equipo v2/i)).toBeInTheDocument();
+
+      // 3. Sub-director presiona Enviar -> aparece modal de confirmación -> confirma -> publica versión definitiva v1 sin revisión
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByText(/confirmar envío definitivo/i)).toBeInTheDocument();
+      expect(screen.getByText(/versión definitiva v1/i)).toBeInTheDocument();
+      expect(screen.getByText(/elena torres rojas \(sub-director\)/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /confirmar y enviar/i }));
+
+      await waitFor(() => {
+        expect(mockSetDoc).toHaveBeenCalledWith(
+          expect.objectContaining({
+            path: 'gestion-estrategica-foda/11112222_camp_1_2026',
+          }),
+          expect.objectContaining({
+            dniDirector: '11112222',
+            rol: 'director',
+            version: 1,
+            lastChangeMeta: expect.objectContaining({
+              autorDni: '33334444',
+              autorRol: 'subdirector',
+            }),
+            rows: expect.objectContaining({
+              GLOBAL_CAMPANA: expect.objectContaining({
+                fortalezas: 'Docentes comprometidos con la mejora',
+                objetivo: 'Meta IE consensuada',
+              }),
+            }),
+          }),
+          { merge: true }
+        );
+      });
+
+      // La matriz sigue editable después de enviar la versión definitiva
+      expect(await screen.findByText(/versión definitiva v1/i)).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Meta IE consensuada')).not.toBeDisabled();
+    } finally {
+      mockCurrentUserData.dni = prevDni;
+      mockCurrentUserData.rol = prevRol;
+      delete (mockCurrentUserData as any).rolDirectivo;
+      delete (mockCurrentUserData as any).dniDirectorTitular;
+      delete (mockCurrentUserData as any).nombres;
+      delete (mockCurrentUserData as any).apellidos;
+    }
+  });
 });
 
 describe('DirectorMatrizFoda (role="especialista")', () => {
@@ -1174,9 +1413,14 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
       'Evaluados: 3'
     );
 
-    // Pestaña Matriz CAME existe y en General se muestra columna Matriz CAME Puente
+    // Pestaña Matriz CAME existe y en General se muestra columna Matriz CAME Puente con sus subcabeceras
     expect(screen.getByRole('tab', { name: /matriz came/i })).toBeInTheDocument();
     expect(screen.getByText(/matriz came puente/i)).toBeInTheDocument();
+    const cameSubheaderGeneral = screen.getByTestId('came-subheader-row');
+    expect(within(cameSubheaderGeneral).getByText('Eje CAME')).toBeInTheDocument();
+    expect(within(cameSubheaderGeneral).getByText('Insumos que articula')).toBeInTheDocument();
+    expect(within(cameSubheaderGeneral).getByText('Estrategias institucionales')).toBeInTheDocument();
+    expect(within(cameSubheaderGeneral).getByText('Acción estratégica')).toBeInTheDocument();
 
     // Verificar opciones resueltas en los filtros custom (Polidocente, Multigrado, Sin especificar, Pocollay, Tacna)
     const carFilterBtn = screen.getByRole('button', { name: /característica:/i });
@@ -1224,8 +1468,11 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
       target: { value: 'Bajo dominio en resolución de problemas' },
     });
 
-    // Cambiar a la pestaña Matriz CAME para verificar la articulación parcial y editar estrategia
+    // Cambiar a la pestaña Matriz CAME para verificar la articulación parcial, subcabeceras y editar estrategia
     fireEvent.click(screen.getByRole('tab', { name: /matriz came/i }));
+    const cameSubheaderTab = screen.getByTestId('came-subheader-row');
+    expect(within(cameSubheaderTab).getByText('Estrategias institucionales')).toBeInTheDocument();
+    expect(within(cameSubheaderTab).getByText('Acción estratégica')).toBeInTheDocument();
     expect(screen.getByText(/Debilidades \(FODA\):/i)).toBeInTheDocument();
     expect(screen.getAllByText('Bajo dominio en resolución de problemas').length).toBeGreaterThanOrEqual(1);
 
@@ -1255,7 +1502,7 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
               afterText: 'Bajo dominio en resolución de problemas',
             }),
             expect.objectContaining({
-              rowKey: '__GLOBAL_CAMPANA__',
+              rowKey: 'GLOBAL_CAMPANA',
               fieldLabel: 'Matriz CAME → Corregir (Estrategias)',
               afterText: 'Plan UGEL de acompañamiento en resolución de problemas',
             }),
@@ -1325,6 +1572,161 @@ describe('DirectorMatrizFoda (role="especialista")', () => {
     ).toBeInTheDocument();
     expect(screen.getByDisplayValue('Borrador local del especialista')).toBeInTheDocument();
     expect(screen.getByText('Versión oficial v2')).toBeInTheDocument();
+  });
+
+  it('permite guardar cambios en el borrador compartido del equipo, muestra autor y luego enviarlos a revisión sin bloquear', async () => {
+    let teamDraftListener: ((snap: any) => void) | null = null;
+    mockOnSnapshot.mockImplementation((ref: any, cb: (snap: any) => void) => {
+      if (ref?.path === 'gestion-estrategica-foda-borradores/ugel_1_camp_1_2026') {
+        teamDraftListener = cb;
+      }
+      cb({ exists: () => false, data: () => ({}) });
+      return jest.fn();
+    });
+
+    render(<DirectorMatrizFoda role="especialista" />);
+    expect(await screen.findByText('4°')).toBeInTheDocument();
+
+    // 1. Editar Debilidades y hacer clic en el botón "Guardar" del equipo
+    fireEvent.change(screen.getByPlaceholderText('Debilidades internas...'), {
+      target: { value: 'Avance colaborativo UGEL en debilidades' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /guardar cambios en el borrador del equipo/i })
+    );
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: 'gestion-estrategica-foda-borradores/ugel_1_camp_1_2026',
+        }),
+        expect.objectContaining({
+          fodaDocId: 'ugel_1_camp_1_2026',
+          ugelId: '1',
+          campanaId: 'camp_1',
+          version: 1,
+          rows: {
+            __AREA_FODA__1: {
+              debilidades: 'Avance colaborativo UGEL en debilidades',
+            },
+          },
+          lastEditMeta: expect.objectContaining({
+            autorDni: '87654321',
+          }),
+        }),
+        { merge: true }
+      );
+    });
+
+    // No tocó la matriz oficial ni creó propuesta todavía
+    expect(mockSetDoc).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'gestion-estrategica-foda/ugel_1_camp_1_2026' }),
+      expect.anything(),
+      expect.anything()
+    );
+    expect(mockSetDoc).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\//),
+      }),
+      expect.anything()
+    );
+
+    // Banner y badge reflejan borrador de equipo y cambio listo para enviar
+    expect(await screen.findByText(/borrador de equipo v1/i)).toBeInTheDocument();
+    expect(screen.getByText(/guardado en equipo \(1 cambio listo para enviar\)/i)).toBeInTheDocument();
+
+    // 2. Simular que otro especialista de la misma UGEL guarda Fortalezas en tiempo real
+    await act(async () => {
+      teamDraftListener?.({
+        exists: () => true,
+        metadata: { hasPendingWrites: false },
+        data: () => ({
+          version: 2,
+          lastEditMeta: {
+            autorDni: '55555555',
+            autorNombre: 'Carlos Quispe Mamani',
+            fechaIso: '2026-12-20T14:15:00.000Z',
+          },
+          fieldAuthors: {
+            '__AREA_FODA__1__FPATH__debilidades': {
+              autorDni: '87654321',
+              autorNombre: 'Especialista Uno',
+              fechaIso: '2026-12-20T14:10:00.000Z',
+            },
+            '__AREA_FODA__1__FPATH__fortalezas': {
+              autorDni: '55555555',
+              autorNombre: 'Carlos Quispe Mamani',
+              fechaIso: '2026-12-20T14:15:00.000Z',
+            },
+          },
+          rows: {
+            __AREA_FODA__1: {
+              debilidades: 'Avance colaborativo UGEL en debilidades',
+              fortalezas: 'Fortaleza aportada por Carlos',
+            },
+          },
+        }),
+      });
+    });
+
+    expect(await screen.findByDisplayValue('Fortaleza aportada por Carlos')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Avance colaborativo UGEL en debilidades')).toBeInTheDocument();
+    expect(screen.getByText(/borrador de equipo v2/i)).toBeInTheDocument();
+    expect(screen.getByText('Carlos Quispe')).toBeInTheDocument();
+
+    // 3. Enviar a revisión DREP después de haber guardado: incluye ambos cambios acumulados
+    fireEvent.click(screen.getByRole('button', { name: /enviar cambios a revisión \(drep\)/i }));
+
+    await waitFor(() => {
+      expect(mockSetDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\/ugel_1_camp_1_2026_87654321_/),
+        }),
+        expect.objectContaining({
+          fodaDocId: 'ugel_1_camp_1_2026',
+          estado: 'pendiente',
+          changes: expect.arrayContaining([
+            expect.objectContaining({
+              rowKey: '__AREA_FODA__1',
+              afterText: 'Avance colaborativo UGEL en debilidades',
+            }),
+            expect.objectContaining({
+              rowKey: '__AREA_FODA__1',
+              afterText: 'Fortaleza aportada por Carlos',
+            }),
+          ]),
+        })
+      );
+    });
+
+    // Sigue editable sin bloqueos y conserva el avance en pantalla
+    const debInputAfterSend = screen.getByDisplayValue('Avance colaborativo UGEL en debilidades');
+    expect(debInputAfterSend).not.toBeDisabled();
+    expect(screen.getByDisplayValue('Fortaleza aportada por Carlos')).toBeInTheDocument();
+
+    // 4. Cancelar el envío pendiente desde la barra superior para rectificar
+    mockDeleteDoc.mockResolvedValue(undefined);
+    const cancelBannerBtn = await screen.findByRole('button', {
+      name: /cancelar envío pendiente/i,
+    });
+    fireEvent.click(cancelBannerBtn);
+    expect(
+      screen.getByText(/¿cancelar tu envío pendiente para rectificar\?/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /sí, cancelar/i }));
+
+    await waitFor(() => {
+      expect(mockDeleteDoc).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: expect.stringMatching(/^gestion-estrategica-foda-propuestas\/ugel_1_camp_1_2026_87654321_/),
+        })
+      );
+    });
+
+    // Los cambios siguen intactos en pantalla para que el equipo pueda rectificarlos
+    expect(screen.getByDisplayValue('Avance colaborativo UGEL en debilidades')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Fortaleza aportada por Carlos')).toBeInTheDocument();
   });
 
   it('consulta getPadronEstudiantesTerritorial en Especialista, muestra Estudiantes + Evaluados y autocalcula % al filtrar', async () => {
@@ -1603,7 +2005,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
           rol: 'admin',
           ugelId: 'all',
           rows: {
-            __GLOBAL_CAMPANA__: expect.objectContaining({
+            GLOBAL_CAMPANA: expect.objectContaining({
               objetivo: 'OE Regional: Elevar el nivel satisfactorio en toda la región Puno',
             }),
           },
@@ -2516,7 +2918,8 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       fireEvent.change(screen.getByLabelText(/meta n° 2027 evaluación progresiva \(mayo\)/i), {
         target: { value: '19' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
           expect.anything(),
@@ -2545,7 +2948,8 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       fireEvent.change(screen.getByLabelText(/meta n° 2027 4° a evaluación progresiva \(mayo\)/i), {
         target: { value: '14' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2587,12 +2991,12 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
             autorRol: 'especialista',
             changes: expect.arrayContaining([
               expect.objectContaining({
-                path: ['metasDirectorPorSeccion', '__INSTITUCIONAL__', '105', 'cantidad'],
+                path: ['metasDirectorPorSeccion', 'INSTITUCIONAL_CONSOLIDADO', '105', 'cantidad'],
                 fieldLabel: 'Metas Consolidado del Grado · Mayo (MAY) (N°)',
                 afterText: '16',
               }),
               expect.objectContaining({
-                path: ['metasDirectorPorSeccion', '__INSTITUCIONAL__', '105', 'porcentaje'],
+                path: ['metasDirectorPorSeccion', 'INSTITUCIONAL_CONSOLIDADO', '105', 'porcentaje'],
                 fieldLabel: 'Metas Consolidado del Grado · Mayo (MAY) (%)',
                 afterText: '100',
               }),
@@ -2640,7 +3044,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
             rows: expect.objectContaining({
               '4_1__PROMEDIO_GRADO': expect.objectContaining({
                 metasDirectorPorSeccion: {
-                  __INSTITUCIONAL__: { 105: { cantidad: '22', porcentaje: '100' } },
+                  INSTITUCIONAL_CONSOLIDADO: { 105: { cantidad: '22', porcentaje: '100' } },
                 },
               }),
             }),
@@ -2732,18 +3136,19 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
         screen.getByPlaceholderText('Fortalezas internas...').closest('td')
       ).toHaveAttribute('rowspan', '2');
 
-      // Editar FODA único y guardar -> persiste bajo __GLOBAL_CAMPANA__
+      // Editar FODA único y guardar -> persiste bajo GLOBAL_CAMPANA
       fireEvent.change(screen.getByPlaceholderText('Fortalezas internas...'), {
         target: { value: 'Trabajo colegiado institucional' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
 
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
           expect.anything(),
           expect.objectContaining({
             rows: expect.objectContaining({
-              __GLOBAL_CAMPANA__: expect.objectContaining({
+              GLOBAL_CAMPANA: expect.objectContaining({
                 fortalezas: 'Trabajo colegiado institucional',
               }),
             }),
@@ -3136,7 +3541,8 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
         target: { value: 'Abril - Noviembre / Dirección' },
       });
 
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
 
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
@@ -3294,11 +3700,12 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
         screen.getByPlaceholderText('Fortalezas internas...').closest('td')
       ).toHaveAttribute('rowspan', '2');
 
-      // Editar y guardar persiste en __GLOBAL_CAMPANA__
+      // Editar y guardar persiste en GLOBAL_CAMPANA
       fireEvent.change(screen.getByPlaceholderText('Fortalezas internas...'), {
         target: { value: 'Estrategias compartidas de aula' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
 
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
@@ -3306,7 +3713,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
           expect.objectContaining({
             dniDocente: '87654321',
             rows: expect.objectContaining({
-              __GLOBAL_CAMPANA__: expect.objectContaining({
+              GLOBAL_CAMPANA: expect.objectContaining({
                 fortalezas: 'Estrategias compartidas de aula',
               }),
             }),
@@ -3401,13 +3808,14 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
       fireEvent.change(screen.getByLabelText('Objetivo para todas las áreas'), {
         target: { value: 'Objetivo único campaña Director' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /guardar matriz foda/i }));
+      fireEvent.click(screen.getByRole('button', { name: /enviar versión definitiva/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /confirmar y enviar/i }));
       await waitFor(() => {
         expect(mockSetDoc).toHaveBeenCalledWith(
           expect.anything(),
           expect.objectContaining({
             rows: expect.objectContaining({
-              __GLOBAL_CAMPANA__: { objetivo: 'Objetivo único campaña Director' },
+              GLOBAL_CAMPANA: { objetivo: 'Objetivo único campaña Director' },
             }),
           }),
           { merge: true }
@@ -3544,7 +3952,7 @@ describe('DirectorMatrizFoda (role="admin" - DREP Regional)', () => {
               __AREA_FODA__2: expect.objectContaining({
                 fortalezas: 'Fortaleza Área 2 DREP',
               }),
-              __GLOBAL_CAMPANA__: expect.objectContaining({
+              GLOBAL_CAMPANA: expect.objectContaining({
                 matrizCame: expect.objectContaining({
                   corregir: { estrategias: 'Estrategia CAME regional unificada' },
                 }),

@@ -23,6 +23,10 @@ import {
   CAME_AXES,
   MatrizCameData,
 } from '@/components/gestion-estrategica/MatrizCameCell';
+import {
+  INSTITUCIONAL_META_KEY,
+  LEGACY_INSTITUCIONAL_META_KEY,
+} from '@/components/gestion-estrategica/ugelGovernanceUtils';
 
 export interface ExportNivelItem {
   nivel: string;
@@ -1058,7 +1062,10 @@ function buildDirectorSectionSubrows(
       ? `${territorioLabel} ${year + 1}${nextGradoSuffix}`
       : `Institución al ${year + 1}${nextGradoSuffix}`,
     cells: hitos.map((h) => {
-      const m = secMetas.__INSTITUCIONAL__?.[h.index] || {};
+      const m =
+        secMetas[INSTITUCIONAL_META_KEY]?.[h.index] ||
+        secMetas[LEGACY_INSTITUCIONAL_META_KEY]?.[h.index] ||
+        {};
       const autoSum = isEspecialista
         ? 0
         : secciones.reduce((acc, s) => {

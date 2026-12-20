@@ -12,8 +12,28 @@ import { gradosDeColegio, regiones, regionTexto } from '@/fuctions/regiones';
 
 export const VIRTUAL_HITO_INDEX_OFFSET = 101;
 export const MAYO_VIRTUAL_HITO_INDEX = VIRTUAL_HITO_INDEX_OFFSET + 4; // 105
-export const GLOBAL_FODA_ROW_KEY = '__GLOBAL_CAMPANA__';
+export const GLOBAL_FODA_ROW_KEY = 'GLOBAL_CAMPANA';
+export const LEGACY_GLOBAL_FODA_ROW_KEY = '__GLOBAL_CAMPANA__';
+export const INSTITUCIONAL_META_KEY = 'INSTITUCIONAL_CONSOLIDADO';
+export const LEGACY_INSTITUCIONAL_META_KEY = '__INSTITUCIONAL__';
 export const GLOBAL_FODA_ROW_LABEL = 'Campaña completa · Todas las áreas y grados';
+
+const FIRESTORE_RESERVED_KEY_REGEX = /^__.*__$/;
+
+/**
+ * Convierte claves reservadas de Firestore (`__...__`) heredadas (ej. `__INSTITUCIONAL__`,
+ * `__GLOBAL_CAMPANA__`) en claves equivalentes válidas para `setDoc()` / `updateDoc()`.
+ */
+export const normalizeFirestoreFieldKey = (key: string): string => {
+  const raw = String(key ?? '');
+  if (raw === LEGACY_GLOBAL_FODA_ROW_KEY) return GLOBAL_FODA_ROW_KEY;
+  if (raw === LEGACY_INSTITUCIONAL_META_KEY) return INSTITUCIONAL_META_KEY;
+  if (FIRESTORE_RESERVED_KEY_REGEX.test(raw)) {
+    const stripped = raw.replace(/^__+/, '').replace(/__+$/, '');
+    return stripped || 'KEY_SANITIZADA';
+  }
+  return raw;
+};
 export const AREA_NIVEL_ACTION_ROW_PREFIX = '__AREA_NIVEL__';
 export const AREA_ACTION_ROW_PREFIX = '__AREA_ACCION__';
 export const AREA_OBJETIVO_ROW_PREFIX = '__AREA_OBJ__';
@@ -405,8 +425,55 @@ export interface FodaVersionSnapshot {
   restoredFromVersion?: number;
 }
 
+export interface FodaTeamFieldAuthor {
+  autorDni: string;
+  autorNombre: string;
+  fechaIso: string;
+}
+
+export interface FodaTeamDraftMeta {
+  autorDni: string;
+  autorNombre: string;
+  fechaIso: string;
+  summary?: string;
+}
+
+export const resolveDirectorEquipoDni = (user?: {
+  dni?: string | number | null;
+  rolDirectivo?: number | string | null;
+  dniDirectorTitular?: string | null;
+} | null): string => {
+  if (!user) return '';
+  const selfDni = String(user.dni ?? '').trim();
+  const isSubdirector = Number(user.rolDirectivo) === 2;
+  const titularDni =
+    typeof user.dniDirectorTitular === 'string' ? user.dniDirectorTitular.trim() : '';
+  if (isSubdirector && titularDni) {
+    return titularDni;
+  }
+  return selfDni;
+};
+
+export const isSubdirectorRol = (user?: {
+  rolDirectivo?: number | string | null;
+} | null): boolean => Number(user?.rolDirectivo) === 2;
+
+export const getDraftFirestoreDocId = ({
+  role,
+  fodaDocId,
+}: {
+  role: 'director' | 'docente' | 'especialista' | 'admin';
+  fodaDocId: string;
+}): string => {
+  if (role === 'docente') {
+    return `docente_${fodaDocId}`;
+  }
+  return fodaDocId;
+};
+
 export const PROPUESTAS_COLLECTION = 'gestion-estrategica-foda-propuestas';
 export const FODA_COLLECTION = 'gestion-estrategica-foda';
+export const TEAM_DRAFTS_COLLECTION = 'gestion-estrategica-foda-borradores';
 export const HISTORIAL_SUBCOLLECTION = 'historial';
 
 const DRAFT_STORAGE_PREFIX = 'eva_gestion_estrategica_draft_';
@@ -428,6 +495,7 @@ export const getFodaDocScopeId = ({
   filterUgel,
   campanaId,
   year,
+  directorEquipoDni,
 }: {
   role: 'director' | 'docente' | 'especialista' | 'admin';
   dni: string | number;
@@ -435,6 +503,7 @@ export const getFodaDocScopeId = ({
   filterUgel?: string;
   campanaId: string;
   year: number;
+  directorEquipoDni?: string | number | null;
 }): string => {
   const cleanDni = String(dni ?? '').trim();
   if (role === 'especialista') {
@@ -448,6 +517,10 @@ export const getFodaDocScopeId = ({
     }
     return `drep_regional_${campanaId}_${year}`;
   }
+  if (role === 'director') {
+    const cleanTeamDni = String(directorEquipoDni ?? '').trim() || cleanDni;
+    return `${cleanTeamDni}_${campanaId}_${year}`;
+  }
   return `${cleanDni}_${campanaId}_${year}`;
 };
 
@@ -458,6 +531,7 @@ export const getDraftStorageScopeKey = ({
   filterUgel,
   campanaId,
   year,
+  directorEquipoDni,
 }: {
   role: 'director' | 'docente' | 'especialista' | 'admin';
   dni: string | number;
@@ -465,6 +539,7 @@ export const getDraftStorageScopeKey = ({
   filterUgel?: string;
   campanaId: string;
   year: number;
+  directorEquipoDni?: string | number | null;
 }): string => {
   const cleanDni = String(dni ?? '').trim();
   if (role === 'especialista') {
@@ -474,6 +549,10 @@ export const getDraftStorageScopeKey = ({
   if (role === 'admin') {
     const cleanUgel = String(filterUgel ?? '').trim() || 'regional';
     return `${DRAFT_STORAGE_PREFIX}drep_${cleanUgel}_${cleanDni}_${campanaId}_${year}`;
+  }
+  if (role === 'director') {
+    const cleanTeamDni = String(directorEquipoDni ?? '').trim() || cleanDni;
+    return `${DRAFT_STORAGE_PREFIX}ie_${cleanTeamDni}_${cleanDni}_${campanaId}_${year}`;
   }
   return `${DRAFT_STORAGE_PREFIX}${cleanDni}_${campanaId}_${year}`;
 };
@@ -565,8 +644,9 @@ export const stripEmptyFodaRows = (
 ): Record<string, Partial<FodaEntryLike>> => {
   const result: Record<string, Partial<FodaEntryLike>> = {};
 
-  Object.entries(rows || {}).forEach(([rowKey, entry]) => {
+  Object.entries(rows || {}).forEach(([rawRowKey, entry]) => {
     if (!entry) return;
+    const rowKey = normalizeFirestoreFieldKey(rawRowKey);
     const cleaned: Partial<FodaEntryLike> = {};
 
     const stringFields: Array<
@@ -635,9 +715,12 @@ export const stripEmptyFodaRows = (
         string,
         Record<number, { cantidad?: string; porcentaje?: string }>
       > = {};
-      Object.entries(entry.metasDirectorPorSeccion).forEach(([secKey, hitoMap]) => {
+      Object.entries(entry.metasDirectorPorSeccion).forEach(([rawSecKey, hitoMap]) => {
         if (!hitoMap) return;
-        const cleanedHitoMap: Record<number, { cantidad?: string; porcentaje?: string }> = {};
+        const secKey = normalizeFirestoreFieldKey(rawSecKey);
+        const cleanedHitoMap: Record<number, { cantidad?: string; porcentaje?: string }> = {
+          ...(cleanedSecMetas[secKey] || {}),
+        };
         Object.entries(hitoMap).forEach(([idx, meta]) => {
           if (!meta) return;
           const cantidad = typeof meta.cantidad === 'string' ? meta.cantidad : '';
@@ -696,7 +779,8 @@ export const stripEmptyFodaRows = (
     }
 
     if (Object.keys(cleaned).length > 0) {
-      result[rowKey] = cleaned;
+      const existing = result[rowKey];
+      result[rowKey] = existing ? { ...existing, ...cleaned } : cleaned;
     }
   });
 
@@ -826,7 +910,9 @@ const formatPathLabel = (path: string[]): string => {
   if (path[0] === 'metasDirectorPorSeccion' && path.length === 4) {
     const metric = path[3] === 'cantidad' ? 'N°' : '%';
     const scopeLabel =
-      path[1] === '__INSTITUCIONAL__' ? 'Consolidado del Grado' : `Sección ${path[1]}`;
+      path[1] === INSTITUCIONAL_META_KEY || path[1] === LEGACY_INSTITUCIONAL_META_KEY
+        ? 'Consolidado del Grado'
+        : `Sección ${path[1]}`;
     return `Metas ${scopeLabel} · ${formatHitoLabelNumber(path[2])} (${metric})`;
   }
   return joined;
@@ -883,7 +969,7 @@ export const computeFodaFieldDiffs = (
         rowKey,
         rowLabel:
           rowLabelsMap?.[rowKey] ||
-          (rowKey === GLOBAL_FODA_ROW_KEY
+          (rowKey === GLOBAL_FODA_ROW_KEY || rowKey === LEGACY_GLOBAL_FODA_ROW_KEY
             ? GLOBAL_FODA_ROW_LABEL
             : rowKey.startsWith(AREA_FODA_ROW_PREFIX)
               ? `FODA · Área ${rowKey.slice(AREA_FODA_ROW_PREFIX.length)}`
@@ -944,13 +1030,17 @@ export const applyFodaFieldChanges = (
   baseRows: Record<string, FodaEntryLike | Partial<FodaEntryLike>>,
   changes: FodaFieldChange[]
 ): Record<string, Partial<FodaEntryLike>> => {
-  const nextRows: Record<string, any> = JSON.parse(JSON.stringify(baseRows || {}));
+  const nextRows: Record<string, any> = JSON.parse(
+    JSON.stringify(stripEmptyFodaRows(baseRows || {}))
+  );
   changes.forEach((chg) => {
     if (!chg.rowKey || !Array.isArray(chg.path) || chg.path.length === 0) return;
-    if (!isPlainObject(nextRows[chg.rowKey])) {
-      nextRows[chg.rowKey] = {};
+    const safeRowKey = normalizeFirestoreFieldKey(chg.rowKey);
+    const safePath = chg.path.map(normalizeFirestoreFieldKey);
+    if (!isPlainObject(nextRows[safeRowKey])) {
+      nextRows[safeRowKey] = {};
     }
-    setValueAtPath(nextRows[chg.rowKey], chg.path, chg.afterText || '');
+    setValueAtPath(nextRows[safeRowKey], safePath, chg.afterText || '');
   });
   return stripEmptyFodaRows(nextRows);
 };
@@ -1038,6 +1128,246 @@ export const summarizeChanges = (changes: FodaFieldChange[]): string => {
   return `${changes.length} ${changes.length === 1 ? 'cambio' : 'cambios'} en ${rowCount} ${
     rowCount === 1 ? 'fila' : 'filas'
   }`;
+};
+
+const TEAM_FIELD_KEY_SEP = '__FPATH__';
+const TEAM_FIELD_PATH_DOT = '_dot_';
+
+/**
+ * Codifica (rowKey, path) en una clave plana segura para mapas de Firestore (sin `.` ni `/`).
+ */
+export const buildTeamFieldKey = (rowKey: string, path: string[]): string => {
+  const safeRow = String(rowKey || '').replace(/\./g, TEAM_FIELD_PATH_DOT).replace(/\//g, '_');
+  const safePath = (path || [])
+    .map((seg) => String(seg || '').replace(/\./g, TEAM_FIELD_PATH_DOT).replace(/\//g, '_'))
+    .join(TEAM_FIELD_PATH_DOT);
+  return `${safeRow}${TEAM_FIELD_KEY_SEP}${safePath}`;
+};
+
+export const parseTeamFieldKey = (
+  safeKey: string
+): { rowKey: string; path: string[] } | null => {
+  const sepIdx = String(safeKey || '').indexOf(TEAM_FIELD_KEY_SEP);
+  if (sepIdx <= 0) return null;
+  const rowKey = safeKey.slice(0, sepIdx);
+  const rawPath = safeKey.slice(sepIdx + TEAM_FIELD_KEY_SEP.length);
+  if (!rawPath) return null;
+  return {
+    rowKey,
+    path: rawPath.split(TEAM_FIELD_PATH_DOT).filter(Boolean),
+  };
+};
+
+/**
+ * Superpone el borrador colaborativo de equipo sobre la matriz oficial vigente.
+ * Los campos que el equipo haya vaciado explícitamente (`clearedFields`) se eliminan
+ * de la vista efectiva aunque existan en la versión oficial.
+ */
+export const applyTeamDraftOverlay = (
+  officialRows: Record<string, FodaEntryLike | Partial<FodaEntryLike>>,
+  draftRows: Record<string, FodaEntryLike | Partial<FodaEntryLike>>,
+  clearedFields?: Record<string, boolean>
+): Record<string, Partial<FodaEntryLike>> => {
+  const nextRows: Record<string, any> = JSON.parse(
+    JSON.stringify(stripEmptyFodaRows(officialRows || {}))
+  );
+
+  // 1. Aplicar eliminaciones explícitas registradas por el equipo
+  if (clearedFields && typeof clearedFields === 'object') {
+    Object.entries(clearedFields).forEach(([safeKey, isCleared]) => {
+      if (!isCleared) return;
+      const parsed = parseTeamFieldKey(safeKey);
+      if (!parsed || !nextRows[parsed.rowKey]) return;
+      setValueAtPath(nextRows[parsed.rowKey], parsed.path, '');
+    });
+  }
+
+  // 2. Aplicar todos los campos con contenido del borrador de equipo
+  const cleanDraft = stripEmptyFodaRows(draftRows || {});
+  Object.entries(cleanDraft).forEach(([rowKey, entry]) => {
+    if (!entry) return;
+    const leaves = flattenLeafStrings(entry);
+    leaves.forEach(({ path, value }) => {
+      if (!isPlainObject(nextRows[rowKey])) {
+        nextRows[rowKey] = {};
+      }
+      setValueAtPath(nextRows[rowKey], path, value);
+    });
+  });
+
+  return stripEmptyFodaRows(nextRows);
+};
+
+/**
+ * Construye el payload incremental para `setDoc(..., { merge: true })` del borrador
+ * de equipo, escribiendo únicamente los campos modificados en esta acción para evitar
+ * sobrescribir cambios hechos simultáneamente por otros especialistas de la misma UGEL.
+ */
+export const buildTeamDraftIncrementalPayload = ({
+  changes,
+  officialRows,
+  authorMeta,
+}: {
+  changes: FodaFieldChange[];
+  officialRows: Record<string, FodaEntryLike | Partial<FodaEntryLike>>;
+  authorMeta: FodaTeamFieldAuthor;
+}): {
+  rowsPatch: Record<string, unknown>;
+  fieldAuthorsPatch: Record<string, unknown>;
+  clearedFieldsPatch: Record<string, unknown>;
+} => {
+  const normalizedOfficialRows = stripEmptyFodaRows(officialRows || {});
+  const rowsPatch: Record<string, unknown> = {};
+  const fieldAuthorsPatch: Record<string, unknown> = {};
+  const clearedFieldsPatch: Record<string, unknown> = {};
+
+  const setNestedPatchValue = (
+    root: Record<string, unknown>,
+    path: string[],
+    val: unknown
+  ) => {
+    let cursor = root;
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      if (!isPlainObject(cursor[seg])) {
+        cursor[seg] = {};
+      }
+      cursor = cursor[seg] as Record<string, unknown>;
+    }
+    cursor[path[path.length - 1]] = val;
+  };
+
+  changes.forEach((chg) => {
+    if (!chg.rowKey || !Array.isArray(chg.path) || chg.path.length === 0) return;
+    const safeRowKey = normalizeFirestoreFieldKey(chg.rowKey);
+    const safePath = chg.path.map(normalizeFirestoreFieldKey);
+    const safeKey = buildTeamFieldKey(safeRowKey, safePath);
+    const nextVal = chg.afterText || '';
+    const officialVal = getValueAtPath(normalizedOfficialRows, safeRowKey, safePath);
+
+    if (!isPlainObject(rowsPatch[safeRowKey])) {
+      rowsPatch[safeRowKey] = {};
+    }
+    const rowTarget = rowsPatch[safeRowKey] as Record<string, unknown>;
+
+    if (nextVal.trim() === '') {
+      // El usuario vació el campo
+      setNestedPatchValue(rowTarget, safePath, deleteField());
+      if (officialVal.trim() !== '') {
+        // Oculta el valor oficial hasta que el DREP apruebe el borrado
+        clearedFieldsPatch[safeKey] = true;
+        fieldAuthorsPatch[safeKey] = authorMeta;
+      } else {
+        // Solo existía en el borrador: se limpia completamente
+        clearedFieldsPatch[safeKey] = deleteField();
+        fieldAuthorsPatch[safeKey] = deleteField();
+      }
+    } else if (nextVal === officialVal) {
+      // Volvió exactamente al valor oficial vigente: ya no requiere override en borrador
+      setNestedPatchValue(rowTarget, safePath, deleteField());
+      clearedFieldsPatch[safeKey] = deleteField();
+      fieldAuthorsPatch[safeKey] = deleteField();
+    } else {
+      setNestedPatchValue(rowTarget, safePath, nextVal);
+      clearedFieldsPatch[safeKey] = deleteField();
+      fieldAuthorsPatch[safeKey] = authorMeta;
+    }
+  });
+
+  // Limpiar claves de filas vacías si no hubo cambios reales en ellas
+  Object.keys(rowsPatch).forEach((rk) => {
+    if (isPlainObject(rowsPatch[rk]) && Object.keys(rowsPatch[rk] as Record<string, unknown>).length === 0) {
+      delete rowsPatch[rk];
+    }
+  });
+
+  return { rowsPatch, fieldAuthorsPatch, clearedFieldsPatch };
+};
+
+/**
+ * Obtiene el último especialista que editó cualquiera de las filas indicadas,
+ * opcionalmente filtrando por prefijo de sección (ej. `'matrizCame'`, `'arbolProblemas'`).
+ */
+export const getLatestTeamAuthorForScope = (
+  fieldAuthors: Record<string, FodaTeamFieldAuthor> | undefined,
+  rowKeys: string[],
+  pathPrefix?: string
+): FodaTeamFieldAuthor | null => {
+  if (!fieldAuthors || rowKeys.length === 0) return null;
+  const rowSet = new Set(rowKeys.filter(Boolean));
+  let latest: FodaTeamFieldAuthor | null = null;
+
+  Object.entries(fieldAuthors).forEach(([safeKey, meta]) => {
+    if (!meta || !meta.autorNombre || !meta.fechaIso) return;
+    const parsed = parseTeamFieldKey(safeKey);
+    if (!parsed || !rowSet.has(parsed.rowKey)) return;
+    if (pathPrefix && parsed.path[0] !== pathPrefix) return;
+    if (!latest || meta.fechaIso > latest.fechaIso) {
+      latest = meta;
+    }
+  });
+
+  return latest;
+};
+
+/**
+ * Devuelve un mapa de últimos editores por `rowKey` (útil para badges en filas de la matriz).
+ */
+export const getLatestTeamAuthorsByRow = (
+  fieldAuthors: Record<string, FodaTeamFieldAuthor> | undefined
+): Record<string, FodaTeamFieldAuthor> => {
+  const result: Record<string, FodaTeamFieldAuthor> = {};
+  if (!fieldAuthors) return result;
+  Object.entries(fieldAuthors).forEach(([safeKey, meta]) => {
+    if (!meta || !meta.autorNombre || !meta.fechaIso) return;
+    const parsed = parseTeamFieldKey(safeKey);
+    if (!parsed) return;
+    const prev = result[parsed.rowKey];
+    if (!prev || meta.fechaIso > prev.fechaIso) {
+      result[parsed.rowKey] = meta;
+    }
+  });
+  return result;
+};
+
+/**
+ * Formatea un nombre corto para badges compactos (ej. "María Pérez").
+ */
+export const formatShortAuthorName = (fullName?: string | null): string => {
+  const clean = String(fullName || '').trim();
+  if (!clean) return 'Especialista';
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) return clean;
+  return `${parts[0]} ${parts[1]}`;
+};
+
+/**
+ * Compara una firma serializada segura de `fieldAuthors` / `clearedFields`.
+ */
+export const normalizeTeamFieldAuthorsMap = (
+  raw: unknown
+): Record<string, FodaTeamFieldAuthor> => {
+  const out: Record<string, FodaTeamFieldAuthor> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.entries(raw as Record<string, any>).forEach(([k, v]) => {
+    if (v && typeof v === 'object' && typeof v.autorDni === 'string' && typeof v.autorNombre === 'string') {
+      out[k] = {
+        autorDni: v.autorDni,
+        autorNombre: v.autorNombre,
+        fechaIso: typeof v.fechaIso === 'string' ? v.fechaIso : '',
+      };
+    }
+  });
+  return out;
+};
+
+export const normalizeClearedFieldsMap = (raw: unknown): Record<string, boolean> => {
+  const out: Record<string, boolean> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.entries(raw as Record<string, any>).forEach(([k, v]) => {
+    if (v === true) out[k] = true;
+  });
+  return out;
 };
 
 /**

@@ -78,11 +78,20 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
 
   const { getAlternativaColor } = useColorsFromCSS();
 
-  // Lista unificada de datos
+  // Lista unificada de datos: omitir IDs huérfanos sin pregunta y ordenar por order ascendente
   const datosParaReporte = useMemo(() => {
     const list = dataEstadisticasOrdenadas || reporteDirectorOrdenado;
-    return Array.isArray(list) ? list : [];
-  }, [dataEstadisticasOrdenadas, reporteDirectorOrdenado]);
+    if (!Array.isArray(list)) return [];
+    if (preguntasMap.size === 0) return list;
+
+    return list
+      .filter((item) => preguntasMap.has(item.id || ''))
+      .sort((a, b) => {
+        const orderA = Number(preguntasMap.get(a.id || '')?.order ?? Number.MAX_SAFE_INTEGER);
+        const orderB = Number(preguntasMap.get(b.id || '')?.order ?? Number.MAX_SAFE_INTEGER);
+        return orderA - orderB;
+      });
+  }, [dataEstadisticasOrdenadas, reporteDirectorOrdenado, preguntasMap]);
 
   // Función para obtener la alternativa correcta (A, B, C, D)
   const obtenerRespuestaPorId = useCallback(
@@ -360,7 +369,7 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
         >
           {datosParaReporte.map((dat, index) => {
             const pregunta = preguntasMap.get(dat.id || '');
-            const numeroOrden = pregunta?.order || index + 1;
+            const numeroOrden = index + 1;
             const respuestaCorrecta = obtenerRespuestaPorId(`${dat.id}`);
             const { svgItems, alternativas, roundedPercentages, getCountForAlt } = processQuestionData(
               dat,

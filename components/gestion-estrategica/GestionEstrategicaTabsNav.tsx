@@ -8,6 +8,7 @@ import {
   RiLinksLine,
   RiLineChartLine,
   RiLoader4Line,
+  RiSearchLine,
 } from 'react-icons/ri';
 import { MdEdit, MdCheck, MdClose } from 'react-icons/md';
 import styles from '@/components/reportes/director/DirectorTabsNav.module.css';
@@ -117,6 +118,11 @@ export const GestionEstrategicaTabsNav: React.FC<GestionEstrategicaTabsNavProps>
         totalHitos !== undefined && totalHitos > 0
           ? `${totalHitos} ${totalHitos === 1 ? 'hito' : 'hitos'}`
           : undefined,
+    },
+    {
+      id: 'busqueda',
+      defaultLabel: DEFAULT_GESTION_ESTRATEGICA_TAB_LABELS.busqueda,
+      icon: <RiSearchLine className={`${styles.tabIcon} text-sky-600`} />,
     },
   ];
   const tabs: TabItemConfig[] = allTabs.filter((t) => visibleTabs.includes(t.id));

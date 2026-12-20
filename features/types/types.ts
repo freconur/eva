@@ -408,6 +408,7 @@ export type User = {
   perfil?: UserPerfil;
   modular?: string;
   dniDirector?: string;
+  dniDirectorTitular?: string;
   dniDirectorAnterior?: string;
   dniDirectorPredecesor?: string;
   directoresPredecesores?: string[];

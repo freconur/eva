@@ -54,6 +54,7 @@ const samplePayload: ExportMatricesPayload = {
     'arbol-objetivos': 'Árbol de Objetivos',
     'matriz-came': 'Matriz CAME',
     proyeccion: 'Hitos y Proyección',
+    busqueda: 'Búsqueda',
   },
   palette: GESTION_ESTRATEGICA_PALETTES[0],
   hitoColumns: [

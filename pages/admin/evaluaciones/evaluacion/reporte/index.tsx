@@ -1,4 +1,5 @@
 import { useGlobalContext } from '@/features/context/GlolbalContext';
+import Head from 'next/head';
 import { useRouter } from 'next/router';
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import { useColorsFromCSS } from '@/features/hooks/useColorsFromCSS';
@@ -1282,23 +1283,33 @@ const Reporte = () => {
       'linear-gradient(180deg, rgba(var(--eva-100-rgb), 0.34) 0%, rgba(var(--eva-50-rgb), 0.24) 260px, #f8fafc 100%)',
   };
 
+  const pageTitle = evaluacion?.nombre?.trim() || 'Reporte de Evaluación';
+
   if (loaderReporteDirector || !evaluacion) {
     return (
-      <div
-        className={styles.loaderContainer}
-        data-palette={activeColorTheme.id}
-        style={reporteRootStyle}
-      >
-        <div className={styles.loaderContent}>
-          <RiLoader4Line className={styles.loaderIcon} />
-          <span className={styles.loaderText}>...cargando</span>
+      <>
+        <Head>
+          <title>{pageTitle}</title>
+        </Head>
+        <div
+          className={styles.loaderContainer}
+          data-palette={activeColorTheme.id}
+          style={reporteRootStyle}
+        >
+          <div className={styles.loaderContent}>
+            <RiLoader4Line className={styles.loaderIcon} />
+            <span className={styles.loaderText}>...cargando</span>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   return (
     <>
+      <Head>
+        <title>{pageTitle}</title>
+      </Head>
       <div
         className={styles.mainContainer}
         data-palette={activeColorTheme.id}

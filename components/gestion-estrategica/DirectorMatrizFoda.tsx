@@ -60,9 +60,12 @@ import {
   RiLineChartLine,
   RiSendPlaneLine,
   RiShieldCheckLine,
+  RiTeamLine,
+  RiUser3Line,
 } from 'react-icons/ri';
 import SegmentedFilterBar, { FilterItem } from '@/components/common/SegmentedFilterBar';
 import {
+  DIRECTOR_GESTION_ESTRATEGICA_TAB_ORDER,
   ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER,
   GestionEstrategicaHeroRole,
   useGestionEstrategicaTabsConfig,
@@ -121,8 +124,23 @@ const InspectorCambioPropuestoDock = dynamic(
     ),
   { ssr: false }
 );
+const ConfirmarEnvioDefinitivoModal = dynamic(
+  () =>
+    import('@/components/gestion-estrategica/ConfirmarEnvioDefinitivoModal').then(
+      (mod) => mod.ConfirmarEnvioDefinitivoModal
+    ),
+  { ssr: false }
+);
+const BusquedaMatricesEnviadasPanel = dynamic(
+  () =>
+    import('@/components/gestion-estrategica/BusquedaMatricesEnviadasPanel').then(
+      (mod) => mod.BusquedaMatricesEnviadasPanel
+    ),
+  { ssr: false }
+);
 import {
   applyFodaFieldChanges,
+  applyTeamDraftOverlay,
   AREA_ACTION_ROW_PREFIX,
   AREA_FODA_ROW_PREFIX,
   AREA_NIVEL_ACTION_ROW_PREFIX,
@@ -132,27 +150,41 @@ import {
   buildAreaObjetivoRowKey,
   buildCompactedRowsForSave,
   buildHitoColumnsWithVirtualMonths,
+  buildTeamDraftIncrementalPayload,
+  buildTeamFieldKey,
   computeFodaFieldDiffs,
   filterEffectiveGradosEntries,
   FODA_COLLECTION,
   FodaLastChangeMeta,
   FodaPropuesta,
+  FodaTeamDraftMeta,
+  FodaTeamFieldAuthor,
   FodaVersionSnapshot,
   formatAuditDateTime,
+  formatShortAuthorName,
   formatUserFullName,
+  getDraftFirestoreDocId,
   getDraftStorageScopeKey,
   getFodaDocScopeId,
+  getLatestTeamAuthorForScope,
   getValueAtPath,
   GLOBAL_FODA_ROW_KEY,
   GLOBAL_FODA_ROW_LABEL,
   HISTORIAL_SUBCOLLECTION,
   HitoColumnBase,
+  INSTITUCIONAL_META_KEY,
+  isSubdirectorRol,
+  LEGACY_INSTITUCIONAL_META_KEY,
+  normalizeClearedFieldsMap,
+  normalizeTeamFieldAuthorsMap,
   PROPUESTAS_COLLECTION,
+  resolveDirectorEquipoDni,
   resolveHitoDisplayMeta,
   resolveRowNivelInfo,
   resolveUgelName,
   stripEmptyFodaRows,
   summarizeChanges,
+  TEAM_DRAFTS_COLLECTION,
 } from '@/components/gestion-estrategica/ugelGovernanceUtils';
 import {
   ArbolObjetivosCell,
@@ -421,6 +453,10 @@ const TAB_DESCRIPTIONS: Record<
   proyeccion: {
     title: 'Hitos y Proyección',
     description: 'Seguimiento por hitos, metas proyectadas y gráfico comparativo de tendencia.',
+  },
+  busqueda: {
+    title: 'Búsqueda',
+    description: 'Consulta en solo lectura de matrices definitivas enviadas.',
   },
 };
 
@@ -999,10 +1035,25 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   const isAdminRole = role === 'admin';
   const isTerritorialRole = isEspecialista || isAdminRole;
   const isDirectorRole = !isDocente && !isTerritorialRole;
-  const visibleTabs = isTerritorialRole
+  const visibleTabs = isEspecialista
     ? ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER
-    : GESTION_ESTRATEGICA_TAB_ORDER;
+    : isAdminRole
+      ? ESPECIALISTA_GESTION_ESTRATEGICA_TAB_ORDER.filter((t) => t !== 'busqueda')
+      : isDirectorRole
+        ? DIRECTOR_GESTION_ESTRATEGICA_TAB_ORDER
+        : GESTION_ESTRATEGICA_TAB_ORDER;
   const { currentUserData, categorias: contextCategorias } = useGlobalContext();
+  const isSubdirector = isDirectorRole && isSubdirectorRol(currentUserData);
+  const directorEquipoDni = isDirectorRole
+    ? resolveDirectorEquipoDni(currentUserData)
+    : '';
+  const isSubdirectorSinDirector =
+    isSubdirector &&
+    !String(currentUserData?.dniDirectorTitular || '').trim();
+  const isTeamCollaborativeRole = isEspecialista || isDirectorRole;
+  const isTwoStepSaveRole = isTeamCollaborativeRole || isDocente;
+  const isDefinitivePublishRole = isDirectorRole || isDocente;
+  const directorCargoLabel = isSubdirector ? 'Sub-director' : 'Director';
   const {
     campanas,
     campanasHabilitadasParaDirector,
@@ -1200,6 +1251,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
   const [fodaValues, setFodaValues] = useState<Record<string, FodaEntry>>({});
   const [savedFodaValues, setSavedFodaValues] = useState<Record<string, FodaEntry>>({});
+  const [officialFodaValues, setOfficialFodaValues] = useState<Record<string, FodaEntry>>({});
+  const [teamDraftRows, setTeamDraftRows] = useState<Record<string, FodaEntry>>({});
+  const [teamDraftClearedFields, setTeamDraftClearedFields] = useState<Record<string, boolean>>({});
+  const [teamDraftAuthors, setTeamDraftAuthors] = useState<Record<string, FodaTeamFieldAuthor>>({});
+  const [teamDraftMeta, setTeamDraftMeta] = useState<FodaTeamDraftMeta | null>(null);
+  const [teamDraftVersion, setTeamDraftVersion] = useState<number>(0);
+  const [savingDraft, setSavingDraft] = useState<boolean>(false);
+  const savingDraftLockRef = useRef<boolean>(false);
   const [draftRestored, setDraftRestored] = useState<boolean>(false);
   const draftReadyKeyRef = useRef<string | null>(null);
   const evalDocCacheRef = useRef<Map<string, Record<string, any> | null>>(new Map());
@@ -1220,6 +1279,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   >(new Map());
   const [saving, setSaving] = useState<boolean>(false);
   const savingLockRef = useRef<boolean>(false);
+  const [confirmDefinitivoOpen, setConfirmDefinitivoOpen] = useState<boolean>(false);
   const [chartModalOpen, setChartModalOpen] = useState<boolean>(false);
   const [chartRowKey, setChartRowKey] = useState<string | null>(null);
 
@@ -1246,11 +1306,42 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   } | null>(null);
   const savedFodaValuesRef = useRef<Record<string, FodaEntry>>({});
   const fodaValuesRef = useRef<Record<string, FodaEntry>>({});
+  const officialFodaValuesRef = useRef<Record<string, FodaEntry>>({});
+  const teamDraftRowsRef = useRef<Record<string, FodaEntry>>({});
+  const teamDraftClearedFieldsRef = useRef<Record<string, boolean>>({});
+  const teamDraftAuthorsRef = useRef<Record<string, FodaTeamFieldAuthor>>({});
   const hasPersistedFodaDocRef = useRef<boolean>(false);
   const lastSeenDocSigRef = useRef<string>('');
+  const lastSeenTeamDraftSigRef = useRef<string>('');
+  const prevCampanaIdRef = useRef<string>('');
   savedFodaValuesRef.current = savedFodaValues;
   fodaValuesRef.current = fodaValues;
+  officialFodaValuesRef.current = officialFodaValues;
+  teamDraftRowsRef.current = teamDraftRows;
+  teamDraftClearedFieldsRef.current = teamDraftClearedFields;
+  teamDraftAuthorsRef.current = teamDraftAuthors;
   hasPersistedFodaDocRef.current = hasPersistedFodaDoc;
+
+  // Limpiar estado de campaña anterior al cambiar de campaña para evitar mezclar año/borrador en memoria
+  useEffect(() => {
+    const prev = prevCampanaIdRef.current;
+    prevCampanaIdRef.current = selectedCampanaId;
+    if (prev && prev !== selectedCampanaId) {
+      setCampaignYear(null);
+      setFodaValues({});
+      setSavedFodaValues({});
+      setOfficialFodaValues({});
+      setTeamDraftRows({});
+      setTeamDraftClearedFields({});
+      setTeamDraftAuthors({});
+      setTeamDraftMeta(null);
+      setTeamDraftVersion(0);
+      setDraftRestored(false);
+      lastSeenDocSigRef.current = '';
+      lastSeenTeamDraftSigRef.current = '';
+      draftReadyKeyRef.current = null;
+    }
+  }, [selectedCampanaId]);
 
   // Seleccionar primera campaña habilitada por defecto
   useEffect(() => {
@@ -1452,6 +1543,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           filterUgel,
           campanaId: selectedCampana.id,
           year: fodaYear,
+          directorEquipoDni,
         });
         const draftKey = getDraftStorageScopeKey({
           role,
@@ -1460,25 +1552,80 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           filterUgel,
           campanaId: selectedCampana.id,
           year: fodaYear,
+          directorEquipoDni,
         });
         draftReadyKeyRef.current = null;
 
-        const fodaSnap = await getDoc(doc(db, FODA_COLLECTION, fodaDocId));
+        const teamDraftDocId = getDraftFirestoreDocId({ role, fodaDocId });
+        const [fodaSnap, teamDraftSnap] = isTwoStepSaveRole
+          ? await Promise.all([
+              getDoc(doc(db, FODA_COLLECTION, fodaDocId)),
+              getDoc(doc(db, TEAM_DRAFTS_COLLECTION, teamDraftDocId)).catch((draftReadErr) => {
+                console.warn(
+                  'No se pudo leer el borrador (verifica que firestore.rules esté desplegado):',
+                  draftReadErr
+                );
+                return null;
+              }),
+            ])
+          : [await getDoc(doc(db, FODA_COLLECTION, fodaDocId)), null];
         if (activeScopeCacheKeyRef.current !== campaignCacheKey) return;
         const fodaData = fodaSnap.exists() ? fodaSnap.data() : null;
-        const savedRows: Record<string, FodaEntry> = fodaData
+        const officialRows: Record<string, FodaEntry> = fodaData
           ? ((fodaData.rows || {}) as Record<string, FodaEntry>)
           : {};
         const loadedVersion = fodaData ? Number(fodaData.version || 1) : 0;
         const loadedMeta =
           (fodaData?.lastChangeMeta as FodaLastChangeMeta | undefined) || null;
         const loadedHasDoc = Boolean(
-          fodaSnap.exists() && Object.keys(stripEmptyFodaRows(savedRows)).length > 0
+          fodaSnap.exists() && Object.keys(stripEmptyFodaRows(officialRows)).length > 0
         );
+
+        let savedRows: Record<string, FodaEntry> = officialRows;
+        if (isTwoStepSaveRole) {
+          const draftData = teamDraftSnap?.exists() ? teamDraftSnap.data() : null;
+          const loadedDraftRows: Record<string, FodaEntry> = draftData
+            ? ((draftData.rows || {}) as Record<string, FodaEntry>)
+            : {};
+          const loadedCleared = normalizeClearedFieldsMap(draftData?.clearedFields);
+          const loadedAuthors = normalizeTeamFieldAuthorsMap(draftData?.fieldAuthors);
+          const loadedDraftVersion = draftData ? Number(draftData.version || 1) : 0;
+          const loadedDraftMeta =
+            (draftData?.lastEditMeta as FodaTeamDraftMeta | undefined) || null;
+
+          officialFodaValuesRef.current = officialRows;
+          teamDraftRowsRef.current = loadedDraftRows;
+          teamDraftClearedFieldsRef.current = loadedCleared;
+          teamDraftAuthorsRef.current = loadedAuthors;
+          setOfficialFodaValues(officialRows);
+          setTeamDraftRows(loadedDraftRows);
+          setTeamDraftClearedFields(loadedCleared);
+          setTeamDraftAuthors(loadedAuthors);
+          setTeamDraftVersion(loadedDraftVersion);
+          setTeamDraftMeta(loadedDraftMeta);
+
+          lastSeenTeamDraftSigRef.current = JSON.stringify({
+            exists: Boolean(teamDraftSnap?.exists()),
+            version: loadedDraftVersion,
+            rows: stripEmptyFodaRows(loadedDraftRows),
+            clearedFields: loadedCleared,
+            fechaIso: loadedDraftMeta?.fechaIso || '',
+          });
+
+          savedRows = applyTeamDraftOverlay(
+            officialRows,
+            loadedDraftRows,
+            loadedCleared
+          ) as Record<string, FodaEntry>;
+        } else {
+          setOfficialFodaValues(officialRows);
+          officialFodaValuesRef.current = officialRows;
+        }
+
         lastSeenDocSigRef.current = JSON.stringify({
           exists: fodaSnap.exists(),
           version: loadedVersion,
-          rows: stripEmptyFodaRows(savedRows),
+          rows: stripEmptyFodaRows(officialRows),
           fechaIso: loadedMeta?.fechaIso || '',
         });
         setSavedFodaValues(savedRows);
@@ -1733,7 +1880,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         const batchItems = Array.from(batchItemsMap.values());
         if (batchItems.length > 0) {
           const resp: any = await getResumenDirectorMatriz({
-            dniDirector: currentUserData.dni,
+            dniDirector: directorEquipoDni || currentUserData.dni,
             dniDirectorPredecesor: currentUserData.dniDirectorPredecesor || '',
             forceRefresh,
             items: batchItems,
@@ -2336,7 +2483,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           return;
         }
 
-        const dirDnis = new Set<string>([String(currentUserData.dni).trim()]);
+        const dirDnis = new Set<string>([
+          directorEquipoDni || String(currentUserData.dni).trim(),
+        ]);
         if (
           currentUserData.dniDirectorPredecesor &&
           typeof currentUserData.dniDirectorPredecesor === 'string'
@@ -2508,7 +2657,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
           const batchItems = Array.from(batchItemsMap.values());
           if (batchItems.length > 0) {
             const resp: any = await getResumenDirectorMatriz({
-              dniDirector: currentUserData.dni,
+              dniDirector: directorEquipoDni || currentUserData.dni,
               dniDirectorPredecesor: currentUserData.dniDirectorPredecesor || '',
               forceRefresh: false,
               items: batchItems,
@@ -3054,7 +3203,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         ? resolveDirectorStudentCounts(targetRow, effectiveRosterByGradoSeccion)
         : null;
       const totalBase =
-        seccionKey === '__INSTITUCIONAL__'
+        seccionKey === INSTITUCIONAL_META_KEY || seccionKey === LEGACY_INSTITUCIONAL_META_KEY
           ? counts?.gradoEffectiveDenominator ?? 0
           : counts?.bySeccion[seccionKey]?.effectiveDenominator ?? 0;
       autoCalculatedPorcentaje = computeMetaPctFromCantidad(value, totalBase);
@@ -3215,6 +3364,16 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     );
   }, [fodaValues, savedFodaValues]);
 
+  const pendingDrepChangesCount = useMemo(() => {
+    if (!isTwoStepSaveRole) return 0;
+    return computeFodaFieldDiffs(officialFodaValues, fodaValues).length;
+  }, [isTwoStepSaveRole, officialFodaValues, fodaValues]);
+
+  const hasSavedTeamDraftChanges = useMemo(() => {
+    if (!isTwoStepSaveRole) return false;
+    return computeFodaFieldDiffs(officialFodaValues, savedFodaValues).length > 0;
+  }, [isTwoStepSaveRole, officialFodaValues, savedFodaValues]);
+
   // Respaldo automático en localStorage para no perder avances si cierra o recarga
   useEffect(() => {
     if (typeof window === 'undefined' || !currentUserData?.dni || !selectedCampana) {
@@ -3227,6 +3386,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       filterUgel,
       campanaId: selectedCampana.id,
       year: effectiveYear,
+      directorEquipoDni,
     });
     if (draftReadyKeyRef.current !== draftKey) return;
 
@@ -3273,6 +3433,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         filterUgel,
         campanaId: selectedCampana.id,
         year: effectiveYear,
+        directorEquipoDni,
       });
       window.localStorage.removeItem(draftKey);
     }
@@ -3650,6 +3811,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       filterUgel,
       campanaId: selectedCampana.id,
       year: effectiveYear,
+      directorEquipoDni,
     });
   }, [
     selectedCampana,
@@ -3889,20 +4051,67 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     resolveProposalTargetRowKey,
   ]);
 
-  // Suscripción en tiempo real del documento oficial compartido por UGEL (Especialista / DREP)
+  // Suscripción en tiempo real del documento oficial y borrador (Especialista / DREP / Equipo Directivo / Docente)
   useEffect(() => {
-    if (!isTerritorialRole || !activeFodaDocId) {
+    if ((!isTerritorialRole && !isDirectorRole && !isDocente) || !activeFodaDocId) {
       return;
     }
 
+    const applyMergedIncomingState = (
+      nextOfficialRows: Record<string, FodaEntry>,
+      nextDraftRows: Record<string, FodaEntry>,
+      nextClearedFields: Record<string, boolean>,
+      isTeamDraftEvent: boolean
+    ): { userHasLocalEdits: boolean; conflictCount: number } => {
+      const incomingEffective = (
+        isTwoStepSaveRole
+          ? applyTeamDraftOverlay(nextOfficialRows, nextDraftRows, nextClearedFields)
+          : stripEmptyFodaRows(nextOfficialRows)
+      ) as Record<string, FodaEntry>;
+
+      const prevSavedCleaned = stripEmptyFodaRows(savedFodaValuesRef.current);
+      const currCleaned = stripEmptyFodaRows(fodaValuesRef.current);
+      const userHasLocalEdits =
+        JSON.stringify(currCleaned) !== JSON.stringify(prevSavedCleaned);
+
+      setSavedFodaValues(incomingEffective);
+      savedFodaValuesRef.current = incomingEffective;
+
+      let conflictCount = 0;
+      if (!userHasLocalEdits) {
+        setFodaValues(incomingEffective);
+        fodaValuesRef.current = incomingEffective;
+        setDraftRestored(false);
+      } else {
+        const localDiffs = computeFodaFieldDiffs(prevSavedCleaned, currCleaned);
+        if (isTeamDraftEvent && localDiffs.length > 0) {
+          const remoteDiffs = computeFodaFieldDiffs(prevSavedCleaned, incomingEffective);
+          const remoteKeys = new Set(
+            remoteDiffs.map((d) => `${d.rowKey}::${(d.path || []).join('.')}`)
+          );
+          conflictCount = localDiffs.filter((d) =>
+            remoteKeys.has(`${d.rowKey}::${(d.path || []).join('.')}`)
+          ).length;
+        }
+        const merged = applyFodaFieldChanges(incomingEffective, localDiffs) as Record<
+          string,
+          FodaEntry
+        >;
+        setFodaValues(merged);
+        fodaValuesRef.current = merged;
+      }
+
+      return { userHasLocalEdits, conflictCount };
+    };
+
     const docRef = doc(db, FODA_COLLECTION, activeFodaDocId);
-    const unsubscribe = onSnapshot(
+    const unsubscribeOfficial = onSnapshot(
       docRef,
       (snap: any) => {
         if (!snap || typeof snap.exists !== 'function') return;
         const exists = Boolean(snap.exists());
-        // Ignorar stubs vacíos iniciales sin metadata cuando aún no existe documento cargado
-        if (!exists && !hasPersistedFodaDocRef.current && snap.metadata === undefined) {
+        // Ignorar stubs vacíos sin metadata (evita limpiar datos recién cargados al re-suscribir por cambio de año)
+        if (!exists && snap.metadata === undefined) {
           return;
         }
 
@@ -3927,27 +4136,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
         const hadLoadedBefore = lastSeenDocSigRef.current !== '';
         lastSeenDocSigRef.current = nextSig;
 
-        const prevSavedCleaned = stripEmptyFodaRows(savedFodaValuesRef.current);
-        const currCleaned = stripEmptyFodaRows(fodaValuesRef.current);
-        const userHasLocalEdits =
-          JSON.stringify(currCleaned) !== JSON.stringify(prevSavedCleaned);
-
-        setSavedFodaValues(incomingCleaned);
+        setOfficialFodaValues(incomingCleaned);
+        officialFodaValuesRef.current = incomingCleaned;
         setFodaVersion(incomingVersion);
         setLastChangeMeta(incomingMeta);
         setHasPersistedFodaDoc(Boolean(exists && Object.keys(incomingCleaned).length > 0));
 
-        if (!userHasLocalEdits) {
-          setFodaValues(incomingCleaned);
-          setDraftRestored(false);
-        } else {
-          const localDiffs = computeFodaFieldDiffs(prevSavedCleaned, currCleaned);
-          const merged = applyFodaFieldChanges(incomingCleaned, localDiffs) as Record<
-            string,
-            FodaEntry
-          >;
-          setFodaValues(merged);
-        }
+        const { userHasLocalEdits } = applyMergedIncomingState(
+          incomingCleaned,
+          teamDraftRowsRef.current,
+          teamDraftClearedFieldsRef.current,
+          false
+        );
 
         if (hadLoadedBefore && !snap.metadata?.hasPendingWrites) {
           if (!exists) {
@@ -3971,10 +4171,106 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
       }
     );
 
+    let unsubscribeTeamDraft: (() => void) | null = null;
+    if (isTwoStepSaveRole) {
+      const teamDraftDocId = getDraftFirestoreDocId({ role, fodaDocId: activeFodaDocId });
+      const teamDraftRef = doc(db, TEAM_DRAFTS_COLLECTION, teamDraftDocId);
+      unsubscribeTeamDraft = onSnapshot(
+        teamDraftRef,
+        (snap: any) => {
+          if (!snap || typeof snap.exists !== 'function') return;
+          const exists = Boolean(snap.exists());
+          if (!exists && snap.metadata === undefined) {
+            return;
+          }
+
+          const rawData = exists ? snap.data() || {} : {};
+          const incomingDraftRows = stripEmptyFodaRows(
+            (rawData.rows || {}) as Record<string, FodaEntry>
+          ) as Record<string, FodaEntry>;
+          const incomingCleared = normalizeClearedFieldsMap(rawData.clearedFields);
+          const incomingAuthors = normalizeTeamFieldAuthorsMap(rawData.fieldAuthors);
+          const incomingVersion = exists ? Number(rawData.version || 1) : 0;
+          const incomingMeta = (exists ? rawData.lastEditMeta || null : null) as
+            | FodaTeamDraftMeta
+            | null;
+
+          const nextSig = JSON.stringify({
+            exists,
+            version: incomingVersion,
+            rows: incomingDraftRows,
+            clearedFields: incomingCleared,
+            fechaIso: incomingMeta?.fechaIso || '',
+          });
+          if (nextSig === lastSeenTeamDraftSigRef.current) {
+            return;
+          }
+
+          const hadLoadedBefore = lastSeenTeamDraftSigRef.current !== '';
+          lastSeenTeamDraftSigRef.current = nextSig;
+
+          setTeamDraftRows(incomingDraftRows);
+          teamDraftRowsRef.current = incomingDraftRows;
+          setTeamDraftClearedFields(incomingCleared);
+          teamDraftClearedFieldsRef.current = incomingCleared;
+          setTeamDraftAuthors(incomingAuthors);
+          teamDraftAuthorsRef.current = incomingAuthors;
+          setTeamDraftVersion(incomingVersion);
+          setTeamDraftMeta(incomingMeta);
+
+          const { userHasLocalEdits, conflictCount } = applyMergedIncomingState(
+            officialFodaValuesRef.current,
+            incomingDraftRows,
+            incomingCleared,
+            true
+          );
+
+          const myDni = String(currentUserData?.dni || '').trim();
+          const isOtherAuthor =
+            Boolean(incomingMeta?.autorDni) && incomingMeta?.autorDni !== myDni;
+
+          if (hadLoadedBefore && !snap.metadata?.hasPendingWrites && exists && isOtherAuthor) {
+            const editorLabel = formatShortAuthorName(incomingMeta?.autorNombre);
+            if (conflictCount > 0) {
+              toast.warning(
+                `${editorLabel} actualizó el borrador del equipo. Se conservó tu edición local en ${conflictCount} ${
+                  conflictCount === 1 ? 'campo' : 'campos'
+                } en conflicto; revísalo antes de guardar.`,
+                { toastId: `team-draft-conflict-${activeFodaDocId}-${incomingVersion}` }
+              );
+            } else if (userHasLocalEdits) {
+              toast.info(
+                `${editorLabel} guardó cambios en el borrador del equipo. Se conservaron tus ediciones locales sin guardar.`,
+                { toastId: `team-draft-merge-${activeFodaDocId}-${incomingVersion}` }
+              );
+            } else {
+              toast.info(
+                `${editorLabel} actualizó el borrador compartido del equipo.`,
+                { toastId: `team-draft-upd-${activeFodaDocId}-${incomingVersion}` }
+              );
+            }
+          }
+        },
+        (err) => {
+          console.warn('No se pudo escuchar actualizaciones del borrador del equipo:', err);
+        }
+      );
+    }
+
     return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
+      if (typeof unsubscribeOfficial === 'function') unsubscribeOfficial();
+      if (typeof unsubscribeTeamDraft === 'function') unsubscribeTeamDraft();
     };
-  }, [isTerritorialRole, activeFodaDocId]);
+  }, [
+    isTerritorialRole,
+    isDirectorRole,
+    isDocente,
+    isEspecialista,
+    isTwoStepSaveRole,
+    role,
+    activeFodaDocId,
+    currentUserData?.dni,
+  ]);
 
   // Suscripción en tiempo real a propuestas de cambio (Admin: todas; Especialista: su UGEL/campaña)
   useEffect(() => {
@@ -4060,10 +4356,27 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     }
   }, [isTerritorialRole, isAdminRole, activeFodaDocId]);
 
+  const [confirmCancelBannerOpen, setConfirmCancelBannerOpen] = useState<boolean>(false);
+  const [cancelingBannerProp, setCancelingBannerProp] = useState<boolean>(false);
+
   const pendingPropuestasCount = useMemo(
     () => propuestasList.filter((p) => p.estado === 'pendiente').length,
     [propuestasList]
   );
+
+  const myPendingPropuestas = useMemo(() => {
+    if (!isEspecialista || !currentUserData?.dni) return [];
+    const myDni = String(currentUserData.dni).trim();
+    return propuestasList
+      .filter((p) => p.estado === 'pendiente' && String(p.autorDni) === myDni)
+      .sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+  }, [isEspecialista, currentUserData?.dni, propuestasList]);
+
+  useEffect(() => {
+    if (myPendingPropuestas.length === 0 && confirmCancelBannerOpen) {
+      setConfirmCancelBannerOpen(false);
+    }
+  }, [myPendingPropuestas.length, confirmCancelBannerOpen]);
 
   const saveSnapshotToHistorial = useCallback(
     async ({
@@ -4154,34 +4467,465 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     }
   }, [activeFodaDocId]);
 
+  const buildRowLabelsMap = useCallback(() => {
+    const rowLabelsMap: Record<string, string> = {
+      [GLOBAL_FODA_ROW_KEY]: GLOBAL_FODA_ROW_LABEL,
+    };
+    rows.forEach((r) => {
+      rowLabelsMap[r.rowKey] = `${r.areaNombre} · ${r.gradoLabel}${
+        r.seccion ? ` ${r.seccion}` : ''
+      }`;
+      rowLabelsMap[buildAreaFodaRowKey(r.areaKey)] = `FODA · ${r.areaNombre}`;
+      rowLabelsMap[buildAreaActionRowKey(r.areaKey)] = `Acción / Actividades / Cronograma · ${r.areaNombre}`;
+      rowLabelsMap[buildAreaObjetivoRowKey(r.areaKey)] = `Objetivo único · ${r.areaNombre}`;
+    });
+    return rowLabelsMap;
+  }, [rows]);
+
+  const persistEspecialistaTeamDraftChanges = useCallback(
+    async ({
+      localChanges,
+      dniStr,
+      fullName,
+    }: {
+      localChanges: ReturnType<typeof computeFodaFieldDiffs>;
+      dniStr: string;
+      fullName: string;
+    }): Promise<boolean> => {
+      if (!selectedCampana || localChanges.length === 0) return true;
+      const fodaDocId = getFodaDocScopeId({
+        role: isEspecialista ? 'especialista' : isDocente ? 'docente' : 'director',
+        dni: dniStr,
+        regionId: currentUserData?.region,
+        campanaId: selectedCampana.id,
+        year: effectiveYear,
+        directorEquipoDni,
+      });
+      const draftDocId = getDraftFirestoreDocId({
+        role: isEspecialista ? 'especialista' : isDocente ? 'docente' : 'director',
+        fodaDocId,
+      });
+      const nowIso = new Date().toISOString();
+      const authorMeta: FodaTeamFieldAuthor = {
+        autorDni: dniStr,
+        autorNombre: fullName,
+        fechaIso: nowIso,
+      };
+      const { rowsPatch, fieldAuthorsPatch, clearedFieldsPatch } =
+        buildTeamDraftIncrementalPayload({
+          changes: localChanges,
+          officialRows: officialFodaValuesRef.current,
+          authorMeta,
+        });
+      const nextVersion = (teamDraftVersion || 0) + 1;
+      const nextMeta: FodaTeamDraftMeta = {
+        autorDni: dniStr,
+        autorNombre: fullName,
+        fechaIso: nowIso,
+        summary: summarizeChanges(localChanges),
+      };
+
+      const payload: Record<string, unknown> = isEspecialista
+        ? {
+            fodaDocId: draftDocId,
+            ugelId: String(currentUserData?.region ?? '').trim() || 'sin_ugel',
+            ugelNombre: (() => {
+              const u = resolveUgelName(
+                String(currentUserData?.region ?? '').trim() || 'sin_ugel'
+              );
+              return u.startsWith('UGEL') ? u : `UGEL ${u}`;
+            })(),
+            campanaId: selectedCampana.id,
+            campanaNombre: selectedCampana.nombre,
+            year: effectiveYear,
+            version: nextVersion,
+            lastEditMeta: nextMeta,
+            updatedAt: new Date(),
+          }
+        : isDocente
+          ? {
+              fodaDocId: draftDocId,
+              scopeTipo: 'docente',
+              dniDocente: dniStr,
+              institucion: currentUserData?.institucion || '',
+              campanaId: selectedCampana.id,
+              campanaNombre: selectedCampana.nombre,
+              year: effectiveYear,
+              version: nextVersion,
+              lastEditMeta: nextMeta,
+              updatedAt: new Date(),
+            }
+          : {
+              fodaDocId: draftDocId,
+              scopeTipo: 'ie',
+              dniDirector: directorEquipoDni || dniStr,
+              institucion: currentUserData?.institucion || '',
+              campanaId: selectedCampana.id,
+              campanaNombre: selectedCampana.nombre,
+              year: effectiveYear,
+              version: nextVersion,
+              lastEditMeta: nextMeta,
+              updatedAt: new Date(),
+            };
+      if (Object.keys(rowsPatch).length > 0) payload.rows = rowsPatch;
+      if (Object.keys(fieldAuthorsPatch).length > 0) payload.fieldAuthors = fieldAuthorsPatch;
+      if (Object.keys(clearedFieldsPatch).length > 0) payload.clearedFields = clearedFieldsPatch;
+
+      await setDoc(doc(db, TEAM_DRAFTS_COLLECTION, draftDocId), payload, { merge: true });
+
+      // Actualizar copias locales de borrador de equipo de forma consistente
+      const nextDraftRows = JSON.parse(
+        JSON.stringify(stripEmptyFodaRows(teamDraftRowsRef.current))
+      ) as Record<string, any>;
+      const nextCleared = { ...teamDraftClearedFieldsRef.current };
+      const nextAuthors = { ...teamDraftAuthorsRef.current };
+
+      localChanges.forEach((chg) => {
+        if (!chg.rowKey || !Array.isArray(chg.path) || chg.path.length === 0) return;
+        const safeKey = buildTeamFieldKey(chg.rowKey, chg.path);
+        const nextVal = chg.afterText || '';
+        const officialVal = getValueAtPath(
+          officialFodaValuesRef.current,
+          chg.rowKey,
+          chg.path
+        );
+
+        const removeDraftLeaf = () => {
+          const rowObj = nextDraftRows[chg.rowKey];
+          if (!rowObj || typeof rowObj !== 'object') return;
+          let cursor: any = rowObj;
+          for (let i = 0; i < chg.path.length - 1; i++) {
+            cursor = cursor?.[chg.path[i]];
+            if (!cursor || typeof cursor !== 'object') return;
+          }
+          delete cursor[chg.path[chg.path.length - 1]];
+        };
+
+        if (nextVal.trim() === '') {
+          removeDraftLeaf();
+          if (officialVal.trim() !== '') {
+            nextCleared[safeKey] = true;
+            nextAuthors[safeKey] = authorMeta;
+          } else {
+            delete nextCleared[safeKey];
+            delete nextAuthors[safeKey];
+          }
+        } else if (nextVal === officialVal) {
+          removeDraftLeaf();
+          delete nextCleared[safeKey];
+          delete nextAuthors[safeKey];
+        } else {
+          if (!nextDraftRows[chg.rowKey] || typeof nextDraftRows[chg.rowKey] !== 'object') {
+            nextDraftRows[chg.rowKey] = {};
+          }
+          let cursor: any = nextDraftRows[chg.rowKey];
+          for (let i = 0; i < chg.path.length - 1; i++) {
+            const seg = chg.path[i];
+            if (!cursor[seg] || typeof cursor[seg] !== 'object') cursor[seg] = {};
+            cursor = cursor[seg];
+          }
+          cursor[chg.path[chg.path.length - 1]] = nextVal;
+          delete nextCleared[safeKey];
+          nextAuthors[safeKey] = authorMeta;
+        }
+      });
+
+      const cleanedNextDraftRows = stripEmptyFodaRows(nextDraftRows) as Record<
+        string,
+        FodaEntry
+      >;
+      const nextEffectiveSaved = applyTeamDraftOverlay(
+        officialFodaValuesRef.current,
+        cleanedNextDraftRows,
+        nextCleared
+      ) as Record<string, FodaEntry>;
+
+      lastSeenTeamDraftSigRef.current = JSON.stringify({
+        exists: true,
+        version: nextVersion,
+        rows: cleanedNextDraftRows,
+        clearedFields: nextCleared,
+        fechaIso: nextMeta.fechaIso,
+      });
+
+      setTeamDraftRows(cleanedNextDraftRows);
+      teamDraftRowsRef.current = cleanedNextDraftRows;
+      setTeamDraftClearedFields(nextCleared);
+      teamDraftClearedFieldsRef.current = nextCleared;
+      setTeamDraftAuthors(nextAuthors);
+      teamDraftAuthorsRef.current = nextAuthors;
+      setTeamDraftVersion(nextVersion);
+      setTeamDraftMeta(nextMeta);
+      setSavedFodaValues(nextEffectiveSaved);
+      savedFodaValuesRef.current = nextEffectiveSaved;
+      setFodaValues(nextEffectiveSaved);
+      fodaValuesRef.current = nextEffectiveSaved;
+      setDraftRestored(false);
+
+      if (typeof window !== 'undefined') {
+        const draftKey = getDraftStorageScopeKey({
+          role: isEspecialista ? 'especialista' : isDocente ? 'docente' : 'director',
+          dni: dniStr,
+          regionId: currentUserData?.region,
+          campanaId: selectedCampana.id,
+          year: effectiveYear,
+          directorEquipoDni,
+        });
+        window.localStorage.removeItem(draftKey);
+      }
+
+      return true;
+    },
+    [
+      isEspecialista,
+      isDocente,
+      selectedCampana,
+      currentUserData?.region,
+      currentUserData?.institucion,
+      effectiveYear,
+      teamDraftVersion,
+      directorEquipoDni,
+    ]
+  );
+
+  const handleSaveTeamDraft = async () => {
+    if (
+      !isTwoStepSaveRole ||
+      savingDraftLockRef.current ||
+      savingLockRef.current ||
+      !currentUserData?.dni ||
+      !selectedCampana
+    ) {
+      return;
+    }
+    const dniStr = String(currentUserData.dni).trim();
+    if (!dniStr) return;
+    const fullName = formatUserFullName(currentUserData);
+    const localChanges = computeFodaFieldDiffs(
+      savedFodaValues,
+      fodaValues,
+      buildRowLabelsMap()
+    );
+    if (localChanges.length === 0) {
+      toast.info(
+        isDocente
+          ? 'No hay cambios nuevos para guardar en tu borrador.'
+          : 'No hay cambios nuevos para guardar en el borrador del equipo.'
+      );
+      return;
+    }
+
+    savingDraftLockRef.current = true;
+    setSavingDraft(true);
+    try {
+      await persistEspecialistaTeamDraftChanges({ localChanges, dniStr, fullName });
+      toast.success(
+        isEspecialista
+          ? 'Cambios guardados en el borrador del equipo. Puedes seguir editando o enviarlos a revisión del DREP cuando decidas.'
+          : isDocente
+            ? 'Cambios guardados en tu borrador. Cuando estén listos, pulsa Enviar para guardar la versión definitiva.'
+            : 'Cambios guardados en el borrador del equipo directivo. Cuando estén listos, pulsa Enviar para guardar la versión definitiva.'
+      );
+    } catch (error) {
+      console.error('Error al guardar borrador:', error);
+      toast.error(
+        isDocente
+          ? 'No se pudieron guardar los cambios en tu borrador.'
+          : 'No se pudieron guardar los cambios en el borrador del equipo.'
+      );
+    } finally {
+      savingDraftLockRef.current = false;
+      setSavingDraft(false);
+    }
+  };
+
+  const publishDirectorDefinitiveVersion = async () => {
+    if (
+      !isDefinitivePublishRole ||
+      savingLockRef.current ||
+      savingDraftLockRef.current ||
+      !currentUserData?.dni ||
+      !selectedCampana
+    ) {
+      return;
+    }
+    const dniStr = String(currentUserData.dni).trim();
+    const teamDirectorDni = isDirectorRole ? directorEquipoDni || dniStr : '';
+    const fullName = formatUserFullName(currentUserData);
+    const rowLabelsMap = buildRowLabelsMap();
+    const localChanges = computeFodaFieldDiffs(savedFodaValues, fodaValues, rowLabelsMap);
+
+    savingLockRef.current = true;
+    setSaving(true);
+    try {
+      if (localChanges.length > 0) {
+        try {
+          await persistEspecialistaTeamDraftChanges({
+            localChanges,
+            dniStr,
+            fullName,
+          });
+        } catch (draftErr) {
+          console.warn(
+            'No se pudo sincronizar el borrador antes de publicar la versión definitiva:',
+            draftErr
+          );
+        }
+      }
+
+      const fodaDocId = getFodaDocScopeId({
+        role: isDocente ? 'docente' : 'director',
+        dni: dniStr,
+        campanaId: selectedCampana.id,
+        year: effectiveYear,
+        directorEquipoDni: teamDirectorDni,
+      });
+      const compactedRowsPayload = buildCompactedRowsForSave(
+        fodaValues,
+        officialFodaValuesRef.current
+      );
+      const nextVersion = (fodaVersion || 0) + 1;
+      const nowIso = new Date().toISOString();
+      const nextMeta: FodaLastChangeMeta = {
+        autorDni: dniStr,
+        autorNombre: fullName,
+        autorRol: isDocente ? 'docente' : isSubdirector ? 'subdirector' : 'director',
+        tipo: 'edicion_directa',
+        fechaIso: nowIso,
+      };
+
+      const rawUgelId =
+        currentUserData.region !== undefined &&
+        currentUserData.region !== null &&
+        String(currentUserData.region).trim() !== ''
+          ? String(currentUserData.region).trim()
+          : '';
+      const resolvedUgelNombreRaw = rawUgelId ? resolveUgelName(rawUgelId) : '';
+      const resolvedUgelNombre = resolvedUgelNombreRaw
+        ? resolvedUgelNombreRaw.startsWith('UGEL')
+          ? resolvedUgelNombreRaw
+          : `UGEL ${resolvedUgelNombreRaw}`
+        : '';
+      const docenteLinkedDirectorDni = isDocente
+        ? String(currentUserData.dniDirector || '').trim()
+        : '';
+
+      await setDoc(
+        doc(db, FODA_COLLECTION, fodaDocId),
+        {
+          ...(isDocente
+            ? {
+                dniDocente: dniStr,
+                ...(docenteLinkedDirectorDni
+                  ? { dniDirector: docenteLinkedDirectorDni }
+                  : {}),
+              }
+            : { dniDirector: teamDirectorDni }),
+          rol: isDocente ? 'docente' : 'director',
+          institucion: currentUserData.institucion || '',
+          ...(rawUgelId ? { ugelId: rawUgelId } : {}),
+          ...(resolvedUgelNombre ? { ugelNombre: resolvedUgelNombre } : {}),
+          version: nextVersion,
+          lastChangeMeta: nextMeta,
+          campanaId: selectedCampana.id,
+          campanaNombre: selectedCampana.nombre,
+          year: effectiveYear,
+          rows: compactedRowsPayload,
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
+
+      const cleanSaved = stripEmptyFodaRows(fodaValues) as Record<string, FodaEntry>;
+      lastSeenDocSigRef.current = JSON.stringify({
+        exists: true,
+        version: nextVersion,
+        rows: cleanSaved,
+        fechaIso: nextMeta.fechaIso,
+      });
+      officialFodaValuesRef.current = cleanSaved;
+      setOfficialFodaValues(cleanSaved);
+      setSavedFodaValues(cleanSaved);
+      savedFodaValuesRef.current = cleanSaved;
+      setFodaValues(cleanSaved);
+      fodaValuesRef.current = cleanSaved;
+      setFodaVersion(nextVersion);
+      setLastChangeMeta(nextMeta);
+      setHasPersistedFodaDoc(Object.keys(cleanSaved).length > 0);
+      setDraftRestored(false);
+      setConfirmDefinitivoOpen(false);
+
+      if (typeof window !== 'undefined') {
+        const draftKey = getDraftStorageScopeKey({
+          role: isDocente ? 'docente' : 'director',
+          dni: dniStr,
+          campanaId: selectedCampana.id,
+          year: effectiveYear,
+          directorEquipoDni: teamDirectorDni,
+        });
+        window.localStorage.removeItem(draftKey);
+      }
+
+      toast.success(
+        isDocente
+          ? `¡Versión definitiva v${nextVersion} guardada! Puedes seguir editando si necesitas hacer ajustes.`
+          : `¡Versión definitiva v${nextVersion} guardada! El equipo directivo puede seguir editando si necesita hacer ajustes.`
+      );
+    } catch (error) {
+      console.error('Error al publicar versión definitiva:', error);
+      toast.error('Ocurrió un error al guardar la versión definitiva de la campaña.');
+    } finally {
+      savingLockRef.current = false;
+      setSaving(false);
+    }
+  };
+
   const handleSaveFoda = async () => {
-    if (savingLockRef.current || !currentUserData?.dni || !selectedCampana) return;
+    if (savingLockRef.current || savingDraftLockRef.current || !currentUserData?.dni || !selectedCampana) return;
     const dniStr = String(currentUserData.dni).trim();
     if (!dniStr) return;
     const fullName = formatUserFullName(currentUserData);
 
-    // Flujo Especialista: no sobrescribe la matriz oficial UGEL directamente; envía propuesta al DREP
-    if (isEspecialista) {
-      const rowLabelsMap: Record<string, string> = {
-        [GLOBAL_FODA_ROW_KEY]: GLOBAL_FODA_ROW_LABEL,
-      };
-      rows.forEach((r) => {
-        rowLabelsMap[r.rowKey] = `${r.areaNombre} · ${r.gradoLabel}${
-          r.seccion ? ` ${r.seccion}` : ''
-        }`;
-        rowLabelsMap[buildAreaFodaRowKey(r.areaKey)] = `FODA · ${r.areaNombre}`;
-        rowLabelsMap[buildAreaActionRowKey(r.areaKey)] = `Acción / Actividades / Cronograma · ${r.areaNombre}`;
-        rowLabelsMap[buildAreaObjetivoRowKey(r.areaKey)] = `Objetivo único · ${r.areaNombre}`;
-      });
-      const changes = computeFodaFieldDiffs(savedFodaValues, fodaValues, rowLabelsMap);
-      if (changes.length === 0) {
-        toast.info('No hay cambios nuevos para enviar a revisión del DREP.');
+    // Flujo Director, Sub-director y Docente: abre modal de confirmación antes de guardar la versión definitiva
+    if (isDefinitivePublishRole) {
+      const diffs = computeFodaFieldDiffs(
+        officialFodaValues,
+        fodaValues,
+        buildRowLabelsMap()
+      );
+      if (diffs.length === 0 && hasPersistedFodaDoc) {
+        toast.info('No hay cambios nuevos para guardar como nueva versión definitiva.');
         return;
       }
+      setConfirmDefinitivoOpen(true);
+      return;
+    }
+
+    // Flujo Especialista: no sobrescribe la matriz oficial UGEL directamente;
+    // compara todo el avance acumulado (equipo + edición actual) contra la versión oficial vigente
+    // y envía una propuesta al DREP sin bloquear el borrador compartido.
+    if (isEspecialista) {
+      const rowLabelsMap = buildRowLabelsMap();
+      const changes = computeFodaFieldDiffs(officialFodaValues, fodaValues, rowLabelsMap);
+      if (changes.length === 0) {
+        toast.info('No hay cambios pendientes respecto a la matriz oficial para enviar a revisión del DREP.');
+        return;
+      }
+
+      const localChanges = computeFodaFieldDiffs(savedFodaValues, fodaValues, rowLabelsMap);
 
       savingLockRef.current = true;
       setSaving(true);
       try {
+        // Si hay ediciones aún sin guardar en el borrador del equipo, sincronizarlas primero
+        if (localChanges.length > 0) {
+          try {
+            await persistEspecialistaTeamDraftChanges({ localChanges, dniStr, fullName });
+          } catch (draftErr) {
+            console.warn('No se pudo sincronizar el borrador de equipo antes de enviar:', draftErr);
+          }
+        }
+
         const fodaDocId = getFodaDocScopeId({
           role,
           dni: dniStr,
@@ -4220,21 +4964,9 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             ? prev
             : [propuestaPayload, ...prev]
         );
-        // Mantener en pantalla la versión oficial vigente hasta que el DREP acepte
-        setFodaValues(savedFodaValues);
-        setDraftRestored(false);
-        if (typeof window !== 'undefined') {
-          const draftKey = getDraftStorageScopeKey({
-            role,
-            dni: dniStr,
-            regionId: currentUserData.region,
-            campanaId: selectedCampana.id,
-            year: effectiveYear,
-          });
-          window.localStorage.removeItem(draftKey);
-        }
+        // Mantener en pantalla el borrador del equipo para seguir editando sin bloqueos
         toast.success(
-          'Cambios enviados a revisión del DREP. Se publicarán cuando el administrador los apruebe.'
+          'Cambios enviados a revisión del DREP. El equipo puede seguir editando el borrador sin bloqueos.'
         );
       } catch (error) {
         console.error('Error al enviar propuesta a revisión:', error);
@@ -4546,11 +5278,14 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
     try {
       await deleteDoc(doc(db, PROPUESTAS_COLLECTION, prop.id));
       setPropuestasList((prev) => prev.filter((p) => p.id !== prop.id));
-      toast.info('Propuesta retirada.');
+      setConfirmCancelBannerOpen(false);
+      toast.info(
+        'Envío cancelado. Tus cambios siguen guardados en el borrador del equipo para que puedas rectificarlos y volver a enviarlos.'
+      );
       return true;
     } catch (err) {
-      console.error('Error al retirar propuesta:', err);
-      toast.error('No se pudo retirar el envío.');
+      console.error('Error al cancelar envío:', err);
+      toast.error('No se pudo cancelar el envío.');
       return false;
     }
   }, []);
@@ -5176,6 +5911,15 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   </button>
                 </div>
               )}
+              {isTwoStepSaveRole && !hasUnsavedChanges && hasSavedTeamDraftChanges && (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-sky-400/20 text-sky-100 border border-sky-300/40">
+                  <RiTeamLine className="text-sm text-sky-200 shrink-0" />
+                  <span>
+                    {isDocente ? 'Guardado en borrador' : 'Guardado en equipo'} ({pendingDrepChangesCount}{' '}
+                    {pendingDrepChangesCount === 1 ? 'cambio listo' : 'cambios listos'} para enviar)
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 ml-auto">
@@ -5435,6 +6179,25 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                   En <strong>{selectedCampana?.nombre}</strong>, elige una <strong>UGEL específica</strong> o <strong>Regional (Todas las UGELs)</strong> para cargar la matriz (puedes ver todas las áreas juntas o filtrar un área).
                 </p>
               </div>
+            ) : activeTab === 'busqueda' && (isEspecialista || isDirectorRole) ? (
+              <section
+                key="busqueda"
+                role="tabpanel"
+                id="ge-panel-busqueda"
+                aria-labelledby="ge-tab-busqueda"
+                tabIndex={0}
+                className={panelAnimClass}
+              >
+                <BusquedaMatricesEnviadasPanel
+                  mode={isEspecialista ? 'especialista' : 'director'}
+                  campanaId={selectedCampana?.id || ''}
+                  campanaNombre={selectedCampana?.nombre || 'Campaña'}
+                  year={effectiveYear}
+                  regionId={currentUserData?.region}
+                  directorEquipoDni={directorEquipoDni || String(currentUserData?.dni || '').trim()}
+                  categorias={contextCategorias || []}
+                />
+              </section>
             ) : rowsWithSpans.length === 0 ? (
               <div className="p-10 text-center max-w-xl mx-auto">
                 <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
@@ -5460,27 +6223,42 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                     : panelAnimClass
                 }
               >
-                {/* Barra de estado de gobernanza UGEL / DREP */}
-                {isTerritorialRole && (
+                {/* Barra de estado de gobernanza UGEL / DREP / Equipo Directivo IE / Docente */}
+                {(isTerritorialRole || isDirectorRole || isDocente) && (
                   <div className="px-5 py-2.5 bg-teal-50/70 border-b border-teal-200/70 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-900 shrink-0">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="inline-flex items-center gap-1.5 font-bold text-teal-800">
                         <RiShieldCheckLine className="text-sm text-teal-600" />
-                        <span>Ámbito: {activeUgelDisplayName}</span>
+                        <span>
+                          Ámbito:{' '}
+                          {isDirectorRole
+                            ? currentUserData?.institucion || 'Institución Educativa'
+                            : isDocente
+                              ? currentUserData?.institucion
+                                ? `${currentUserData.institucion} · Aula`
+                                : 'Docente · Aula'
+                              : activeUgelDisplayName}
+                        </span>
                       </span>
                       {fodaVersion > 0 ? (
                         <span className="px-2 py-0.5 rounded-full bg-white border border-teal-200 font-bold text-teal-800">
-                          Versión oficial v{fodaVersion}
+                          {isDefinitivePublishRole
+                            ? `Versión definitiva v${fodaVersion}`
+                            : `Versión oficial v${fodaVersion}`}
                         </span>
                       ) : (
                         <span className="text-slate-600">
-                          Sin cambios publicados aún para esta UGEL
+                          {isDefinitivePublishRole
+                            ? 'Sin versión definitiva enviada aún'
+                            : 'Sin cambios publicados aún para esta UGEL'}
                         </span>
                       )}
                       {lastChangeMeta && (
                         <span className="text-slate-700">
-                          <strong>Última publicación:</strong> {lastChangeMeta.autorNombre} (DNI{' '}
-                          {lastChangeMeta.autorDni})
+                          <strong>
+                            {isDefinitivePublishRole ? 'Último envío:' : 'Última publicación:'}
+                          </strong>{' '}
+                          {lastChangeMeta.autorNombre} (DNI {lastChangeMeta.autorDni})
                           {lastChangeMeta.aprobadoPorNombre &&
                           lastChangeMeta.aprobadoPorDni !== lastChangeMeta.autorDni
                             ? ` · Aprobado por ${lastChangeMeta.aprobadoPorNombre}`
@@ -5488,10 +6266,110 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                           · {formatAuditDateTime(lastChangeMeta.fechaIso)}
                         </span>
                       )}
+                      {isTwoStepSaveRole && teamDraftVersion > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 font-bold text-sky-800">
+                          <RiTeamLine className="text-sm shrink-0" />
+                          <span>
+                            {isDocente
+                              ? `Borrador v${teamDraftVersion}`
+                              : `Borrador de equipo v${teamDraftVersion}`}
+                          </span>
+                        </span>
+                      )}
+                      {isTeamCollaborativeRole && teamDraftMeta && (
+                        <span className="text-slate-700">
+                          <strong>Última edición del equipo:</strong> {teamDraftMeta.autorNombre} (DNI{' '}
+                          {teamDraftMeta.autorDni}) · {formatAuditDateTime(teamDraftMeta.fechaIso)}
+                        </span>
+                      )}
+                      {isTwoStepSaveRole && pendingDrepChangesCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 font-bold text-amber-800">
+                          {pendingDrepChangesCount}{' '}
+                          {isEspecialista
+                            ? pendingDrepChangesCount === 1
+                              ? 'cambio pendiente de enviar a DREP'
+                              : 'cambios pendientes de enviar a DREP'
+                            : pendingDrepChangesCount === 1
+                              ? 'cambio listo para versión definitiva'
+                              : 'cambios listos para versión definitiva'}
+                        </span>
+                      )}
+                      {isEspecialista && myPendingPropuestas.length > 0 && (
+                        confirmCancelBannerOpen && myPendingPropuestas.length === 1 ? (
+                          <div
+                            role="group"
+                            aria-label="Confirmar cancelación de tu envío pendiente"
+                            className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs"
+                          >
+                            <span className="font-semibold text-rose-800">
+                              ¿Cancelar tu envío pendiente para rectificar?
+                            </span>
+                            <button
+                              type="button"
+                              disabled={cancelingBannerProp}
+                              onClick={async () => {
+                                setCancelingBannerProp(true);
+                                try {
+                                  await handleWithdrawPropuesta(myPendingPropuestas[0]);
+                                } finally {
+                                  setCancelingBannerProp(false);
+                                }
+                              }}
+                              className="px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+                            >
+                              {cancelingBannerProp ? 'Cancelando...' : 'Sí, cancelar'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancelingBannerProp}
+                              onClick={() => setConfirmCancelBannerOpen(false)}
+                              className="px-2.5 py-0.5 rounded-full bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (myPendingPropuestas.length === 1) {
+                                setConfirmCancelBannerOpen(true);
+                              } else {
+                                setMisPropuestasModalOpen(true);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
+                            title="Cancelar un envío pendiente de revisión para rectificar tus matrices"
+                          >
+                            <MdDeleteOutline className="text-sm shrink-0" />
+                            <span>
+                              {myPendingPropuestas.length === 1
+                                ? 'Cancelar envío pendiente'
+                                : `Cancelar envíos (${myPendingPropuestas.length})`}
+                            </span>
+                          </button>
+                        )
+                      )}
                     </div>
                     {isEspecialista && (
-                      <span className="text-[11px] font-medium text-teal-800/90">
-                        Los cambios enviados pasan a revisión del DREP antes de publicarse en la matriz oficial.
+                      <span className="text-xs font-medium text-teal-800/90">
+                        Borrador compartido con tu UGEL: guarda avances en equipo y envíalos a revisión del DREP cuando decidas (sin bloqueos).
+                      </span>
+                    )}
+                    {isDirectorRole && (
+                      <span
+                        className={`text-xs font-medium ${
+                          isSubdirectorSinDirector ? 'text-amber-800 font-semibold' : 'text-teal-800/90'
+                        }`}
+                      >
+                        {isSubdirectorSinDirector
+                          ? 'Tu perfil de Sub-director aún no tiene DNI de Director titular vinculado. Tus avances se guardan de forma individual.'
+                          : 'Trabajo colaborativo entre Director y Sub-director: guarda avances y pulsa Enviar para publicar la versión definitiva.'}
+                      </span>
+                    )}
+                    {isDocente && (
+                      <span className="text-xs font-medium text-teal-800/90">
+                        Guarda tus avances en borrador en la nube y pulsa Enviar cuando decidas registrar la versión definitiva.
                       </span>
                     )}
                   </div>
@@ -5714,42 +6592,116 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                       )}
                     </button>
 
+                    {isTwoStepSaveRole && (
+                      <button
+                        type="button"
+                        data-tour="tour-ge-save-draft-btn"
+                        onClick={handleSaveTeamDraft}
+                        disabled={savingDraft || saving || rows.length === 0 || !!loadingProgressiveAreas}
+                        aria-label={
+                          isDocente
+                            ? 'Guardar cambios en borrador'
+                            : 'Guardar cambios en el borrador del equipo'
+                        }
+                        className={`relative group inline-flex items-center justify-center gap-1.5 rounded-xl px-3 min-h-[34px] text-xs font-bold transition-colors duration-150 shadow-xs cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed ${
+                          hasUnsavedChanges
+                            ? 'bg-sky-600 hover:bg-sky-700 text-white ring-2 ring-sky-200'
+                            : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {savingDraft ? (
+                          <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin shrink-0" />
+                        ) : (
+                          <RiSave2Line className="text-base shrink-0" />
+                        )}
+                        <span className="whitespace-nowrap">
+                          {savingDraft ? 'Guardando...' : 'Guardar'}
+                        </span>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute right-0 top-full mt-2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap shadow-lg opacity-0 -translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-150 z-40"
+                        >
+                          {loadingProgressiveAreas
+                            ? 'Esperando a que terminen de cargar todas las áreas para guardar...'
+                            : savingDraft
+                              ? isDocente
+                                ? 'Guardando borrador...'
+                                : 'Guardando avances del equipo...'
+                              : isEspecialista
+                                ? 'Guardar cambios en el borrador compartido de tu UGEL'
+                                : isDocente
+                                  ? 'Guardar avances en tu borrador personal en la nube'
+                                  : 'Guardar avances en el borrador compartido de tu IE'}
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       data-tour="tour-ge-save-btn"
                       onClick={handleSaveFoda}
-                      disabled={saving || rows.length === 0 || !!loadingProgressiveAreas}
+                      disabled={
+                        saving ||
+                        savingDraft ||
+                        rows.length === 0 ||
+                        !!loadingProgressiveAreas
+                      }
                       aria-label={
                         isEspecialista
                           ? 'Enviar cambios a revisión (DREP)'
-                          : 'Guardar Matriz FODA'
+                          : isDefinitivePublishRole
+                            ? 'Enviar versión definitiva de la campaña'
+                            : 'Guardar Matriz FODA'
                       }
-                      className={`relative group inline-flex items-center justify-center rounded-xl w-9 h-[34px] text-xs font-bold transition-colors duration-150 shadow-xs cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
-                        hasUnsavedChanges
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-200'
-                          : 'bg-teal-600 hover:bg-teal-700 text-white'
+                      className={`relative group inline-flex items-center justify-center rounded-xl ${
+                        isTwoStepSaveRole ? 'px-3 gap-1.5' : 'w-9'
+                      } min-h-[34px] text-xs font-bold transition-colors duration-150 shadow-xs cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed ${
+                        isTwoStepSaveRole
+                          ? pendingDrepChangesCount > 0
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-200'
+                            : 'bg-teal-600 hover:bg-teal-700 text-white'
+                          : hasUnsavedChanges
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-200'
+                            : 'bg-teal-600 hover:bg-teal-700 text-white'
                       }`}
                     >
                       {saving ? (
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                      ) : isEspecialista ? (
+                      ) : isTwoStepSaveRole ? (
                         <RiSendPlaneLine className="text-base shrink-0" />
                       ) : (
                         <RiSave2Line className="text-base shrink-0" />
                       )}
+                      {isTwoStepSaveRole && (
+                        <span className="whitespace-nowrap">
+                          {saving
+                            ? 'Enviando...'
+                            : pendingDrepChangesCount > 0
+                              ? `Enviar (${pendingDrepChangesCount})`
+                              : isEspecialista
+                                ? 'Enviar a revisión'
+                                : 'Enviar'}
+                        </span>
+                      )}
                       <span
                         role="tooltip"
-                        className="pointer-events-none absolute right-full mr-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap shadow-lg opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0 transition-all duration-150 z-40"
+                        className="pointer-events-none absolute right-0 top-full mt-2 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap shadow-lg opacity-0 -translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-150 z-40"
                       >
                         {loadingProgressiveAreas
                           ? 'Esperando a que terminen de cargar todas las áreas para guardar...'
                           : saving
-                            ? isEspecialista
+                            ? isTwoStepSaveRole
                               ? 'Enviando...'
                               : 'Guardando...'
                             : isEspecialista
-                              ? 'Enviar cambios a revisión (DREP)'
-                              : 'Guardar Matriz FODA'}
+                              ? pendingDrepChangesCount > 0
+                                ? `Enviar ${pendingDrepChangesCount} cambio(s) a revisión (DREP)`
+                                : 'Enviar cambios a revisión (DREP)'
+                              : isDefinitivePublishRole
+                                ? pendingDrepChangesCount > 0
+                                  ? `Guardar ${pendingDrepChangesCount} cambio(s) como versión definitiva`
+                                  : 'Guardar como versión definitiva de la campaña'
+                                : 'Guardar Matriz FODA'}
                       </span>
                     </button>
                   </div>
@@ -5871,9 +6823,30 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                 <th
                                   rowSpan={topRowSpan}
                                   style={HORIZ_SNAP_STYLE}
-                                  className={`py-3 px-3 border-r border-slate-200 text-center ${palette.matrizCameTh} min-w-[680px]`}
+                                  className={`p-0 border-r border-slate-200 text-center align-bottom ${palette.matrizCameTh} min-w-[680px]`}
                                 >
-                                  Matriz CAME Puente (Cruce FODA y Árboles)
+                                  <div className="flex flex-col h-full min-w-[680px]">
+                                    <div className="flex-1 flex items-center justify-center py-2.5 px-3">
+                                      Matriz CAME Puente (Cruce FODA y Árboles)
+                                    </div>
+                                    <div
+                                      data-testid="came-subheader-row"
+                                      className="grid grid-cols-[6.5rem_14.5rem_1fr_1fr] divide-x divide-slate-300/70 border-t border-slate-300/70 bg-white/45 text-xs font-extrabold uppercase tracking-wider"
+                                    >
+                                      <span className="px-2 py-2 flex items-center justify-center text-center leading-tight">
+                                        Eje CAME
+                                      </span>
+                                      <span className="px-2 py-2 flex items-center justify-center text-center leading-tight">
+                                        Insumos que articula
+                                      </span>
+                                      <span className="px-2 py-2 flex items-center justify-center text-center leading-tight">
+                                        Estrategias institucionales
+                                      </span>
+                                      <span className="px-2 py-2 flex items-center justify-center text-center leading-tight">
+                                        Acción estratégica
+                                      </span>
+                                    </div>
+                                  </div>
                                 </th>
                               )}
                               {visProyeccion &&
@@ -6055,6 +7028,37 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
                   {(() => {
+                    const renderTeamAuthorChip = (
+                      rowKeys: string[],
+                      pathPrefix?: string,
+                      exactField?: string
+                    ) => {
+                      if (!isTeamCollaborativeRole) return null;
+                      let authorMeta: FodaTeamFieldAuthor | null = null;
+                      if (exactField && rowKeys.length === 1) {
+                        const exactKey = buildTeamFieldKey(rowKeys[0], [exactField]);
+                        authorMeta = teamDraftAuthors[exactKey] || null;
+                      } else {
+                        authorMeta = getLatestTeamAuthorForScope(
+                          teamDraftAuthors,
+                          rowKeys,
+                          pathPrefix
+                        );
+                      }
+                      if (!authorMeta) return null;
+                      return (
+                        <div
+                          title={`Última edición en equipo por ${authorMeta.autorNombre} (DNI ${authorMeta.autorDni}) · ${formatAuditDateTime(authorMeta.fechaIso)}`}
+                          className="inline-flex items-center gap-1 max-w-full px-2 py-0.5 m-1.5 rounded-full bg-sky-50 border border-sky-200/90 text-xs font-medium text-sky-800 truncate self-start"
+                        >
+                          <RiUser3Line className="text-xs shrink-0 text-sky-600" />
+                          <span className="truncate">
+                            {formatShortAuthorName(authorMeta.autorNombre)}
+                          </span>
+                        </div>
+                      );
+                    };
+
                     const renderFodaTdGroup = (
                       targetKey: string,
                       targetEntry: FodaEntry,
@@ -6131,9 +7135,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     }}
                                   >
                                     {textareaEl}
+                                    {renderTeamAuthorChip([targetKey], undefined, col.field)}
                                   </div>
                                 ) : (
-                                  textareaEl
+                                  <div className="flex flex-col h-full">
+                                    {textareaEl}
+                                    {renderTeamAuthorChip([targetKey], undefined, col.field)}
+                                  </div>
                                 )}
                                 {isCellInspected && !(val ?? '').trim() && (
                                   <div
@@ -6184,15 +7192,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               className="p-0 border-r border-slate-200 align-top bg-white"
                             >
                               {wrapMerged(
-                                <ArbolProblemasCell
-                                  value={targetEntry.arbolProblemas}
-                                  rowKey={targetKey}
-                                  onChangeByRow={handleArbolProblemasChange}
-                                  onReplaceByRow={handleArbolProblemasReplace}
-                                  idPrefix={idPrefix}
-                                  inspectedCell={inspectedCell}
-                                  colors={palette.treeProblemas}
-                                />
+                                <div className="flex flex-col">
+                                  {renderTeamAuthorChip([targetKey], 'arbolProblemas')}
+                                  <ArbolProblemasCell
+                                    value={targetEntry.arbolProblemas}
+                                    rowKey={targetKey}
+                                    onChangeByRow={handleArbolProblemasChange}
+                                    onReplaceByRow={handleArbolProblemasReplace}
+                                    idPrefix={idPrefix}
+                                    inspectedCell={inspectedCell}
+                                    colors={palette.treeProblemas}
+                                  />
+                                </div>
                               )}
                             </td>
                           )}
@@ -6202,15 +7213,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               className="p-0 border-r border-slate-200 align-top bg-white"
                             >
                               {wrapMerged(
-                                <ArbolObjetivosCell
-                                  value={targetEntry.arbolObjetivos}
-                                  rowKey={targetKey}
-                                  onChangeByRow={handleArbolObjetivosChange}
-                                  onReplaceByRow={handleArbolObjetivosReplace}
-                                  idPrefix={idPrefix}
-                                  inspectedCell={inspectedCell}
-                                  colors={palette.treeObjetivos}
-                                />
+                                <div className="flex flex-col">
+                                  {renderTeamAuthorChip([targetKey], 'arbolObjetivos')}
+                                  <ArbolObjetivosCell
+                                    value={targetEntry.arbolObjetivos}
+                                    rowKey={targetKey}
+                                    onChangeByRow={handleArbolObjetivosChange}
+                                    onReplaceByRow={handleArbolObjetivosReplace}
+                                    idPrefix={idPrefix}
+                                    inspectedCell={inspectedCell}
+                                    colors={palette.treeObjetivos}
+                                  />
+                                </div>
                               )}
                             </td>
                           )}
@@ -6348,15 +7362,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               )}
                               {visMatrizCame &&
                                 renderMatrizCameTd(
-                                  <MatrizCameCell
-                                    value={resolveGlobalMatrizCameValue()}
-                                    insumosSource={resolvedCameInsumosSource}
-                                    rowKey={GLOBAL_FODA_ROW_KEY}
-                                    onChangeByRow={handleMatrizCameChange}
-                                    idPrefix="Campaña completa"
-                                    focusRingClass={palette.objetivoFocusRing}
-                                    inspectedCell={inspectedCell}
-                                  />,
+                                  <div className="w-full flex-1 h-full flex flex-col">
+                                    {renderTeamAuthorChip([GLOBAL_FODA_ROW_KEY], 'matrizCame')}
+                                    <MatrizCameCell
+                                      value={resolveGlobalMatrizCameValue()}
+                                      insumosSource={resolvedCameInsumosSource}
+                                      rowKey={GLOBAL_FODA_ROW_KEY}
+                                      onChangeByRow={handleMatrizCameChange}
+                                      idPrefix="Campaña completa"
+                                      focusRingClass={palette.objetivoFocusRing}
+                                      inspectedCell={inspectedCell}
+                                    />
+                                  </div>,
                                   unifiedAreaSpan
                                 )}
                             </>
@@ -6551,6 +7568,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     }
                                   >
                                     {textareaEl}
+                                    {renderTeamAuthorChip([objTargetKey], undefined, 'objetivo')}
                                   </div>
                                 ) : (
                                   <div
@@ -6560,6 +7578,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     }
                                   >
                                     {textareaEl}
+                                    {renderTeamAuthorChip([objTargetKey], undefined, 'objetivo')}
                                   </div>
                                 )}
                                 {isObjInspected && !objValue.trim() && (
@@ -6731,15 +7750,18 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                               ? 'Campaña completa'
                               : `${row.areaNombre} ${row.gradoLabel}`;
                             const cameEl = (
-                              <MatrizCameCell
-                                value={cameValue}
-                                insumosSource={cameInsumosSource}
-                                rowKey={cameTargetKey}
-                                onChangeByRow={handleMatrizCameChange}
-                                idPrefix={cameIdPrefix}
-                                focusRingClass={palette.objetivoFocusRing}
-                                inspectedCell={inspectedCell}
-                              />
+                              <div className="w-full flex-1 h-full flex flex-col">
+                                {renderTeamAuthorChip([cameTargetKey], 'matrizCame')}
+                                <MatrizCameCell
+                                  value={cameValue}
+                                  insumosSource={cameInsumosSource}
+                                  rowKey={cameTargetKey}
+                                  onChangeByRow={handleMatrizCameChange}
+                                  idPrefix={cameIdPrefix}
+                                  focusRingClass={palette.objetivoFocusRing}
+                                  inspectedCell={inspectedCell}
+                                />
+                              </div>
                             );
                             return renderMatrizCameTd(cameEl, cameSpan);
                           })()}
@@ -6996,9 +8018,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                     >
                                       {hitosToRender.map((hito, hitoIdx) => {
                                         const instMeta =
-                                          entry.metasDirectorPorSeccion?.['__INSTITUCIONAL__']?.[
+                                          entry.metasDirectorPorSeccion?.[INSTITUCIONAL_META_KEY]?.[
                                             hito.index
-                                          ] || {};
+                                          ] ||
+                                          entry.metasDirectorPorSeccion?.[LEGACY_INSTITUCIONAL_META_KEY]?.[
+                                            hito.index
+                                          ] ||
+                                          {};
                                         const stageTheme = getHitoStageColorTheme(hitoIdx);
                                         const autoSumN = showSeccionSubcol
                                           ? seccionesList.reduce((acc, s) => {
@@ -7026,12 +8052,12 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                               <input
                                                 type="number"
                                                 min={0}
-                                                data-foda-cell={`${row.rowKey}::metasDirectorPorSeccion.__INSTITUCIONAL__.${hito.index}.cantidad`}
+                                                data-foda-cell={`${row.rowKey}::metasDirectorPorSeccion.${INSTITUCIONAL_META_KEY}.${hito.index}.cantidad`}
                                                 value={instMeta.cantidad ?? ''}
                                                 onChange={(e) =>
                                                   handleMetaDirectorSeccionChange(
                                                     row.rowKey,
-                                                    '__INSTITUCIONAL__',
+                                                    INSTITUCIONAL_META_KEY,
                                                     hito.index,
                                                     'cantidad',
                                                     e.target.value
@@ -7051,7 +8077,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                               placeholder: autoSumPct ? `${autoSumPct}%` : '%',
                                               ariaLabel: `Meta % Institucional ${effectiveYear + 1} ${row.gradoLabel} ${hito.nombre}`,
                                               bodyTintClass: stageTheme.bodyTintClass,
-                                              dataFodaCell: `${row.rowKey}::metasDirectorPorSeccion.__INSTITUCIONAL__.${hito.index}.porcentaje`,
+                                              dataFodaCell: `${row.rowKey}::metasDirectorPorSeccion.${INSTITUCIONAL_META_KEY}.${hito.index}.porcentaje`,
                                             })}
                                           </React.Fragment>
                                         );
@@ -7362,9 +8388,13 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
                                             }}
                                           >
                                             {textareaEl}
+                                            {renderTeamAuthorChip([actionTargetKey], undefined, col.field)}
                                           </div>
                                         ) : (
-                                          textareaEl
+                                          <div className="flex flex-col h-full bg-white">
+                                            {textareaEl}
+                                            {renderTeamAuthorChip([actionTargetKey], undefined, col.field)}
+                                          </div>
                                         )}
                                         {isCellInspected && !(val ?? '').trim() && (
                                           <div
@@ -7526,6 +8556,26 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {isDefinitivePublishRole && (
+        <ConfirmarEnvioDefinitivoModal
+          isOpen={confirmDefinitivoOpen}
+          onClose={() => {
+            if (!saving) setConfirmDefinitivoOpen(false);
+          }}
+          onConfirm={publishDirectorDefinitiveVersion}
+          campanaNombre={selectedCampana?.nombre || 'Campaña'}
+          year={effectiveYear}
+          institucion={currentUserData?.institucion || undefined}
+          nextVersion={(fodaVersion || 0) + 1}
+          changesCount={pendingDrepChangesCount}
+          isSubmitting={saving}
+          isIndividual={isDocente}
+          autorCargoLabel={`${formatUserFullName(currentUserData)} (${
+            isDocente ? 'Docente' : directorCargoLabel
+          })`}
+        />
       )}
 
       {isEspecialista && (

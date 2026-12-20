@@ -49,17 +49,25 @@ export const MisPropuestasModal: React.FC<MisPropuestasModalProps> = ({
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setConfirmCancelId(null);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !withdrawingId) {
-        onClose();
+        if (confirmCancelId) {
+          setConfirmCancelId(null);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, withdrawingId]);
+  }, [isOpen, onClose, withdrawingId, confirmCancelId]);
 
   if (!isOpen) return null;
 
@@ -118,7 +126,7 @@ export const MisPropuestasModal: React.FC<MisPropuestasModalProps> = ({
                 No hay propuestas registradas en esta campaña
               </h3>
               <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                Cuando edites objetivos o matrices y pulses &quot;Enviar cambios a revisión (DREP)&quot;, aparecerán aquí.
+                Cuando guardes tus avances en el borrador del equipo y pulses &quot;Enviar a revisión&quot;, aparecerán aquí.
               </p>
             </div>
           ) : (
@@ -142,7 +150,7 @@ export const MisPropuestasModal: React.FC<MisPropuestasModalProps> = ({
                           {badge.label}
                         </span>
                         {isMine && (
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
                             Tu envío
                           </span>
                         )}
@@ -179,26 +187,58 @@ export const MisPropuestasModal: React.FC<MisPropuestasModalProps> = ({
                         {isExpanded ? 'Ocultar' : `Ver detalle (${prop.changes.length})`}
                       </button>
                       {prop.estado === 'pendiente' && isMine && (
-                        <button
-                          type="button"
-                          disabled={!!withdrawingId}
-                          onClick={async () => {
-                            setWithdrawingId(prop.id);
-                            try {
-                              await onWithdraw(prop);
-                            } finally {
-                              setWithdrawingId(null);
-                            }
-                          }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                        >
-                          {isBusy ? (
-                            <RiLoader4Line className="animate-spin text-sm" />
-                          ) : (
+                        confirmCancelId === prop.id ? (
+                          <div
+                            role="group"
+                            aria-label="Confirmar cancelación de envío"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-rose-200 bg-rose-50"
+                          >
+                            <span className="text-xs font-semibold text-rose-800 whitespace-nowrap">
+                              ¿Cancelar envío?
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!!withdrawingId}
+                              onClick={async () => {
+                                setWithdrawingId(prop.id);
+                                try {
+                                  const ok = await onWithdraw(prop);
+                                  if (ok) setConfirmCancelId(null);
+                                } finally {
+                                  setWithdrawingId(null);
+                                }
+                              }}
+                              className="min-h-[30px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+                            >
+                              {isBusy && <RiLoader4Line className="animate-spin text-sm" />}
+                              <span>{isBusy ? 'Cancelando...' : 'Sí, cancelar'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!!withdrawingId}
+                              onClick={() => setConfirmCancelId(null)}
+                              className="min-h-[30px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!!withdrawingId}
+                            onClick={() => setConfirmCancelId(prop.id)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+                            title="Cancelar este envío pendiente para rectificar tus matrices y volver a enviarlo"
+                          >
                             <MdDeleteOutline className="text-sm" />
-                          )}
-                          <span>Retirar envío</span>
-                        </button>
+                            <span>Cancelar envío</span>
+                          </button>
+                        )
+                      )}
+                      {prop.estado === 'pendiente' && !isMine && (
+                        <span className="text-xs text-slate-500 italic">
+                          Solo el autor puede cancelarlo
+                        </span>
                       )}
                     </div>
                   </div>

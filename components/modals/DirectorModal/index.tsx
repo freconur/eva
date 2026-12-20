@@ -26,6 +26,7 @@ const DirectorModal = ({ onClose }: Props) => {
     const [isError, setIsError] = useState<boolean>(false)
 
     const regionSeleccionada = watch("region")
+    const rolDirectivoSeleccionado = watch("rolDirectivo")
 
     useEffect(() => {
         getRegiones()
@@ -74,10 +75,18 @@ const DirectorModal = ({ onClose }: Props) => {
             return
         }
 
+        const numericRolDirectivo = Number(data.rolDirectivo) || 1
+        const cleanDniTitular =
+            numericRolDirectivo === 2
+                ? String(data.dniDirectorTitular || '').replace(/[^0-9]/g, '').slice(0, 8)
+                : ''
+
         const result = await createNewDirector({
             ...data,
             region: Number(data.region),
             area: Number(data.area),
+            rolDirectivo: numericRolDirectivo,
+            ...(cleanDniTitular ? { dniDirectorTitular: cleanDniTitular } : {}),
             nivelDeInstitucion: nivelesSeleccionados,
             perfil: { rol: 2, nombre: "director" }
         })
@@ -136,6 +145,13 @@ const DirectorModal = ({ onClose }: Props) => {
             return (!isNaN(num) && num > 0) ? [num] : []
         }
 
+        const parsedRolDirectivo = findIdByName(rolDirectivo, normalizedRow['rol directivo']) || 1
+        const rawDniTitular = String(
+            normalizedRow['dni director titular'] ||
+            normalizedRow['dni director'] ||
+            ''
+        ).replace(/[^0-9]/g, '').slice(0, 8)
+
         return {
             dni: String(normalizedRow['dni'] || '').trim(),
             nombres: normalizedRow['nombres'],
@@ -143,7 +159,10 @@ const DirectorModal = ({ onClose }: Props) => {
             nivel: parseNiveles(normalizedRow['nivel']),
             institucion: normalizedRow['institucion'],
             region: findRegionId(normalizedRow['ugel']) || 0,
-            rolDirectivo: findIdByName(rolDirectivo, normalizedRow['rol directivo']) || 1,
+            rolDirectivo: parsedRolDirectivo,
+            ...(parsedRolDirectivo === 2 && rawDniTitular.length === 8
+                ? { dniDirectorTitular: rawDniTitular }
+                : {}),
             genero: findIdByName(genero, normalizedRow['genero'])?.toString() || "1",
             caracteristicaCurricular: findIdByName(caracteristicasDirectivo, normalizedRow['caracteristica curricular']) || 1,
             area: findIdByName(area, normalizedRow['area']) || 1,
@@ -356,6 +375,29 @@ const DirectorModal = ({ onClose }: Props) => {
                                 </select>
                                 {errors.rolDirectivo && <span className={styles.error}>{errors.rolDirectivo.message as string}</span>}
                             </div>
+
+                            {Number(rolDirectivoSeleccionado) === 2 && (
+                                <div className={styles.formGroup}>
+                                    <label className={styles.label}>DNI del Director titular (para colaboración en Gestión Estratégica)</label>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        placeholder="Ej. 12345678"
+                                        maxLength={8}
+                                        className={styles.input}
+                                        {...register("dniDirectorTitular", {
+                                            validate: (val) => {
+                                                if (!val || String(val).trim() === '') return true
+                                                return /^\d{8}$/.test(String(val).trim()) || "Debe tener 8 dígitos"
+                                            },
+                                            onChange: handleDniChange,
+                                        })}
+                                    />
+                                    {errors.dniDirectorTitular && (
+                                        <span className={styles.error}>{errors.dniDirectorTitular.message as string}</span>
+                                    )}
+                                </div>
+                            )}
 
                             <div className={styles.formGroup}>
                                 <label className={styles.label}>Género</label>
