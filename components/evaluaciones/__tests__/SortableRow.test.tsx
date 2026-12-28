@@ -216,7 +216,9 @@ describe('SortableRow - Dropdown de Estado', () => {
     expect(screen.getByLabelText(/Estado inactiva \(solo lectura\)/i).tagName).toBe('SPAN')
   })
 
-  it('mantiene el menú de estado habilitado para especialista regional (rol 5) con acceso', () => {
+  it('muestra el estado como solo lectura para especialista regional (rol 5) aunque tenga acceso', () => {
+    const onChangeEstadoMock = jest.fn()
+
     render(
       <table>
         <tbody>
@@ -224,14 +226,19 @@ describe('SortableRow - Dropdown de Estado', () => {
             {...defaultProps}
             currentUserData={{ perfil: { rol: 5 } }}
             puedeAcceder={true}
+            onChangeEstado={onChangeEstadoMock}
           />
         </tbody>
       </table>
     )
 
-    const estadoBtn = screen.getByRole('button', { name: /Estado activa/i })
-    fireEvent.click(estadoBtn)
-    expect(screen.getByText('Estado para Docentes')).toBeInTheDocument()
+    const estadoActiva = screen.getByLabelText(/Estado activa \(solo lectura\)/i)
+    expect(estadoActiva.tagName).toBe('SPAN')
+    expect(screen.queryByRole('button', { name: /Estado activa/i })).not.toBeInTheDocument()
+
+    fireEvent.click(estadoActiva)
+    expect(screen.queryByText('Estado para Docentes')).not.toBeInTheDocument()
+    expect(onChangeEstadoMock).not.toHaveBeenCalled()
   })
 })
 

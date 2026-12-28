@@ -333,7 +333,7 @@ const Evaluaciones = () => {
 
   const handleChangeEstadoEvaluacion = async (eva: any, nuevoEstado: 'activa' | 'cerrada' | 'inactiva') => {
     const userRol = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol)
-    if (userRol === 1) {
+    if (userRol !== 4) {
       toast.error('No tienes permisos para cambiar el estado de la evaluación.')
       return
     }

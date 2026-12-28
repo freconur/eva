@@ -227,7 +227,7 @@ const SortableRow = ({
   }, [])
 
   const userRol = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol)
-  const canChangeEstado = puedeAcceder && userRol !== 1
+  const canChangeEstado = puedeAcceder && userRol === 4
 
   const handleSelectEstado = async (nuevoEstado: 'activa' | 'cerrada' | 'inactiva') => {
     estadoMenu.close()
