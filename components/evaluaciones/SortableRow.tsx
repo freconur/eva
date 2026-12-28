@@ -226,8 +226,12 @@ const SortableRow = ({
     setMounted(true)
   }, [])
 
+  const userRol = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol)
+  const canChangeEstado = puedeAcceder && userRol !== 1
+
   const handleSelectEstado = async (nuevoEstado: 'activa' | 'cerrada' | 'inactiva') => {
     estadoMenu.close()
+    if (!canChangeEstado) return
     if (onChangeEstado) {
       await onChangeEstado(eva, nuevoEstado)
     } else {
@@ -515,6 +519,38 @@ const SortableRow = ({
               <MdLock className="w-3.5 h-3.5 shrink-0" />
               <span>Sin acceso</span>
             </span>
+          ) : !canChangeEstado ? (
+            isActiva ? (
+              <span
+                className={`${styles.estadoPillTrigger} ${styles.activeIcon}`}
+                style={{ cursor: 'default' }}
+                title="Evaluación Activa (Abierta para calificar)"
+                aria-label="Estado activa (solo lectura)"
+              >
+                <MdVisibility className="w-3.5 h-3.5 shrink-0" />
+                <span>Activa</span>
+              </span>
+            ) : isCerrada ? (
+              <span
+                className={`${styles.estadoPillTrigger} ${styles.cerradaIcon}`}
+                style={{ cursor: 'default' }}
+                title="Evaluación Cerrada (Solo lectura, visible para docentes)"
+                aria-label="Estado cerrada (solo lectura)"
+              >
+                <MdLock className="w-3.5 h-3.5 shrink-0" />
+                <span>Cerrada</span>
+              </span>
+            ) : (
+              <span
+                className={`${styles.estadoPillTrigger} ${styles.inactiveIcon}`}
+                style={{ cursor: 'default' }}
+                title="Evaluación Inactiva (Oculta para docentes)"
+                aria-label="Estado inactiva (solo lectura)"
+              >
+                <MdVisibilityOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Inactiva</span>
+              </span>
+            )
           ) : (
             <div ref={estadoMenu.triggerWrapRef} style={{ display: 'inline-block', position: 'relative' }}>
               {isActiva ? (

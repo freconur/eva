@@ -160,6 +160,79 @@ describe('SortableRow - Dropdown de Estado', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByText('Estado para Docentes')).not.toBeInTheDocument()
   })
+
+  it('muestra el estado como solo lectura para especialista UGEL (rol 1) aunque tenga acceso', () => {
+    const onChangeEstadoMock = jest.fn()
+
+    const { rerender } = render(
+      <table>
+        <tbody>
+          <SortableRow
+            {...defaultProps}
+            currentUserData={{ perfil: { rol: 1 } }}
+            puedeAcceder={true}
+            onChangeEstado={onChangeEstadoMock}
+          />
+        </tbody>
+      </table>
+    )
+
+    const estadoActiva = screen.getByLabelText(/Estado activa \(solo lectura\)/i)
+    expect(estadoActiva.tagName).toBe('SPAN')
+    expect(screen.queryByRole('button', { name: /Estado activa/i })).not.toBeInTheDocument()
+
+    fireEvent.click(estadoActiva)
+    expect(screen.queryByText('Estado para Docentes')).not.toBeInTheDocument()
+    expect(onChangeEstadoMock).not.toHaveBeenCalled()
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...defaultProps}
+            eva={{ ...defaultEva, active: true, cerrada: true }}
+            currentUserData={{ perfil: { rol: 1 } }}
+            puedeAcceder={true}
+            onChangeEstado={onChangeEstadoMock}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByLabelText(/Estado cerrada \(solo lectura\)/i).tagName).toBe('SPAN')
+
+    rerender(
+      <table>
+        <tbody>
+          <SortableRow
+            {...defaultProps}
+            eva={{ ...defaultEva, active: false, cerrada: false }}
+            currentUserData={{ perfil: { rol: 1 } }}
+            puedeAcceder={true}
+            onChangeEstado={onChangeEstadoMock}
+          />
+        </tbody>
+      </table>
+    )
+    expect(screen.getByLabelText(/Estado inactiva \(solo lectura\)/i).tagName).toBe('SPAN')
+  })
+
+  it('mantiene el menú de estado habilitado para especialista regional (rol 5) con acceso', () => {
+    render(
+      <table>
+        <tbody>
+          <SortableRow
+            {...defaultProps}
+            currentUserData={{ perfil: { rol: 5 } }}
+            puedeAcceder={true}
+          />
+        </tbody>
+      </table>
+    )
+
+    const estadoBtn = screen.getByRole('button', { name: /Estado activa/i })
+    fireEvent.click(estadoBtn)
+    expect(screen.getByText('Estado para Docentes')).toBeInTheDocument()
+  })
 })
 
 describe('SortableRow - Categoría, Niveles e Acciones Custom Dropdown', () => {

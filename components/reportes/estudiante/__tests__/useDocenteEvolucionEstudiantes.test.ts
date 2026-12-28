@@ -312,6 +312,57 @@ describe('useDocenteEvolucionEstudiantes Hook', () => {
     expect(isEvaluacionEnMatriz('eval-inexistente', matriz)).toBe(false);
   });
 
+  it('no adopta la campaña de otro grado_categoria si la evaluación actual no pertenece a sus etapas', async () => {
+    const { clearEvolucionModuleCache } = require('../useDocenteEvolucionEstudiantes');
+    clearEvolucionModuleCache();
+
+    const evaluacionExterna: Evaluaciones = {
+      ...mockEvaluacion,
+      id: 'WIiG5OoHzOQp1bpCsb73',
+      nombre: '1° Matemática-HUANCANÉ',
+      grado: 1,
+      categoria: 2,
+    };
+
+    const matrizOtraCampana = {
+      '1_2': {
+        gradoId: 1,
+        categoriaId: 2,
+        ediId: 'eval-otra-edi',
+        ep1Id: 'eval-otra-ep1',
+        ep2Id: 'eval-otra-ep2',
+        ep3Id: 'eval-otra-ep3',
+        etapas: [
+          { id: 'edi', codigo: 'EDI', nombre: 'Evaluación Diagnóstica', evaluacionId: 'eval-otra-edi' },
+          { id: 'ep1', codigo: 'EP1', nombre: 'Evaluación Progresiva 1', evaluacionId: 'eval-otra-ep1' },
+          { id: 'ep2', codigo: 'EP2', nombre: 'Evaluación Progresiva 2', evaluacionId: 'eval-otra-ep2' },
+          { id: 'ep3', codigo: 'EP3', nombre: 'Evaluación Progresiva 3', evaluacionId: 'eval-otra-ep3' },
+        ],
+      },
+    };
+
+    const { result } = renderHook(() =>
+      useDocenteEvolucionEstudiantes({
+        evaluacion: evaluacionExterna,
+        matrizConfigGrados: matrizOtraCampana,
+        dniDocente: '10203040',
+        currentEstudiantes: [],
+        yearSelected: 2026,
+        monthSelected: 6,
+        isDemoMode: false,
+      })
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    // Debe caer únicamente en la evaluación actual, jamás en las 4 etapas de la otra campaña
+    expect(result.current.etapasConfiguradas.length).toBe(1);
+    expect(result.current.etapasConfiguradas[0].id).toBe('WIiG5OoHzOQp1bpCsb73');
+    expect(result.current.etapasConfiguradas[0].key).toBe('actual');
+  });
+
   it('filtra estrictamente estudiantes de otro grado en modo Director aunque compartan docente y sección', async () => {
     const { clearEvolucionModuleCache } = require('../useDocenteEvolucionEstudiantes');
     clearEvolucionModuleCache();

@@ -229,7 +229,13 @@ export const useDocenteEvolucionEstudiantes = ({
     const currentCat = evaluacion.categoria;
 
     if (currentGrado !== undefined && currentCat !== undefined) {
-      assignment = matrizConfigGrados[`${currentGrado}_${currentCat}`];
+      const candidate = matrizConfigGrados[`${currentGrado}_${currentCat}`];
+      if (
+        candidate &&
+        getEtapasFromConfig(candidate).some((et) => et.evaluacionId === evaluacion.id)
+      ) {
+        assignment = candidate;
+      }
     }
 
     if (!assignment) {

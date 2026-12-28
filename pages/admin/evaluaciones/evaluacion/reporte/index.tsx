@@ -54,6 +54,7 @@ import {
   MdAssignment,
   MdTimeline,
   MdKeyboardArrowUp,
+  MdInfoOutline,
 } from 'react-icons/md';
 import { isEvaluacionEnMatriz } from '@/components/reportes/director/useEvaluacionesMatriz';
 import { resolveMatrizGradosForEvaluacion } from '@/features/utils/matrizCampanasUtils';
@@ -282,6 +283,7 @@ const Reporte = () => {
   const [mounted, setMounted] = useState(false);
   const [isOrganizerOpen, setIsOrganizerOpen] = useState(false);
   const [matrizDocData, setMatrizDocData] = useState<Record<string, any> | null>(null);
+  const [loadingMatrizConfig, setLoadingMatrizConfig] = useState<boolean>(true);
   const matrizConfigGrados = useMemo(
     () => resolveMatrizGradosForEvaluacion(matrizDocData, evaluacion?.id).grados,
     [matrizDocData, evaluacion?.id]
@@ -527,6 +529,10 @@ const Reporte = () => {
         }
       } catch (err) {
         console.error('Error al cargar configuraciones/matriz_resultados:', err);
+      } finally {
+        if (isMounted) {
+          setLoadingMatrizConfig(false);
+        }
       }
     };
     fetchConfig();
@@ -1169,28 +1175,61 @@ const Reporte = () => {
     </div>
   );
 
-  const renderEvolucionContent = () => (
-    <EspecialistaEvolucionEstudiantesTab
-      evaluacion={evaluacion}
-      matrizConfigGrados={matrizConfigGrados}
-      evaluacionesDb={evaluacionesDb}
-      directoresData={dataDirectoresBar || []}
-      loadingDirectores={loadingDirectoresBar || loadingDetalleDirectores}
-      isRealtimePendiente={Boolean((evaluacion as any)?.realtimeEnabled && !detalleDirectoresCargado)}
-      onLoadRealtimeDetalle={fetchRealtimeDirectoresDetalle}
-      yearSelected={yearSelected}
-      monthSelected={monthSelected}
-      preguntasRespuestas={preguntasRespuestas}
-      docentesMap={docentesMap}
-      canChangeRegion={isPureAdmin}
-      userRegion={userRegion}
-      totalEstudiantesRegion={totalEstudiantesEvaluados}
-      allowExportAndPrint={allowEvolucionExportAndPrint}
-      includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
-      includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}
-      showCategoriasOuterRing={allowEvolucionCategoriasRing}
-    />
-  );
+  const renderEvolucionContent = () => {
+    if (loadingMatrizConfig) {
+      return (
+        <div className="flex flex-col items-center justify-center py-14 px-4 bg-slate-50/70 rounded-2xl border border-slate-200/80">
+          <RiLoader4Line className="w-8 h-8 text-blue-600 animate-spin mb-2" />
+          <p className="text-sm font-medium text-slate-600">
+            Verificando campaña longitudinal de la evaluación...
+          </p>
+        </div>
+      );
+    }
+
+    if (!isEvaluacionConfigurada) {
+      return (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+              <MdInfoOutline className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-800">
+                Evaluación fuera del flujo longitudinal de etapas
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                Esta evaluación {(evaluacion?.nombre || '').toUpperCase()} no se encuentra mapeada en ninguna campaña longitudinal de la matriz curricular para su grado. Para visualizar la evolución de estudiantes, la evaluación debe pertenecer a una campaña configurada.
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <EspecialistaEvolucionEstudiantesTab
+        evaluacion={evaluacion}
+        matrizConfigGrados={matrizConfigGrados}
+        evaluacionesDb={evaluacionesDb}
+        directoresData={dataDirectoresBar || []}
+        loadingDirectores={loadingDirectoresBar || loadingDetalleDirectores}
+        isRealtimePendiente={Boolean((evaluacion as any)?.realtimeEnabled && !detalleDirectoresCargado)}
+        onLoadRealtimeDetalle={fetchRealtimeDirectoresDetalle}
+        yearSelected={yearSelected}
+        monthSelected={monthSelected}
+        preguntasRespuestas={preguntasRespuestas}
+        docentesMap={docentesMap}
+        canChangeRegion={isPureAdmin}
+        userRegion={userRegion}
+        totalEstudiantesRegion={totalEstudiantesEvaluados}
+        allowExportAndPrint={allowEvolucionExportAndPrint}
+        includeQrInPdf={isPureAdmin || evolucionQrByRole?.especialista !== false}
+        includePhotosInPdf={isPureAdmin || evolucionPhotosByRole?.especialista !== false}
+        showCategoriasOuterRing={allowEvolucionCategoriasRing}
+      />
+    );
+  };
 
   const renderCascadeView = () => {
     return (

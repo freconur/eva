@@ -332,6 +332,11 @@ const Evaluaciones = () => {
   }
 
   const handleChangeEstadoEvaluacion = async (eva: any, nuevoEstado: 'activa' | 'cerrada' | 'inactiva') => {
+    const userRol = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol)
+    if (userRol === 1) {
+      toast.error('No tienes permisos para cambiar el estado de la evaluación.')
+      return
+    }
     if (nuevoEstado === 'activa') {
       // Si ya estaba activa pero en modo cerrada, solo desbloquearla sin re-validar
       if (eva.active) {
