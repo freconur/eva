@@ -220,4 +220,42 @@ describe('ConfigurarEvolucionEstudiantesModal', () => {
       })
     ).not.toBeDisabled();
   });
+
+  it('permite habilitar o revocar Evolución de Estudiantes de manera individual para cada Especialista Regional', () => {
+    const mockToggleRegional = jest.fn();
+    render(
+      <ConfigurarEvolucionEstudiantesModal
+        showModal={true}
+        handleClose={jest.fn()}
+        evolucionExportByRole={{ docente: true, director: true, especialista: true }}
+        onToggleExportRole={jest.fn()}
+        especialistasRegionales={[
+          { dni: '12345678', nombres: 'Ana', apellidos: 'Quispe', rol: 5, permisoEvolucionEstudiantes: true },
+          { dni: '87654321', nombres: 'Luis', apellidos: 'Mamani', rol: 5, permisoEvolucionEstudiantes: false },
+        ]}
+        onToggleEspecialistaRegionalEvolucion={mockToggleRegional}
+      />
+    );
+
+    expect(
+      screen.getByText('Acceso individual — Especialistas Regionales')
+    ).toBeInTheDocument();
+    expect(screen.getByText('1/2 habilitados')).toBeInTheDocument();
+
+    const anaSwitch = screen.getByRole('switch', {
+      name: /Habilitar Evolución de Estudiantes para Especialista Regional Ana Quispe/i,
+    });
+    const luisSwitch = screen.getByRole('switch', {
+      name: /Habilitar Evolución de Estudiantes para Especialista Regional Luis Mamani/i,
+    });
+
+    expect(anaSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(luisSwitch).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(luisSwitch);
+    expect(mockToggleRegional).toHaveBeenCalledWith('87654321', true);
+
+    fireEvent.click(anaSwitch);
+    expect(mockToggleRegional).toHaveBeenCalledWith('12345678', false);
+  });
 });

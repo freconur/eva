@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { toast } from 'react-toastify';
 import PrivateRoutesAdmin from '@/components/layouts/PrivateRoutesAdmin';
 import { 
   RiSettings4Line, 
@@ -23,13 +24,46 @@ import ConfigurarAccesoGestionEstrategicaModal, {
   GESTION_ESTRATEGICA_ROLE_OPTIONS,
 } from '@/modals/ConfigurarAccesoGestionEstrategica';
 import { useGestionEstrategicaConfig } from '@/features/hooks/useGestionEstrategicaConfig';
+import { useEspecialistasRegionales } from '@/features/hooks/useEspecialistasRegionales';
 
 const ConfiguracionPage = () => {
   const [showNivelesModal, setShowNivelesModal] = useState(false);
   const [showCategoriasHabilidadesModal, setShowCategoriasHabilidadesModal] = useState(false);
   const [showEvolucionModal, setShowEvolucionModal] = useState(false);
+  const [savingEspecialistaRegionalDni, setSavingEspecialistaRegionalDni] = useState<string | null>(null);
   const [showMatrizAccesoModal, setShowMatrizAccesoModal] = useState(false);
   const [showAccesoGeModal, setShowAccesoGeModal] = useState(false);
+  const {
+    especialistasRegionales,
+    getEspecialistasRegionales,
+    togglePermisoEvolucionRegional,
+  } = useEspecialistasRegionales();
+
+  useEffect(() => {
+    if (!showEvolucionModal) return;
+    const unsubscribe = getEspecialistasRegionales();
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showEvolucionModal]);
+
+  const handleToggleEspecialistaRegionalEvolucion = async (dni: string, enabled: boolean) => {
+    try {
+      setSavingEspecialistaRegionalDni(dni);
+      await togglePermisoEvolucionRegional(dni, enabled);
+      toast.success(
+        enabled
+          ? 'Permiso de Evolución de Estudiantes habilitado'
+          : 'Permiso de Evolución de Estudiantes revocado'
+      );
+    } catch (error) {
+      console.error('Error al actualizar permiso de Especialista Regional:', error);
+      toast.error('No se pudo actualizar el permiso del Especialista Regional');
+    } finally {
+      setSavingEspecialistaRegionalDni(null);
+    }
+  };
   const {
     evolucionVisibilityByRole,
     evolucionNivelesByRole,
@@ -113,6 +147,9 @@ const ConfiguracionPage = () => {
           onTogglePhotosRole={saveEvolucionPhotosByRole}
           onToggleCategoriasRingRole={saveEvolucionCategoriasRingByRole}
           onToggleCategoriasRingNivelRole={saveEvolucionCategoriasRingNivelByRole}
+          especialistasRegionales={especialistasRegionales}
+          savingEspecialistaRegionalDni={savingEspecialistaRegionalDni}
+          onToggleEspecialistaRegionalEvolucion={handleToggleEspecialistaRegionalEvolucion}
         />
       )}
       {showMatrizAccesoModal && (

@@ -55,13 +55,10 @@ const GradosAcordeon: React.FC<GradosAcordeonProps> = ({
     let list = grados
     const rol = currentUserData?.perfil?.rol
 
-    // Rol 1: Especialista UGEL usa 'nivelDeInstitucion'
-    // Rol 5: Especialista Regional usa 'nivelesInstitucion'
+    // Rol 1 (Especialista UGEL) y Rol 5 (Especialista Regional) usan 'nivelDeInstitucion'
     let rawNiveles: any = null
-    if (rol === 1) {
+    if (rol === 1 || rol === 5) {
       rawNiveles = currentUserData?.nivelDeInstitucion
-    } else if (rol === 5) {
-      rawNiveles = currentUserData?.nivelesInstitucion
     }
 
     if (rawNiveles !== null && rawNiveles !== undefined) {
@@ -75,7 +72,7 @@ const GradosAcordeon: React.FC<GradosAcordeonProps> = ({
     }
     // Para otros roles, mostrar todos los grados
     return list
-  }, [grados, currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion, currentUserData?.nivelesInstitucion])
+  }, [grados, currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion])
 
   const toggleGrado = (gradoId: string) => {
     setExpandedGrado(expandedGrado === gradoId ? null : gradoId)

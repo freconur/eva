@@ -54,16 +54,12 @@ export const isAdminMatrizRole = (rol: number | string | undefined | null): bool
 };
 
 /**
- * Extrae los niveles educativos asignados al usuario (`nivelDeInstitucion` para rol 1
- * o `nivelesInstitucion` para rol 5). Retorna `null` si no tiene niveles explícitos.
+ * Extrae los niveles educativos asignados al usuario desde `nivelDeInstitucion`.
+ * Retorna `null` si no tiene niveles explícitos.
  */
 export const getUserInstitutionLevels = (userData: any): NivelEducativoId[] | null => {
   if (!userData) return null;
-  const rol = Number(userData?.rol ?? userData?.perfil?.rol);
-  const raw =
-    rol === ROLES.ESPECIALISTA_REGIONAL
-      ? userData?.nivelesInstitucion ?? userData?.nivelDeInstitucion
-      : userData?.nivelDeInstitucion ?? userData?.nivelesInstitucion;
+  const raw = userData?.nivelDeInstitucion;
 
   if (raw === undefined || raw === null) return null;
   const arr = Array.isArray(raw) ? raw : [raw];

@@ -94,16 +94,16 @@ describe('useMatrizAccesoConfig helpers', () => {
       expect(getUserInstitutionLevels({ perfil: { rol: 1 }, nivelDeInstitucion: [0] })).toEqual([0]);
     });
 
-    it('lee nivelesInstitucion para Especialista Regional (rol 5)', () => {
-      expect(getUserInstitutionLevels({ rol: 5, nivelesInstitucion: [2] })).toEqual([2]);
-      expect(getUserInstitutionLevels({ perfil: { rol: 5 }, nivelesInstitucion: [1, 2] })).toEqual([
+    it('lee nivelDeInstitucion para Especialista Regional (rol 5)', () => {
+      expect(getUserInstitutionLevels({ rol: 5, nivelDeInstitucion: [2] })).toEqual([2]);
+      expect(getUserInstitutionLevels({ perfil: { rol: 5 }, nivelDeInstitucion: [1, 2] })).toEqual([
         1, 2,
       ]);
     });
 
     it('retorna null cuando no hay niveles definidos o están vacíos', () => {
       expect(getUserInstitutionLevels({ rol: 1 })).toBeNull();
-      expect(getUserInstitutionLevels({ rol: 5, nivelesInstitucion: [] })).toBeNull();
+      expect(getUserInstitutionLevels({ rol: 5, nivelDeInstitucion: [] })).toBeNull();
       expect(getUserInstitutionLevels(null)).toBeNull();
     });
   });

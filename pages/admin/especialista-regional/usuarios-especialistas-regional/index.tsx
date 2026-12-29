@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { HiPlus, HiChartBar } from 'react-icons/hi'
+import { toast } from 'react-toastify'
 import styles from './especialistaRegionales.module.css'
 import ModalAgregarEspecialista, { EspecialistaData } from './ModalAgregarEspecialista'
 import ModalEditarEspecialista from './ModalEditarEspecialista'
@@ -13,7 +14,17 @@ const EspecialistaRegionales = () => {
   const [showModal, setShowModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [selectedEspecialista, setSelectedEspecialista] = useState<User | null>(null)
-  const { createEspecialistaRegional, warningMessage, setWarningMessage, getEspecialistasRegionales, especialistasRegionales, updateEspecialistaRegional, deleteEspecialistaRegional } = useEspecialistasRegionales()
+  const [togglingEvolucionDni, setTogglingEvolucionDni] = useState<string | null>(null)
+  const {
+    createEspecialistaRegional,
+    warningMessage,
+    setWarningMessage,
+    getEspecialistasRegionales,
+    especialistasRegionales,
+    updateEspecialistaRegional,
+    togglePermisoEvolucionRegional,
+    deleteEspecialistaRegional,
+  } = useEspecialistasRegionales()
   const handleCreateEspecialista = async (data: EspecialistaData) => {
     try {
       // Guardar el especialista en Firebase
@@ -61,6 +72,28 @@ const EspecialistaRegionales = () => {
     } catch (error) {
       console.error('Error al eliminar especialista:', error)
       throw error
+    }
+  }
+
+  const handleTogglePermisoEvolucion = async (especialista: User) => {
+    const dni = especialista.dni ? String(especialista.dni).trim() : ''
+    if (!dni || togglingEvolucionDni) return
+
+    const nextValue = !Boolean(especialista.permisoEvolucionEstudiantes === true)
+    try {
+      setTogglingEvolucionDni(dni)
+      await togglePermisoEvolucionRegional(dni, nextValue)
+      const nombreCompleto = `${especialista.nombres || ''} ${especialista.apellidos || ''}`.trim() || dni
+      toast.success(
+        nextValue
+          ? `Acceso a Evolución de Estudiantes habilitado para ${nombreCompleto}`
+          : `Acceso a Evolución de Estudiantes revocado para ${nombreCompleto}`
+      )
+    } catch (error) {
+      console.error('Error al actualizar permiso de evolución:', error)
+      toast.error('No se pudo actualizar el permiso de Evolución de Estudiantes')
+    } finally {
+      setTogglingEvolucionDni(null)
     }
   }
 
@@ -131,15 +164,51 @@ const EspecialistaRegionales = () => {
                     <th className={styles.th}>DNI</th>
                     <th className={styles.th}>Nombres</th>
                     <th className={styles.th}>Apellidos</th>
+                    <th className={styles.th}>Evolución de Estudiantes</th>
                     <th className={styles.th}>Acciones</th>
                   </tr>
                 </thead>
                 <tbody className={styles.tableBody}>
-                  {especialistasRegionales.map((especialista, index) => (
+                  {especialistasRegionales.map((especialista, index) => {
+                    const hasEvolucionPermiso = Boolean(especialista.permisoEvolucionEstudiantes === true)
+                    const isToggling = togglingEvolucionDni === especialista.dni
+                    const nombreLabel = `${especialista.nombres || ''} ${especialista.apellidos || ''}`.trim() || especialista.dni || 'especialista'
+                    return (
                     <tr key={especialista.dni || index} className={styles.tableRow}>
                       <td className={styles.td}>{especialista.dni || 'N/A'}</td>
-                      <td className={styles.td}>{especialista.nombres || 'N/A'}</td>
-                      <td className={styles.td}>{especialista.apellidos || 'N/A'}</td>
+                      <td className={styles.td}>{(especialista.nombres || 'N/A').toUpperCase()}</td>
+                      <td className={styles.td}>{(especialista.apellidos || 'N/A').toUpperCase()}</td>
+                      <td className={styles.td}>
+                        <div className="inline-flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={hasEvolucionPermiso}
+                            aria-label={`Habilitar Evolución de Estudiantes para ${nombreLabel}`}
+                            disabled={isToggling || !especialista.dni}
+                            onClick={() => handleTogglePermisoEvolucion(especialista)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+                              hasEvolucionPermiso ? 'bg-indigo-600' : 'bg-slate-300'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                hasEvolucionPermiso ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
+                              hasEvolucionPermiso
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
+                          >
+                            {isToggling ? 'Guardando...' : hasEvolucionPermiso ? 'Habilitado' : 'Sin acceso'}
+                          </span>
+                        </div>
+                      </td>
                       <td className={styles.td}>
                         <div className={styles.actionButtons}>
                           <button 
@@ -161,7 +230,8 @@ const EspecialistaRegionales = () => {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

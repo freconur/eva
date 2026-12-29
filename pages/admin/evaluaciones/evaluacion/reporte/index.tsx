@@ -46,7 +46,7 @@ import tabsStyles from '@/components/reportes/director/DirectorTabsNav.module.cs
 
 // Hook
 import { useReporteAdmin } from '@/features/hooks/useReporteAdmin';
-import { collection, doc, getDoc, getDocs, getFirestore, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, getFirestore, onSnapshot, query, where } from 'firebase/firestore';
 import {
   MdBarChart,
   MdBubbleChart,
@@ -410,14 +410,12 @@ const Reporte = () => {
     }
   }, [currentUserData]);
 
-  const isAdmin = Boolean(
-    isAuditing ||
-    currentUserData?.rol === 4 ||
-    (currentUserData as any)?.perfil?.rol === 4
-  );
-  const isPureAdmin = Boolean(
-    (currentUserData?.rol === 4 || (currentUserData as any)?.perfil?.rol === 4) && !isAuditing
-  );
+  const userRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol);
+  const isAdmin = Boolean(isAuditing || userRol === 4);
+  const isPureAdmin = Boolean(userRol === 4 && !isAuditing);
+  const isEspecialistaRegional = userRol === 5;
+  const canChangeRegion = Boolean(isAdmin || isEspecialistaRegional);
+  const canChangeRegionEvolucion = Boolean(isPureAdmin || isEspecialistaRegional);
 
   const {
     evolucionVisibilityByRole,
@@ -430,14 +428,48 @@ const Reporte = () => {
     evolucionCategoriasRingNivelesByRole,
   } = useDirectorTabsConfig();
 
+  const [permisoEvolucionRegional, setPermisoEvolucionRegional] = useState<boolean>(
+    Boolean(currentUserData?.permisoEvolucionEstudiantes === true)
+  );
+
+  useEffect(() => {
+    if (!isEspecialistaRegional) {
+      setPermisoEvolucionRegional(false);
+      return;
+    }
+
+    setPermisoEvolucionRegional(Boolean(currentUserData?.permisoEvolucionEstudiantes === true));
+
+    const dni = currentUserData?.dni ? String(currentUserData.dni).trim() : '';
+    if (!dni) return;
+
+    const db = getFirestore();
+    const userRef = doc(db, 'usuarios', dni);
+    const unsubscribe = onSnapshot(
+      userRef,
+      (snap) => {
+        if (snap.exists()) {
+          setPermisoEvolucionRegional(Boolean(snap.data()?.permisoEvolucionEstudiantes === true));
+        }
+      },
+      (err) => {
+        console.error('Error al escuchar permisoEvolucionEstudiantes:', err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isEspecialistaRegional, currentUserData?.dni, currentUserData?.permisoEvolucionEstudiantes]);
+
   const isEvolucionHidden =
     !isPureAdmin &&
-    !isEvolucionVisibleForRole(
-      evolucionVisibilityByRole,
-      'especialista',
-      evolucionNivelesByRole,
-      evaluacion
-    );
+    (isEspecialistaRegional
+      ? !permisoEvolucionRegional
+      : !isEvolucionVisibleForRole(
+          evolucionVisibilityByRole,
+          'especialista',
+          evolucionNivelesByRole,
+          evaluacion
+        ));
   const allowEvolucionExportAndPrint =
     isPureAdmin ||
     isEvolucionExportAllowedForRole(
@@ -463,12 +495,12 @@ const Reporte = () => {
     }
     // Fallback: Si todavía no cargaron los datos de niveles, sumar los directores disponibles
     if (!dataDirectoresBar || !Array.isArray(dataDirectoresBar)) return 0;
-    const effectiveRegion = (!isAdmin && userRegion) ? String(userRegion) : filtros?.region;
+    const effectiveRegion = (!canChangeRegion && userRegion) ? String(userRegion) : filtros?.region;
     const baseList = effectiveRegion
       ? dataDirectoresBar.filter((d) => String(d.region) === String(effectiveRegion))
       : dataDirectoresBar;
     return baseList.reduce((acc, d) => acc + (d.totalEstudiantes || 0), 0);
-  }, [totalEstudiantesPieChart, dataDirectoresBar, filtros?.region, isAdmin, userRegion]);
+  }, [totalEstudiantesPieChart, dataDirectoresBar, filtros?.region, canChangeRegion, userRegion]);
 
   const porcentajeCobertura = useMemo(() => {
     if (!directoresStats || directoresStats.total <= 0) return 0;
@@ -725,10 +757,10 @@ const Reporte = () => {
               dataGraficoTendenciaNiveles={dataGraficoTendenciaNiveles}
               filtros={filtros}
               onFilterChange={(name, value) => {
-                if (name === 'region' && !isAdmin) return;
+                if (name === 'region' && !canChangeRegion) return;
                 setFiltros(prev => ({ ...prev, [name]: value }));
               }}
-              canChangeRegion={isAdmin}
+              canChangeRegion={canChangeRegion}
             />
           );
         case 'ugel_stacked':
@@ -788,8 +820,8 @@ const Reporte = () => {
                   <BarChartDirectores
                     data={dataDirectoresBar}
                     nivelYPuntaje={evaluacion?.nivelYPuntaje}
-                    canChangeRegion={isAdmin}
-                    initialRegion={String(userRegion || '')}
+                    canChangeRegion={canChangeRegion}
+                    initialRegion={canChangeRegion ? '' : String(userRegion || '')}
                   />
                 )
               )
@@ -800,8 +832,8 @@ const Reporte = () => {
             <BarChartDocentes
               data={fullDocentesData}
               nivelYPuntaje={evaluacion?.nivelYPuntaje}
-              canChangeRegion={isAdmin}
-              initialRegion={String(userRegion || '')}
+              canChangeRegion={canChangeRegion}
+              initialRegion={canChangeRegion ? '' : String(userRegion || '')}
             />
           );
         case 'docentes_buckets':
@@ -1080,7 +1112,7 @@ const Reporte = () => {
                 setSearchTermDirector={setSearchTermDirector}
                 filteredDirectoresByStatus={filteredDirectoresByStatus}
                 directoresStats={directoresStats}
-                canChangeRegion={isAdmin}
+                canChangeRegion={canChangeRegion}
               />
             )
           )}
@@ -1141,7 +1173,7 @@ const Reporte = () => {
           initialUgel={filtros.region}
           idEvaluacion={`${router.query.idEvaluacion}`}
           isDirectView={isDirectView}
-          isAdmin={isAdmin}
+          isAdmin={canChangeRegion}
           onSelectEvaluacion={(id) => {
             router.push({
               pathname: '/admin/evaluaciones/evaluacion/reporte',
@@ -1169,7 +1201,7 @@ const Reporte = () => {
           columns={questionColumns}
           onColumnsChange={setQuestionColumns}
           mostrarDistrito={(evaluacion as any)?.realtimeEnabled === true}
-          hideUgelSelect={!isAdmin}
+          hideUgelSelect={!canChangeRegion}
         />
       )}
     </div>
@@ -1222,7 +1254,7 @@ const Reporte = () => {
         monthSelected={monthSelected}
         preguntasRespuestas={preguntasRespuestas}
         docentesMap={docentesMap}
-        canChangeRegion={isPureAdmin}
+        canChangeRegion={canChangeRegionEvolucion}
         userRegion={userRegion}
         totalEstudiantesRegion={totalEstudiantesEvaluados}
         allowExportAndPrint={allowEvolucionExportAndPrint}
@@ -1366,7 +1398,11 @@ const Reporte = () => {
               yearSelected={yearSelected}
               colegio={String(
                 currentUserData?.institucion ||
-                (userRegion ? `UGEL ${regionTexto(userRegion) || userRegion}` : 'UGEL Regional')
+                (isEspecialistaRegional
+                  ? 'DRE Puno'
+                  : userRegion
+                  ? `UGEL ${regionTexto(userRegion) || userRegion}`
+                  : 'UGEL Regional')
               )}
               onSwitchToCompact={() => handleToggleBannerMode('compacto')}
               bannerMode={bannerMode}

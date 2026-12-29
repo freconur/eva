@@ -27,7 +27,7 @@ export const useEspecialistasRegionales = () => {
         data: {
           nombres: data.nombres,
           apellidos: data.apellidos,
-          nivelesInstitucion: data.nivelesInstitucion,
+          nivelDeInstitucion: data.nivelesInstitucion,
           perfil: { rol: 5, nombre: 'especialista regional' },
         }
       });
@@ -61,8 +61,12 @@ export const useEspecialistasRegionales = () => {
 
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
       const especialistasRegionales: User[] = [];
-      querySnapshot.forEach(doc => {
-        especialistasRegionales.push(doc.data() as User);
+      querySnapshot.forEach(docSnap => {
+        const data = docSnap.data() as User;
+        especialistasRegionales.push({
+          ...data,
+          dni: data.dni || docSnap.id,
+        });
       });
       setEspecialistasRegionales(especialistasRegionales);
     });
@@ -110,6 +114,11 @@ export const useEspecialistasRegionales = () => {
     const pathRef = doc(db, 'usuarios', dni);
     await updateDoc(pathRef, data);
   }
+
+  const togglePermisoEvolucionRegional = async (dni: string, enabled: boolean) => {
+    const pathRef = doc(db, 'usuarios', dni);
+    await updateDoc(pathRef, { permisoEvolucionEstudiantes: enabled });
+  }
   const deleteEspecialistaRegional = async (dni: string) => {
     try {
       const borrarUsuarioFn = httpsCallable(functions, 'borrarUsuario');
@@ -128,6 +137,7 @@ export const useEspecialistasRegionales = () => {
     especialistasRegionales,
     especialistasUgel,
     updateEspecialistaRegional,
+    togglePermisoEvolucionRegional,
     deleteEspecialistaRegional,
     addPermisosEspecialistasEnEvaluacion,
     getEspecialistasUgel,

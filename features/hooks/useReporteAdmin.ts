@@ -113,14 +113,13 @@ export const useReporteAdmin = () => {
     }
   }, [currentUserData]);
 
-  const isAdmin = Boolean(
-    isAuditing ||
-    currentUserData?.rol === 4 ||
-    (currentUserData as any)?.perfil?.rol === 4
-  );
+  const userRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol);
+  const isAdmin = Boolean(isAuditing || userRol === 4);
+  const isEspecialistaRegional = userRol === 5;
+  const canChangeRegion = Boolean(isAdmin || isEspecialistaRegional);
 
   const userRegion = currentUserData?.region ?? (currentUserData as any)?.perfil?.region;
-  const isEspecialistaUgel = !isAdmin && Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol) === 1 && Boolean(userRegion);
+  const isEspecialistaUgel = !canChangeRegion && userRol === 1 && Boolean(userRegion);
 
   // --- SINCRONIZACIÓN DE REGION DE ESPECIALISTA UGEL ---
   useEffect(() => {
@@ -150,7 +149,7 @@ export const useReporteAdmin = () => {
   }, [filtros.region]);
 
   const handleChangeFiltros = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    if (e.target.name === 'region' && !isAdmin) {
+    if (e.target.name === 'region' && !canChangeRegion) {
       return; // Bloquear cambio de región para especialista UGEL
     }
     setFiltros(prev => ({
@@ -1638,7 +1637,7 @@ export const useReporteAdmin = () => {
   }, [effectiveDirectoresData, selectedRegionDirector, isEspecialistaUgel, userRegion]);
 
   const totalEstudiantesPieChart = useMemo(() => {
-    const effectiveRegion = (!isAdmin && userRegion) ? String(userRegion) : filtros.region;
+    const effectiveRegion = (!canChangeRegion && userRegion) ? String(userRegion) : filtros.region;
     let sourceData = dataGraficoTendenciaNiveles;
     if (effectiveRegion) {
       sourceData = dataGraficoPieChart || [];
@@ -1652,7 +1651,7 @@ export const useReporteAdmin = () => {
     if (!datosMes || !datosMes.niveles) return 0;
 
     return datosMes.niveles.reduce((acc: number, n: any) => acc + (Number(n.cantidadDeEstudiantes) || 0), 0);
-  }, [filtros.region, dataGraficoPieChart, dataGraficoTendenciaNiveles, monthSelected, isAdmin, userRegion]);
+  }, [filtros.region, dataGraficoPieChart, dataGraficoTendenciaNiveles, monthSelected, canChangeRegion, userRegion]);
 
   const hasPieChartData = useMemo(() => {
     return totalEstudiantesPieChart > 0;
@@ -1739,7 +1738,7 @@ export const useReporteAdmin = () => {
   };
 
   const handleSetSelectedRegionDirector = (region: string) => {
-    if (!isAdmin && userRegion) {
+    if (!canChangeRegion && userRegion) {
       setSelectedRegionDirector(String(userRegion));
       return;
     }
@@ -1775,6 +1774,8 @@ export const useReporteAdmin = () => {
     selectedRegionDirector,
     setSelectedRegionDirector: handleSetSelectedRegionDirector,
     isAdmin,
+    isEspecialistaRegional,
+    canChangeRegion,
     isEspecialistaUgel,
     userRegion,
     selectedNivelDirector,

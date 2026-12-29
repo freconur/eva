@@ -303,11 +303,11 @@ describe('useEvaluacionesFilters - filtrado de grados por rol y nivel de institu
     expect(result.current.selectedGrado).toBe('1')
   })
 
-  test('Especialista Regional (rol 5) con nivelesInstitucion=[2] solo ve grados de Secundaria', () => {
+  test('Especialista Regional (rol 5) con nivelDeInstitucion=[2] solo ve grados de Secundaria', () => {
     mockCurrentUser = {
       dni: '87654321',
       perfil: { rol: 5 },
-      nivelesInstitucion: [2],
+      nivelDeInstitucion: [2],
     }
 
     const { result } = renderHook(() => useEvaluacionesFilters())

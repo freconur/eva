@@ -30,7 +30,8 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
   const [formData, setFormData] = useState({
     dni: '',
     nombres: '',
-    apellidos: ''
+    apellidos: '',
+    permisoEvolucionEstudiantes: false,
   })
   const [isLoading, setIsLoading] = useState(false)
   const [warningMessage, setWarningMessage] = useState('')
@@ -89,7 +90,8 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
       setFormData({
         dni: especialista.dni || '',
         nombres: especialista.nombres || '',
-        apellidos: especialista.apellidos || ''
+        apellidos: especialista.apellidos || '',
+        permisoEvolucionEstudiantes: Boolean(especialista.permisoEvolucionEstudiantes === true),
       })
     }
   }, [especialista, isOpen])
@@ -157,7 +159,8 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
       const cleanedData = {
         dni: formData.dni.trim(),
         nombres: cleanTextInput(formData.nombres),
-        apellidos: cleanTextInput(formData.apellidos)
+        apellidos: cleanTextInput(formData.apellidos),
+        permisoEvolucionEstudiantes: Boolean(formData.permisoEvolucionEstudiantes),
       }
       
       await onUpdate(especialista.dni, cleanedData)
@@ -208,7 +211,8 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
     setFormData({
       dni: especialista?.dni || '',
       nombres: especialista?.nombres || '',
-      apellidos: especialista?.apellidos || ''
+      apellidos: especialista?.apellidos || '',
+      permisoEvolucionEstudiantes: Boolean(especialista?.permisoEvolucionEstudiantes === true),
     })
     setWarningMessage('')
     setShowDeleteConfirm(false)
@@ -305,6 +309,39 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
                 placeholder="Ingrese los apellidos"
                 required
               />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/80 mb-3">
+              <div>
+                <span className="block text-sm font-semibold text-slate-800">
+                  Acceso a Evolución de Estudiantes
+                </span>
+                <span className="block text-xs text-slate-500 mt-0.5">
+                  Permite ver la pestaña Evolución de Estudiantes en los reportes de evaluación.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={formData.permisoEvolucionEstudiantes}
+                aria-label="Acceso a Evolución de Estudiantes"
+                onClick={() =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    permisoEvolucionEstudiantes: !prev.permisoEvolucionEstudiantes,
+                  }))
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
+                  formData.permisoEvolucionEstudiantes ? 'bg-indigo-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    formData.permisoEvolucionEstudiantes ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
             
             {displayWarningMessage && typeof displayWarningMessage === 'string' && displayWarningMessage.length > 0 && (

@@ -116,13 +116,10 @@ const CreateEvaluacionModal: React.FC<CreateEvaluacionModalProps> = ({
         let list = grados
         const rol = currentUserData?.perfil?.rol
 
-        // Rol 1: Especialista UGEL usa 'nivelDeInstitucion'
-        // Rol 5: Especialista Regional usa 'nivelesInstitucion'
+        // Rol 1 (Especialista UGEL) y Rol 5 (Especialista Regional) usan 'nivelDeInstitucion'
         let rawNiveles: any = null
-        if (rol === 1) {
+        if (rol === 1 || rol === 5) {
             rawNiveles = currentUserData?.nivelDeInstitucion
-        } else if (rol === 5) {
-            rawNiveles = currentUserData?.nivelesInstitucion
         }
 
         if (rawNiveles !== null && rawNiveles !== undefined) {
@@ -140,18 +137,17 @@ const CreateEvaluacionModal: React.FC<CreateEvaluacionModalProps> = ({
             if (nivelA !== nivelB) return nivelA - nivelB
             return (a.grado ?? 0) - (b.grado ?? 0)
         })
-    }, [grados, currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion, currentUserData?.nivelesInstitucion])
+    }, [grados, currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion])
 
     const tieneAccesoAInicial = React.useMemo(() => {
         const rol = currentUserData?.perfil?.rol
         if (rol === 4) return true // Administrador general
         let rawNiveles: any = null
-        if (rol === 1) rawNiveles = currentUserData?.nivelDeInstitucion
-        else if (rol === 5) rawNiveles = currentUserData?.nivelesInstitucion
+        if (rol === 1 || rol === 5) rawNiveles = currentUserData?.nivelDeInstitucion
         if (rawNiveles === null || rawNiveles === undefined) return true
         const nivelesArray = Array.isArray(rawNiveles) ? rawNiveles : [rawNiveles]
         return nivelesArray.map(Number).includes(0)
-    }, [currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion, currentUserData?.nivelesInstitucion])
+    }, [currentUserData?.perfil?.rol, currentUserData?.nivelDeInstitucion])
 
     const [selectedDate, setSelectedDate] = useState(dayjs());
 
