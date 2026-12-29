@@ -13,13 +13,6 @@
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
-  --label-director: "Director(a)";
-  --label-dni: "DNI";
-  --label-ugel: "UGEL";
-  --label-nivel: "Nivel";
-  --label-estudiantes: "Estudiantes";
-  --label-promedio: "Promedio";
-  --label-accion: "Acción";
 }
 
 .responsiveTable thead {
@@ -109,56 +102,8 @@
     padding-bottom: 0.875rem;
   }
 
-  .responsiveTable tbody td:nth-child(2)::before {
-    content: var(--label-director) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(3)::before {
-    content: var(--label-dni) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(4)::before {
-    content: var(--label-ugel) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(5)::before {
-    content: var(--label-nivel) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(6)::before {
-    content: var(--label-estudiantes) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(7)::before {
-    content: var(--label-promedio) ": ";
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .responsiveTable tbody td:nth-child(8)::before {
-    content: var(--label-accion) ": ";
+  .responsiveTable tbody td[data-label]::before {
+    content: attr(data-label) ": ";
     font-size: 0.75rem;
     font-weight: 600;
     color: #64748b;

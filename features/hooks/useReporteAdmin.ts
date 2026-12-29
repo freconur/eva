@@ -706,7 +706,14 @@ export const useReporteAdmin = () => {
           ...doc.data()
         }));
 
-        const missingProfileTeachers = activeTeachers.filter((t: any) => !t.nombres || !t.apellidos || !t.institucion);
+        const missingProfileTeachers = activeTeachers.filter(
+          (t: any) =>
+            !t.nombres ||
+            !t.apellidos ||
+            !t.institucion ||
+            !t.dniDirector ||
+            (!Array.isArray(t.secciones) && t.seccion === undefined)
+        );
         const missingTeacherIds = missingProfileTeachers.map(t => t.dniDocente);
 
         const teacherDetails = new Map<string, any>();
@@ -729,9 +736,53 @@ export const useReporteAdmin = () => {
         }
 
         const nivelesConfig = evaluacion?.nivelYPuntaje || [];
+        const evalGradoNum =
+          evaluacion?.grado !== undefined && evaluacion?.grado !== null
+            ? Number(evaluacion.grado)
+            : null;
+
+        const extractTeacherSecciones = (teacher: any, detail: any): Array<number | string> => {
+          const collected: Array<number | string> = [];
+          const pushVal = (val: any) => {
+            if (val === undefined || val === null || val === '') return;
+            if (Array.isArray(val)) {
+              val.forEach(pushVal);
+            } else {
+              collected.push(val);
+            }
+          };
+
+          if (Array.isArray(teacher.secciones) && teacher.secciones.length > 0) {
+            pushVal(teacher.secciones);
+          } else if (teacher.seccion !== undefined && teacher.seccion !== null && teacher.seccion !== '') {
+            pushVal(teacher.seccion);
+          } else if (Array.isArray(detail.asignaciones) && detail.asignaciones.length > 0) {
+            const matching =
+              evalGradoNum !== null && !Number.isNaN(evalGradoNum)
+                ? detail.asignaciones.filter((a: any) => Number(a?.gradoId) === evalGradoNum)
+                : detail.asignaciones;
+            if (matching.length > 0) {
+              matching.forEach((a: any) => pushVal(a?.secciones));
+            } else {
+              pushVal(detail.secciones);
+            }
+          } else {
+            pushVal(detail.secciones);
+            pushVal(detail.seccion);
+          }
+
+          const seen = new Set<string>();
+          return collected.filter((s) => {
+            const key = String(s).trim().toLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        };
 
         const formattedTeachers = activeTeachers.map((teacher: any) => {
           const detail = teacherDetails.get(teacher.dniDocente) || {};
+          const secciones = extractTeacherSecciones(teacher, detail);
           
           const mappedNiveles = nivelesConfig.map((n: any) => {
             const nivelNombre = n.nivel || 'Sin Nombre';
@@ -758,10 +809,12 @@ export const useReporteAdmin = () => {
 
           return {
             dniDocente: teacher.dniDocente,
+            dniDirector: teacher.dniDirector || detail.dniDirector || '',
             nombres: teacher.nombres || detail.nombres || 'Docente',
             apellidos: teacher.apellidos || detail.apellidos || 'N/A',
             institucion: teacher.institucion || detail.institucion || 'N/A',
             region: teacher.region || detail.region || 'N/A',
+            secciones,
             totalEstudiantes,
             promedioGlobal,
             porcentajeSatisfactorio,
@@ -787,7 +840,83 @@ export const useReporteAdmin = () => {
             url
           );
           if (res?.success && Array.isArray(res.data)) {
-            setFullDocentesData(res.data);
+            const rawTeachers = res.data as any[];
+            const missingIds = rawTeachers
+              .filter(
+                (t: any) =>
+                  (t?.dniDocente || t?.dni) &&
+                  (!t.dniDirector || (!Array.isArray(t.secciones) && t.seccion === undefined))
+              )
+              .map((t: any) => String(t.dniDocente || t.dni).trim());
+
+            if (missingIds.length > 0) {
+              const teacherDetails = new Map<string, any>();
+              const batches: string[][] = [];
+              for (let i = 0; i < missingIds.length; i += 30) {
+                batches.push(missingIds.slice(i, i + 30));
+              }
+              await Promise.all(
+                batches.map(async (chunk) => {
+                  const q = query(collection(db, 'usuarios'), where(documentId(), 'in', chunk));
+                  const snapDocentes = await getDocs(q);
+                  snapDocentes.forEach((d) => teacherDetails.set(d.id, d.data()));
+                })
+              );
+
+              const evalGradoNum =
+                evaluacion?.grado !== undefined && evaluacion?.grado !== null
+                  ? Number(evaluacion.grado)
+                  : null;
+
+              const enriched = rawTeachers.map((t: any) => {
+                const dni = String(t.dniDocente || t.dni || '').trim();
+                const detail = teacherDetails.get(dni) || {};
+                const collected: Array<number | string> = [];
+                const pushVal = (val: any) => {
+                  if (val === undefined || val === null || val === '') return;
+                  if (Array.isArray(val)) val.forEach(pushVal);
+                  else collected.push(val);
+                };
+
+                if (Array.isArray(t.secciones) && t.secciones.length > 0) {
+                  pushVal(t.secciones);
+                } else if (t.seccion !== undefined && t.seccion !== null && t.seccion !== '') {
+                  pushVal(t.seccion);
+                } else if (Array.isArray(detail.asignaciones) && detail.asignaciones.length > 0) {
+                  const matching =
+                    evalGradoNum !== null && !Number.isNaN(evalGradoNum)
+                      ? detail.asignaciones.filter((a: any) => Number(a?.gradoId) === evalGradoNum)
+                      : detail.asignaciones;
+                  if (matching.length > 0) {
+                    matching.forEach((a: any) => pushVal(a?.secciones));
+                  } else {
+                    pushVal(detail.secciones);
+                  }
+                } else {
+                  pushVal(detail.secciones);
+                  pushVal(detail.seccion);
+                }
+
+                const seen = new Set<string>();
+                const secciones = collected.filter((s) => {
+                  const k = String(s).trim().toLowerCase();
+                  if (!k || seen.has(k)) return false;
+                  seen.add(k);
+                  return true;
+                });
+
+                return {
+                  ...t,
+                  dniDirector: t.dniDirector || detail.dniDirector || '',
+                  secciones,
+                };
+              });
+
+              setFullDocentesData(enriched);
+              return;
+            }
+
+            setFullDocentesData(rawTeachers);
             return;
           }
         }

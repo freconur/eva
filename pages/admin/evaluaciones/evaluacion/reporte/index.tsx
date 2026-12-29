@@ -1213,6 +1213,8 @@ const Reporte = () => {
         matrizConfigGrados={matrizConfigGrados}
         evaluacionesDb={evaluacionesDb}
         directoresData={dataDirectoresBar || []}
+        docentesData={fullDocentesData || []}
+        loadingDocentes={loadingProfesoresBuckets}
         loadingDirectores={loadingDirectoresBar || loadingDetalleDirectores}
         isRealtimePendiente={Boolean((evaluacion as any)?.realtimeEnabled && !detalleDirectoresCargado)}
         onLoadRealtimeDetalle={fetchRealtimeDirectoresDetalle}
