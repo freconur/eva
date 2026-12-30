@@ -1,10 +1,16 @@
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useGlobalContext } from '@/features/context/GlolbalContext';
 import EvaluacionesHeroBanner, {
   HeroBannerMetricItem,
   EvaluacionesBannerVariant,
 } from '@/components/evaluaciones/EvaluacionesHeroBanner';
 import useEvaluacionesBannerConfig from '@/components/evaluaciones/useEvaluacionesBannerConfig';
+import {
+  DEFAULT_EVALUACIONES_PALETTE_ID,
+  EvaluacionesPaletteId,
+  getEvaluacionesColorTheme,
+  PALETTE_SHADES,
+} from '@/components/evaluaciones/evaluacionesColorThemes';
 
 export type { HeroBannerMetricItem, EvaluacionesBannerVariant };
 
@@ -56,6 +62,9 @@ export interface DesempenoHeroBannerProps {
   /** Variante visual por defecto si no existe en base de datos */
   defaultVariant?: EvaluacionesBannerVariant;
 
+  /** Destinos adicionales para el selector de paleta monocromática (exclusivo DREP/Admin) */
+  paletteTargets?: Array<{ key: string; label: string }>;
+
   /** Clases CSS adicionales */
   className?: string;
 }
@@ -84,10 +93,33 @@ export const DesempenoHeroBanner: React.FC<DesempenoHeroBannerProps> = ({
   extraBadges,
   showVariantSwitch = true,
   defaultVariant = 'compact',
+  paletteTargets,
   className = '',
 }) => {
   const { currentUserData } = useGlobalContext();
   const bannerConfig = useEvaluacionesBannerConfig({ routeKey, defaultVariant });
+  const activeColorTheme = useMemo(
+    () => getEvaluacionesColorTheme(bannerConfig.paletteId),
+    [bannerConfig.paletteId]
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rootStyle = document.documentElement.style;
+    PALETTE_SHADES.forEach((shade) => {
+      rootStyle.setProperty(`--eva-${shade}`, activeColorTheme.shades[shade]);
+      rootStyle.setProperty(
+        `--eva-${shade}-rgb`,
+        activeColorTheme.cssVars[`--eva-${shade}-rgb`]
+      );
+    });
+    return () => {
+      PALETTE_SHADES.forEach((shade) => {
+        rootStyle.removeProperty(`--eva-${shade}`);
+        rootStyle.removeProperty(`--eva-${shade}-rgb`);
+      });
+    };
+  }, [activeColorTheme]);
 
   const isUserAdmin =
     currentUserData?.rol === 4 ||
@@ -98,6 +130,17 @@ export const DesempenoHeroBanner: React.FC<DesempenoHeroBannerProps> = ({
     Number(currentUserData?.rol) === 0;
 
   const canShowVariantSwitch = showVariantSwitch && (isUserAdmin || bannerConfig.isAuditing);
+
+  const customRolePalettes = useMemo(() => {
+    if (!paletteTargets || paletteTargets.length === 0) return undefined;
+    const map: Record<string, EvaluacionesPaletteId> = {};
+    paletteTargets.forEach((target) => {
+      map[target.key] =
+        bannerConfig.allPalettesByKey?.[target.key] ||
+        (target.key === routeKey ? bannerConfig.paletteId : DEFAULT_EVALUACIONES_PALETTE_ID);
+    });
+    return map;
+  }, [paletteTargets, bannerConfig.allPalettesByKey, bannerConfig.paletteId, routeKey]);
 
   const institucionEfectiva =
     colegio ||
@@ -127,6 +170,17 @@ export const DesempenoHeroBanner: React.FC<DesempenoHeroBannerProps> = ({
       isSavingVariant={bannerConfig.isSaving}
       isSavingTexts={bannerConfig.isSavingTexts}
       isUploadingImage={bannerConfig.isUploadingImage}
+      paletteId={bannerConfig.paletteId}
+      isSavingPalette={bannerConfig.isSavingPalette}
+      onPaletteChange={canShowVariantSwitch ? (nextPalette) => bannerConfig.setBannerPalette(nextPalette) : undefined}
+      paletteRoleOptions={canShowVariantSwitch ? paletteTargets : undefined}
+      defaultPaletteRoleKey={routeKey}
+      customRolePalettes={canShowVariantSwitch ? customRolePalettes : undefined}
+      onCustomRolePaletteChange={
+        canShowVariantSwitch && paletteTargets && paletteTargets.length > 0
+          ? (targetKey, nextPalette) => bannerConfig.setBannerPalette(nextPalette, targetKey)
+          : undefined
+      }
       onVariantChange={bannerConfig.setBannerVariant}
       onUploadBackgroundImage={bannerConfig.uploadBannerImage}
       onRemoveBackgroundImage={bannerConfig.removeBannerImage}

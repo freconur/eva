@@ -201,5 +201,38 @@ describe('HeaderControlesReporte - Menú Acciones y Permisos de Especialistas', 
     expect(screen.getByText(/Permitir Exportar Estudiantes/i)).toBeInTheDocument();
     expect(screen.getByText(/Permitir Exportar Excel/i)).toBeInTheDocument();
   });
+
+  it('NO otorga permisos de admin si real_admin_user en sessionStorage no tiene rol 4', () => {
+    sessionStorage.setItem('real_admin_user', JSON.stringify({ rol: 1, dni: '99999999' }));
+
+    render(
+      <HeaderControlesReporte
+        {...defaultProps}
+        currentUserData={{ rol: 1, dni: '87654321' }}
+      />
+    );
+
+    expect(screen.queryByRole('link', { name: /configurar/i })).not.toBeInTheDocument();
+  });
+
+  it('abre el modal de confirmación accesible al elegir Exportar Excel y ejecuta el callback al confirmar', () => {
+    const onExportExcel = jest.fn();
+    render(
+      <HeaderControlesReporte
+        {...defaultProps}
+        currentUserData={{ rol: 4, dni: '12345678' }}
+        handleExportToExcel={onExportExcel}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /acciones/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /exportar excel/i }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(onExportExcel).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /exportar excel/i }));
+    expect(onExportExcel).toHaveBeenCalledWith(true);
+  });
 });
 

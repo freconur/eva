@@ -33,6 +33,7 @@ export { traerTodosEstudiantesEvaluados } from './traerTodosEstudiantesEvaluados
 export { crearUsuario } from './crearUsuario';
 export { actualizarUsuario } from './actualizarUsuario';
 export { cambiarRolUsuario } from './cambiarRolUsuario';
+export { cambiarEstadoUsuario } from './cambiarEstadoUsuario';
 export { borrarUsuario } from './borrarUsuario';
 export { configurarSeguridad } from './configurarSeguridad';
 export { resetearContrasena } from './resetearContrasena';

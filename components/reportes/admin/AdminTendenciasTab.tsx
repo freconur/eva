@@ -757,9 +757,9 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
             e.hasData ? e.palette.barBorder : '#94a3b8'
           ),
           borderWidth: 2,
-          borderRadius: 8,
-          borderSkipped: false,
-          maxBarThickness: etapasListaVisible.length === 1 ? 90 : 65,
+          borderRadius: { topLeft: 8, topRight: 8, bottomLeft: 0, bottomRight: 0 },
+          borderSkipped: 'bottom' as const,
+          maxBarThickness: etapasListaVisible.length === 1 ? 88 : 64,
         },
       ],
     };
@@ -774,14 +774,14 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
           label: 'Evolución del Promedio',
           data: etapasListaVisible.map((e) => (e.hasData ? e.promedio : null)),
           borderColor: '#2563eb',
-          backgroundColor: 'rgba(37, 99, 235, 0.1)',
+          backgroundColor: 'rgba(37, 99, 235, 0.09)',
           fill: etapasListaVisible.length > 1,
-          tension: 0.3,
+          tension: 0.35,
           borderWidth: 3,
           pointBackgroundColor: etapasListaVisible.map((e) => (e.isCurrent ? '#ffffff' : '#2563eb')),
           pointBorderColor: '#2563eb',
           pointBorderWidth: etapasListaVisible.map((e) => (e.isCurrent ? 3.5 : 2)),
-          pointRadius: etapasListaVisible.map((e) => (e.isCurrent ? 8 : 6)),
+          pointRadius: etapasListaVisible.map((e) => (e.isCurrent ? 7.5 : 5.5)),
           pointHoverRadius: 9,
           spanGaps: true,
         },
@@ -810,15 +810,16 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         data: dataValues,
         borderColor: colorBorder,
         backgroundColor: colorBg,
-        tension: 0.3,
-        borderWidth: isBar ? 1.5 : etapa.isCurrent ? 3.5 : 2.5,
-        borderRadius: isBar ? 6 : undefined,
-        maxBarThickness: isBar ? 42 : undefined,
+        tension: 0.32,
+        borderWidth: isBar ? 1.5 : etapa.isCurrent ? 3.2 : 2.4,
+        borderRadius: isBar ? { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 } : undefined,
+        borderSkipped: isBar ? ('bottom' as const) : undefined,
+        maxBarThickness: isBar ? 40 : undefined,
         borderDash: etapa.hasData ? [] : [5, 5],
         pointBackgroundColor: etapa.isCurrent ? '#ffffff' : colorBorder,
         pointBorderColor: colorBorder,
         pointBorderWidth: etapa.isCurrent ? 3 : 2,
-        pointRadius: etapa.hasData ? 6 : 0,
+        pointRadius: etapa.hasData ? 5.5 : 0,
         pointHoverRadius: 8,
         spanGaps: true,
         fill: false,
@@ -839,9 +840,14 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(15, 23, 42, 0.9)',
-          padding: 10,
-          cornerRadius: 8,
+          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+          titleColor: '#f8fafc',
+          bodyColor: '#e2e8f0',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: 12,
+          cornerRadius: 10,
+          displayColors: true,
           callbacks: {
             label: (context: any) => {
               const idx = context.dataIndex;
@@ -850,6 +856,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
               return [
                 `Promedio: ${item.promedio} pts`,
                 `Estudiantes evaluados: ${item.totalEstudiantes.toLocaleString('es-PE')}`,
+                `Satisfactorio: ${item.pctSatisfactorio}%`,
               ];
             },
           },
@@ -859,22 +866,25 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         y: {
           beginAtZero: true,
           max: maxScorePromedio,
+          border: { display: false },
           ticks: {
             stepSize: maxScorePromedio <= 20 ? 4 : maxScorePromedio <= 100 ? 20 : 25,
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
+            padding: 6,
           },
-          grid: { color: 'rgba(226, 232, 240, 0.8)' },
+          grid: { color: 'rgba(226, 232, 240, 0.6)' },
           title: {
             display: true,
             text: `Puntaje Promedio (0 a ${maxScorePromedio} pts)`,
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
           },
         },
         x: {
           offset: true,
-          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const } },
+          border: { display: false },
+          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const }, padding: 4 },
           grid: { display: false },
         },
       },
@@ -889,9 +899,13 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(15, 23, 42, 0.9)',
-          padding: 10,
-          cornerRadius: 8,
+          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+          titleColor: '#f8fafc',
+          bodyColor: '#e2e8f0',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: 12,
+          cornerRadius: 10,
           callbacks: {
             label: (context: any) => {
               const idx = context.dataIndex;
@@ -906,22 +920,25 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         y: {
           beginAtZero: true,
           max: maxScorePromedio,
+          border: { display: false },
           ticks: {
             stepSize: maxScorePromedio <= 20 ? 4 : maxScorePromedio <= 100 ? 20 : 25,
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
+            padding: 6,
           },
-          grid: { color: 'rgba(226, 232, 240, 0.8)' },
+          grid: { color: 'rgba(226, 232, 240, 0.6)' },
           title: {
             display: true,
             text: `Puntaje Promedio (0 a ${maxScorePromedio} pts)`,
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
           },
         },
         x: {
           offset: true,
-          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const } },
+          border: { display: false },
+          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const }, padding: 4 },
           grid: { display: false },
         },
       },
@@ -968,19 +985,16 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
       },
       plugins: {
         legend: {
-          position: 'top' as const,
-          labels: {
-            color: '#334155',
-            boxWidth: 12,
-            boxHeight: 12,
-            usePointStyle: true,
-            font: { size: 11, weight: 'bold' as const },
-          },
+          display: false,
         },
         tooltip: {
-          backgroundColor: 'rgba(15, 23, 42, 0.9)',
-          padding: 10,
-          cornerRadius: 8,
+          backgroundColor: 'rgba(15, 23, 42, 0.94)',
+          titleColor: '#f8fafc',
+          bodyColor: '#e2e8f0',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: 12,
+          cornerRadius: 10,
           callbacks: {
             title: (items: any) => {
               const label = items[0]?.label || '';
@@ -1024,7 +1038,7 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
                   ? ` (▼ ${diff}% vs ${prevName})`
                   : ` (▼ ${diff.toLocaleString('es-PE')} vs ${prevName})`;
               } else {
-                diffStr = ` (= 0% vs ${prevName})`;
+                diffStr = isPct ? ` (= 0% vs ${prevName})` : ` (= 0 vs ${prevName})`;
               }
 
               return `${baseText}${diffStr}`;
@@ -1037,33 +1051,44 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
           beginAtZero: true,
           max: yMaxNiveles,
           ticks: {
-            stepSize: escalaDinamicaNiveles ? (yMaxNiveles && yMaxNiveles <= 50 ? 5 : 10) : 10,
-            callback: (value: any) => (metricaNiveles === 'pct' ? `${value}%` : value),
+            stepSize:
+              metricaNiveles === 'pct'
+                ? escalaDinamicaNiveles
+                  ? yMaxNiveles && yMaxNiveles <= 50
+                    ? 5
+                    : 10
+                  : 10
+                : undefined,
+            callback: (value: any) =>
+              metricaNiveles === 'pct' ? `${value}%` : Number(value).toLocaleString('es-PE'),
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
+            padding: 6,
           },
-          grid: { color: 'rgba(226, 232, 240, 0.8)' },
+          border: { display: false },
+          grid: { color: 'rgba(226, 232, 240, 0.6)' },
           title: {
             display: true,
             text: metricaNiveles === 'pct' ? 'Porcentaje de Alumnos' : 'Cantidad de Alumnos',
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
           },
         },
         x: {
           offset: true,
-          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const } },
-          grid: { color: 'rgba(241, 245, 249, 0.8)' },
+          border: { display: false },
+          ticks: { color: '#334155', font: { size: 11, weight: 'bold' as const }, padding: 4 },
+          grid: { color: 'rgba(241, 245, 249, 0.7)' },
           title: {
             display: true,
             text: 'Niveles de Rendimiento (Eje X)',
             color: '#64748b',
-            font: { size: 11 },
+            font: { size: 11, weight: 'bold' as const },
           },
         },
       },
     }),
-    [metricaNiveles, yMaxNiveles, mostrarDeltasTooltip]
+    [metricaNiveles, yMaxNiveles, mostrarDeltasTooltip, escalaDinamicaNiveles]
   );
 
   // Plugin personalizado de Chart.js para dibujar los valores permanentemente sobre puntos y barras y desfasar puntos colisionantes
@@ -1109,19 +1134,15 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
             }
           }
 
-          if (collidingIndices.size === 2) {
-            const pair = Array.from(collidingIndices)
+          if (collidingIndices.size >= 2) {
+            const group = Array.from(collidingIndices)
               .map((idx) => points[idx])
               .sort((a, b) => a.dIdx - b.dIdx);
-            pair[0].el.x = baseX - 7;
-            pair[1].el.x = baseX + 7;
-          } else if (collidingIndices.size >= 3) {
-            const trio = Array.from(collidingIndices)
-              .map((idx) => points[idx])
-              .sort((a, b) => a.dIdx - b.dIdx);
-            trio[0].el.x = baseX - 8;
-            trio[1].el.x = baseX;
-            trio[2].el.x = baseX + 8;
+            const step = group.length >= 4 ? 6 : 7;
+            const totalWidth = (group.length - 1) * step;
+            group.forEach((pt, i) => {
+              pt.el.x = baseX - totalWidth / 2 + i * step;
+            });
           }
         }
       },
@@ -1129,14 +1150,49 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
         if (!mostrarEtiquetasValores) return;
         const { ctx, chartArea } = chart;
         const datasets = chart.data?.datasets;
-        if (!datasets || datasets.length === 0) return;
+        if (!datasets || datasets.length === 0 || !chartArea) return;
 
         const isBar = chart.config.type === 'bar';
         const isPct = metricaNiveles === 'pct';
 
+        const drawRoundedPill = (
+          cx: number,
+          cy: number,
+          w: number,
+          h: number,
+          r: number,
+          borderColor: string,
+          text: string,
+          textColor: string
+        ) => {
+          const x = cx - w / 2;
+          const y = cy - h / 2;
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.lineTo(x + w - r, y);
+          ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+          ctx.lineTo(x + w, y + h - r);
+          ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+          ctx.lineTo(x + r, y + h);
+          ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+          ctx.lineTo(x, y + r);
+          ctx.quadraticCurveTo(x, y, x + r, y);
+          ctx.closePath();
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = borderColor;
+          ctx.stroke();
+
+          ctx.fillStyle = textColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, cx, cy + 0.5);
+        };
+
         ctx.save();
-        ctx.font = 'bold 10px "Inter", -apple-system, sans-serif';
-        ctx.textAlign = 'center';
+        ctx.font = 'bold 10.5px "Inter", -apple-system, sans-serif';
 
         const numCategories = 4; // Previo, Inicio, Proceso, Satisfactorio
         for (let catIdx = 0; catIdx < numCategories; catIdx++) {
@@ -1146,6 +1202,8 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
             x: number;
             y: number;
             color: string;
+            text: string;
+            pillW: number;
           }> = [];
 
           datasets.forEach((dataset: any, dIdx: number) => {
@@ -1155,73 +1213,157 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
             const val = dataset.data?.[catIdx];
 
             if (val !== null && val !== undefined && !isNaN(val)) {
-              const xPos = isBar && typeof element.tooltipPosition === 'function' ? element.tooltipPosition().x : element.x;
-              const yPos = isBar && typeof element.tooltipPosition === 'function' ? element.tooltipPosition().y : element.y;
+              const xPos =
+                isBar && typeof element.tooltipPosition === 'function'
+                  ? element.tooltipPosition().x
+                  : element.x;
+              const yPos =
+                isBar && typeof element.tooltipPosition === 'function'
+                  ? element.tooltipPosition().y
+                  : element.y;
+              const text = isPct ? `${val}%` : Number(val).toLocaleString('es-PE');
+              const pillW = Math.ceil(ctx.measureText(text).width) + 10;
               points.push({
                 datasetIndex: dIdx,
                 val,
                 x: xPos,
                 y: yPos,
                 color: dataset.borderColor || '#334155',
+                text,
+                pillW,
               });
             }
           });
 
+          if (points.length === 0) continue;
+
           if (isBar) {
-            // Cada barra tiene su propia posición horizontal independiente
+            const pillH = 16;
             points.forEach((pt) => {
-              const text = isPct ? `${pt.val}%` : Number(pt.val).toLocaleString('es-PE');
-              const textWidth = ctx.measureText(text).width;
-              const textY = Math.max(pt.y - 4, (chartArea?.top || 0) + 12);
-
-              // Píldora de contraste blanca detrás del texto
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-              ctx.fillRect(pt.x - textWidth / 2 - 2, textY - 10, textWidth + 4, 12);
-
-              ctx.fillStyle = pt.color;
-              ctx.textBaseline = 'bottom';
-              ctx.fillText(text, pt.x, textY);
+              const cy = Math.max(pt.y - 11, chartArea.top + pillH / 2 + 2);
+              drawRoundedPill(pt.x, cy, pt.pillW, pillH, 5, `${pt.color}55`, pt.text, pt.color);
             });
           } else {
-            // En modo líneas, ordenar los puntos verticalmente para desfasar textos cercanos
+            // Ordenar por coordenada Y ascendente (valores más altos arriba)
             points.sort((a, b) => a.y - b.y);
 
+            // Agrupar en clusters verticales cuando los puntos están a menos de 22px entre sí
+            const clusters: Array<typeof points> = [];
             points.forEach((pt) => {
-              const text = isPct ? `${pt.val}%` : Number(pt.val).toLocaleString('es-PE');
-              const closeGroup = points.filter((other) => Math.abs(other.y - pt.y) < 16);
+              const lastCluster = clusters[clusters.length - 1];
+              if (!lastCluster || pt.y - lastCluster[lastCluster.length - 1].y > 22) {
+                clusters.push([pt]);
+              } else {
+                lastCluster.push(pt);
+              }
+            });
 
-              let offsetY = -8;
-              if (closeGroup.length > 1) {
-                // Hay solapamiento vertical con al menos otro punto cercano
-                const rankInGroup = closeGroup.findIndex((p) => p.datasetIndex === pt.datasetIndex);
-                if (rankInGroup === 0) {
-                  offsetY = -9; // El más alto va arriba del punto
-                } else if (rankInGroup === 1) {
-                  offsetY = 18; // El segundo va abajo del punto
+            const pillH = 17;
+            const minGapY = 19;
+            const baseX = chart.scales?.x ? chart.scales.x.getPixelForValue(catIdx) : points[0].x;
+            const spaceLeft = baseX - chartArea.left;
+            const spaceRight = chartArea.right - baseX;
+
+            const placedLabels: Array<{
+              pt: (typeof points)[number];
+              cx: number;
+              cy: number;
+              side: 'center' | 'left' | 'right';
+            }> = [];
+
+            clusters.forEach((cluster) => {
+              if (cluster.length === 1) {
+                const pt = cluster[0];
+                // Colocar encima del punto (o debajo si está pegado al techo)
+                let cy = pt.y - 16;
+                if (cy - pillH / 2 < chartArea.top + 2) {
+                  cy = pt.y + 16;
+                }
+                placedLabels.push({ pt, cx: pt.x, cy, side: 'center' });
+                return;
+              }
+
+              // Cluster con 2+ puntos cercanos: distribuir a izquierda/derecha con líneas guía
+              const canPlaceLeft = spaceLeft >= 58;
+              const canPlaceRight = spaceRight >= 58;
+
+              const leftGroup: typeof cluster = [];
+              const rightGroup: typeof cluster = [];
+
+              cluster.forEach((pt, idx) => {
+                if (canPlaceLeft && canPlaceRight) {
+                  if (idx % 2 === 0) leftGroup.push(pt);
+                  else rightGroup.push(pt);
+                } else if (canPlaceRight) {
+                  rightGroup.push(pt);
                 } else {
-                  offsetY = -23; // El tercero va más arriba para no colisionar
+                  leftGroup.push(pt);
                 }
-              }
+              });
 
-              // Prevención de clipping contra los bordes superior e inferior
-              let textY = pt.y + offsetY;
-              if (chartArea) {
-                if (textY - 10 < chartArea.top) {
-                  textY = pt.y + 18;
-                } else if (textY > chartArea.bottom) {
-                  textY = pt.y - 9;
+              const layoutSideGroup = (group: typeof cluster, side: 'left' | 'right') => {
+                if (group.length === 0) return;
+                const items = group.map((pt) => ({
+                  pt,
+                  cy: pt.y,
+                }));
+
+                // Separación vertical hacia abajo
+                for (let i = 1; i < items.length; i++) {
+                  if (items[i].cy - items[i - 1].cy < minGapY) {
+                    items[i].cy = items[i - 1].cy + minGapY;
+                  }
                 }
-              }
 
-              const textWidth = ctx.measureText(text).width;
+                // Si el último se sale por abajo, desplazar todo el grupo hacia arriba
+                const bottomOverflow = items[items.length - 1].cy + pillH / 2 - (chartArea.bottom - 4);
+                if (bottomOverflow > 0) {
+                  items.forEach((it) => {
+                    it.cy -= bottomOverflow;
+                  });
+                }
 
-              // Fondo blanco de contraste para legibilidad sobre líneas cruzadas
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-              ctx.fillRect(pt.x - textWidth / 2 - 2, textY - 10, textWidth + 4, 12);
+                // Separación vertical hacia arriba si el primero tocó el techo
+                const topOverflow = chartArea.top + 4 - (items[0].cy - pillH / 2);
+                if (topOverflow > 0) {
+                  items.forEach((it) => {
+                    it.cy += topOverflow;
+                  });
+                }
 
-              ctx.fillStyle = pt.color;
-              ctx.textBaseline = 'bottom';
-              ctx.fillText(text, pt.x, textY);
+                items.forEach(({ pt, cy }) => {
+                  const horizontalGap = 14;
+                  const cx =
+                    side === 'left'
+                      ? Math.max(chartArea.left + pt.pillW / 2 + 2, baseX - horizontalGap - pt.pillW / 2)
+                      : Math.min(chartArea.right - pt.pillW / 2 - 2, baseX + horizontalGap + pt.pillW / 2);
+                  placedLabels.push({ pt, cx, cy, side });
+                });
+              };
+
+              layoutSideGroup(leftGroup, 'left');
+              layoutSideGroup(rightGroup, 'right');
+            });
+
+            // Dibujar primero las líneas guía (leader lines) para que queden debajo de las píldoras
+            placedLabels.forEach(({ pt, cx, cy, side }) => {
+              if (side === 'center') return;
+              const anchorX = side === 'left' ? cx + pt.pillW / 2 : cx - pt.pillW / 2;
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(pt.x, pt.y);
+              ctx.lineTo(anchorX, cy);
+              ctx.strokeStyle = pt.color;
+              ctx.globalAlpha = 0.45;
+              ctx.lineWidth = 1;
+              ctx.setLineDash([2, 2]);
+              ctx.stroke();
+              ctx.restore();
+            });
+
+            // Dibujar las píldoras de valores nítidas sin solapamiento
+            placedLabels.forEach(({ pt, cx, cy }) => {
+              drawRoundedPill(cx, cy, pt.pillW, pillH, 5, `${pt.color}66`, pt.text, pt.color);
             });
           }
         }
@@ -1291,530 +1433,709 @@ export const AdminTendenciasTab: React.FC<AdminTendenciasTabProps> = ({
     <div className="space-y-6">
       {/* 1. SECCIÓN PRINCIPAL: TENDENCIA LONGITUDINAL POR ETAPAS */}
       {isEtapaConfigurada ? (
-        <div className="bg-slate-50/60 rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-2xs space-y-6">
-          {/* Cabecera ergonómica del panel con selectores Global / UGEL y Métrica */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200/70">
-            {/* Lado izquierdo: Título y descripción */}
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 flex items-center justify-center text-blue-600 shrink-0 mt-0.5 sm:mt-0 shadow-2xs">
-                <MdTrendingUp className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight">
-                    Tendencia Longitudinal por Etapas · {radarTitle}
-                  </h3>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
-                    {etapasLista.map((e) => e.codigo).join(' ➔ ')}
-                  </span>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          {/* Cabecera Monocromática del Panel */}
+          <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-slate-200/75 bg-gradient-to-r from-[var(--eva-50,#eff6ff)]/75 via-white to-white">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {/* Lado izquierdo: Título y descripción */}
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[var(--eva-50,#eff6ff)] border border-[var(--eva-200,#bfdbfe)] flex items-center justify-center text-[var(--eva-600,#2563eb)] shrink-0 shadow-2xs">
+                  <MdTrendingUp className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Evolución del promedio {selectedUgelId === 'all' ? 'global regional' : `de UGEL ${currentUgelName}`} y distribución de niveles de logro a través de las evaluaciones diagnóstica y progresivas.
-                </p>
-              </div>
-            </div>
-
-            {/* Lado derecho: Selectores de Ámbito / UGEL y Métrica */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              {/* Selector de Ámbito / UGEL */}
-              <div className="flex items-center gap-1.5 bg-white rounded-lg border border-slate-200/90 px-2.5 py-1 text-xs shadow-2xs">
-                <MdLocationOn className="w-4 h-4 text-blue-600 shrink-0" />
-                <label htmlFor="admin-ugel-selector" className="text-[11px] font-bold text-slate-500 shrink-0 mr-1">
-                  Ámbito:
-                </label>
-                <select
-                  id="admin-ugel-selector"
-                  value={selectedUgelId}
-                  disabled={isEspecialistaUgel}
-                  onChange={(e) => {
-                    if (isEspecialistaUgel) return;
-                    const val = e.target.value;
-                    setSelectedUgelId(val === 'all' ? 'all' : Number(val));
-                  }}
-                  className={`bg-transparent font-semibold text-slate-800 border-none focus:outline-none focus:ring-0 text-xs py-0.5 pr-1 ${
-                    isEspecialistaUgel ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'
-                  }`}
-                  aria-label="Seleccionar ámbito de resultados (Global o UGEL específica)"
-                >
-                  {!isEspecialistaUgel && <option value="all">🌐 Toda la Región (Global - DRE Puno)</option>}
-                  <optgroup label={isEspecialistaUgel ? "UGEL Asignada" : "UGELs de la Región Puno"}>
-                    {regiones
-                      .filter((reg) => !isEspecialistaUgel ? true : Number(reg.id) === Number(selectedUgelId))
-                      .map((reg) => (
-                        <option key={reg.id} value={reg.id}>
-                          📍 UGEL {reg.region}
-                        </option>
-                      ))}
-                  </optgroup>
-                </select>
-                {isEspecialistaUgel && (
-                  <span className="ml-1 text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200/50">
-                    Asignada
-                  </span>
-                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                      Tendencia Longitudinal por Etapas · {radarTitle}
+                    </h3>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--eva-100,#dbeafe)] text-[var(--eva-800,#1e40af)] border border-[var(--eva-200,#bfdbfe)]">
+                      {etapasLista.map((e) => e.codigo).join(' → ')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Evolución del promedio{' '}
+                    <span className="font-semibold text-slate-700">
+                      {selectedUgelId === 'all' ? 'global regional' : `de UGEL ${currentUgelName}`}
+                    </span>{' '}
+                    y distribución de niveles de logro a través de las evaluaciones diagnóstica y progresivas.
+                  </p>
+                </div>
               </div>
 
-              {/* Toggle % Porcentaje vs N° Estudiantes para el gráfico de niveles */}
-              <div className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-200/90 text-xs shadow-2xs self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setMetricaNiveles('pct')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                    metricaNiveles === 'pct'
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                  title="Ver evolución en porcentajes (%)"
-                  aria-pressed={metricaNiveles === 'pct'}
-                >
-                  Porcentaje (%)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMetricaNiveles('cant')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                    metricaNiveles === 'cant'
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                  title="Ver evolución en cantidad de estudiantes"
-                  aria-pressed={metricaNiveles === 'cant'}
-                >
-                  N° Alumnos
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Selector interactivo de etapas para comparar / filtrar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200/90 shadow-2xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mr-1 shrink-0">
-                <MdFilterList className="w-4 h-4 text-blue-600" />
-                <span>Etapas a visualizar:</span>
-              </div>
-
-              {etapasLista.map((etapa) => {
-                const isSelected = selectedEtapas.includes(etapa.key);
-                const isOnlyOne = selectedEtapas.length === 1 && isSelected;
-
-                const activeClasses = etapa.palette.pillActive;
-                const inactiveClasses = 'bg-slate-50 text-slate-600 border-slate-200/90 hover:bg-slate-100 hover:text-slate-800';
-
-                return (
-                  <button
-                    key={etapa.key}
-                    type="button"
-                    onClick={() => toggleEtapa(etapa.key)}
-                    disabled={isOnlyOne}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                      isSelected ? activeClasses : inactiveClasses
-                    } ${isOnlyOne ? 'cursor-not-allowed opacity-90' : ''}`}
-                    title={
-                      isOnlyOne
-                        ? 'Debe permanecer al menos 1 etapa seleccionada'
-                        : isSelected
-                        ? `Ocultar ${etapa.label}`
-                        : `Mostrar ${etapa.label}`
-                    }
-                    aria-pressed={isSelected}
+              {/* Lado derecho: Selectores de Ámbito / UGEL y Métrica */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+                {/* Selector de Ámbito / UGEL */}
+                <div className="flex items-center gap-1.5 bg-white rounded-xl border border-slate-200/90 hover:border-[var(--eva-300,#93c5fd)] px-3 h-9 text-xs shadow-2xs transition-colors">
+                  <MdLocationOn className="w-4 h-4 text-[var(--eva-600,#2563eb)] shrink-0" />
+                  <label htmlFor="admin-ugel-selector" className="text-xs font-bold text-slate-500 shrink-0">
+                    Ámbito:
+                  </label>
+                  <select
+                    id="admin-ugel-selector"
+                    value={selectedUgelId}
+                    disabled={isEspecialistaUgel}
+                    onChange={(e) => {
+                      if (isEspecialistaUgel) return;
+                      const val = e.target.value;
+                      setSelectedUgelId(val === 'all' ? 'all' : Number(val));
+                    }}
+                    className={`bg-transparent font-semibold text-slate-800 border-none focus:outline-none focus:ring-0 text-xs py-0.5 pr-1 ${
+                      isEspecialistaUgel ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'
+                    }`}
+                    aria-label="Seleccionar ámbito de resultados (Global o UGEL específica)"
                   >
-                    {isSelected ? (
-                      <MdCheckBox className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <MdCheckBoxOutlineBlank className="w-4 h-4 shrink-0 text-slate-400" />
-                    )}
-                    <span>{etapa.label}</span>
-                    {etapa.isCurrent && (
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                          isSelected
-                            ? 'bg-white/20 text-white'
-                            : 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                        }`}
-                      >
-                        Actual
-                      </span>
-                    )}
+                    {!isEspecialistaUgel && <option value="all">Toda la Región (Global - DRE Puno)</option>}
+                    <optgroup label={isEspecialistaUgel ? 'UGEL Asignada' : 'UGELs de la Región Puno'}>
+                      {regiones
+                        .filter((reg) => (!isEspecialistaUgel ? true : Number(reg.id) === Number(selectedUgelId)))
+                        .map((reg) => (
+                          <option key={reg.id} value={reg.id}>
+                            UGEL {reg.region}
+                          </option>
+                        ))}
+                    </optgroup>
+                  </select>
+                  {isEspecialistaUgel && (
+                    <span className="ml-1 text-[11px] font-bold text-[var(--eva-700,#1d4ed8)] bg-[var(--eva-50,#eff6ff)] px-1.5 py-0.5 rounded-md border border-[var(--eva-200,#bfdbfe)]">
+                      Asignada
+                    </span>
+                  )}
+                </div>
+
+                {/* Toggle % Porcentaje vs N° Estudiantes para el gráfico de niveles */}
+                <div className="inline-flex items-center p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 text-xs self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setMetricaNiveles('pct')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                      metricaNiveles === 'pct'
+                        ? 'bg-[var(--eva-600,#2563eb)] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Ver evolución en porcentajes (%)"
+                    aria-pressed={metricaNiveles === 'pct'}
+                  >
+                    Porcentaje (%)
                   </button>
-                );
-              })}
-            </div>
-
-            {/* Accesos rápidos e indicador de modo */}
-            <div className="flex items-center gap-2 text-xs shrink-0 self-end md:self-auto flex-wrap">
-              <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
-                {selectedEtapas.length === 1
-                  ? '👁️ Vista individual (1 evaluación)'
-                  : selectedEtapas.length === 2
-                  ? '⚖️ Comparativa directa (2 evaluaciones)'
-                  : etapasLista.length === 3 && selectedEtapas.length === 3
-                  ? '📊 Tríada completa (3 evaluaciones)'
-                  : selectedEtapas.length === etapasLista.length
-                  ? `📊 Todas las etapas (${etapasLista.length} evaluaciones)`
-                  : `⚖️ Comparativa (${selectedEtapas.length} de ${etapasLista.length} evaluaciones)`}
-              </span>
-
-              {selectedEtapas.length < etapasLista.length && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedEtapas(etapasLista.map((e) => e.key))}
-                  className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer ml-1"
-                >
-                  Ver todas ({etapasLista.length})
-                </button>
-              )}
-
-              {currentEtapaKey && selectedEtapas.length !== 1 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedEtapas([currentEtapaKey])}
-                  className="text-[11px] font-semibold text-slate-600 hover:text-blue-600 hover:underline cursor-pointer"
-                >
-                  Solo actual
-                </button>
-              )}
+                  <button
+                    type="button"
+                    onClick={() => setMetricaNiveles('cant')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                      metricaNiveles === 'cant'
+                        ? 'bg-[var(--eva-600,#2563eb)] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Ver evolución en cantidad de estudiantes"
+                    aria-pressed={metricaNiveles === 'cant'}
+                  >
+                    N° Alumnos
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Estado de Carga */}
-          {loadingEtapas ? (
-            <div className="flex flex-col items-center justify-center py-12 px-4 bg-white rounded-xl border border-dashed border-slate-200">
-              <RiLoader4Line className="w-8 h-8 text-blue-600 animate-spin mb-2" />
-              <p className="text-xs sm:text-sm font-semibold text-slate-700">
-                Sincronizando consolidados de {etapasLista.map((e) => e.codigo).join(', ')} para {currentUgelName}...
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Procesando datos acumulados a nivel macro...
-              </p>
-            </div>
-          ) : hasAnyEtapaData ? (
-            <>
-              {/* Tarjetas KPI de Resumen por Etapa */}
-              <div
-                className={`grid grid-cols-1 ${
-                  etapasListaVisible.length === 1
-                    ? 'sm:grid-cols-1 max-w-md mx-auto w-full'
-                    : etapasListaVisible.length === 2
-                    ? 'sm:grid-cols-2 max-w-3xl mx-auto w-full'
-                    : etapasListaVisible.length >= 4
-                    ? 'sm:grid-cols-2 lg:grid-cols-4'
-                    : 'sm:grid-cols-3'
-                } gap-3.5`}
-              >
-                {etapasListaVisible.map((item) => {
-                  const badgeBg = item.palette.cardBadge;
-                  const borderHover = item.palette.cardBorderHover;
+          <div className="p-4 sm:p-6 space-y-6 bg-slate-50/40">
+            {/* Barra de selección interactiva de etapas */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-slate-200/80 shadow-2xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mr-1 shrink-0">
+                  <MdFilterList className="w-4 h-4 text-[var(--eva-600,#2563eb)]" />
+                  <span>Etapas:</span>
+                </div>
+
+                {etapasLista.map((etapa) => {
+                  const isSelected = selectedEtapas.includes(etapa.key);
+                  const isOnlyOne = selectedEtapas.length === 1 && isSelected;
+
+                  const activeClasses = etapa.palette.pillActive;
+                  const inactiveClasses =
+                    'bg-slate-50 text-slate-600 border-slate-200/90 hover:bg-slate-100 hover:text-slate-800';
 
                   return (
-                    <div
-                      key={item.key}
-                      className={`bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs transition-all ${borderHover} ${
-                        item.isCurrent ? 'ring-2 ring-blue-500/40' : ''
-                      }`}
+                    <button
+                      key={etapa.key}
+                      type="button"
+                      onClick={() => toggleEtapa(etapa.key)}
+                      disabled={isOnlyOne}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                        isSelected ? activeClasses : inactiveClasses
+                      } ${isOnlyOne ? 'cursor-not-allowed opacity-90' : ''}`}
+                      title={
+                        isOnlyOne
+                          ? 'Debe permanecer al menos 1 etapa seleccionada'
+                          : isSelected
+                          ? `Ocultar ${etapa.label}`
+                          : `Mostrar ${etapa.label}`
+                      }
+                      aria-pressed={isSelected}
                     >
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${badgeBg}`}>
-                          {item.label}
+                      {isSelected ? (
+                        <MdCheckBox className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <MdCheckBoxOutlineBlank className="w-4 h-4 shrink-0 text-slate-400" />
+                      )}
+                      <span>{etapa.label}</span>
+                      {etapa.isCurrent && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--eva-50,#eff6ff)] text-[var(--eva-700,#1d4ed8)] border border-[var(--eva-200,#bfdbfe)]'
+                          }`}
+                        >
+                          Actual
                         </span>
-                        {item.isCurrent && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
-                            <MdCheckCircle className="w-3 h-3" /> Actual
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-2.5 flex items-baseline justify-between">
-                        <div>
-                          <div className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight">
-                            {item.hasData ? `${item.promedio} pts` : '—'}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {item.hasData
-                              ? `${item.totalEstudiantes.toLocaleString('es-PE')} estudiantes`
-                              : 'Sin registros'}
-                          </div>
-                        </div>
-
-                        {item.hasData && (
-                          <div className="text-right">
-                            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 inline-block">
-                              {item.pctSatisfactorio}% Sat.
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                      )}
+                    </button>
                   );
                 })}
               </div>
 
-              {/* Fila 1: Promedio (Barra a la izquierda, Línea a la derecha) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Gráfico 1: Barras de Promedio EDI, EP1, EP2 */}
-                <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
-                  <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2.5 h-4 bg-blue-600 rounded-xs" />
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-800">
-                        Promedio {selectedUgelId === 'all' ? 'Global' : 'UGEL'} por Etapa (Barras)
-                      </h4>
-                    </div>
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      Escala 0 a {maxScorePromedio} pts
-                    </span>
-                  </div>
-                  <div className="h-[250px] sm:h-[270px]">
-                    <Bar
-                      key={`bar-promedio-${selectedEtapas.join('-')}`}
-                      data={chartDataBarrasEtapas}
-                      options={chartOptionsBarras}
-                      plugins={[dataLabelsPromedioPlugin]}
-                    />
-                  </div>
-                </div>
+              {/* Accesos rápidos e indicador de modo */}
+              <div className="flex items-center gap-2 text-xs shrink-0 self-end md:self-auto flex-wrap">
+                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200/60">
+                  {selectedEtapas.length === 1
+                    ? 'Vista individual (1 etapa)'
+                    : selectedEtapas.length === 2
+                    ? 'Comparativa directa (2 etapas)'
+                    : selectedEtapas.length === etapasLista.length
+                    ? `Todas las etapas (${etapasLista.length})`
+                    : `Comparativa (${selectedEtapas.length} de ${etapasLista.length})`}
+                </span>
 
-                {/* Gráfico 2: Línea de Evolución de Promedio EDI -> EP1 -> EP2 */}
-                <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
-                  <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2.5 h-4 bg-emerald-600 rounded-xs" />
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-800">
-                        Curva de Evolución del Promedio (Línea)
-                      </h4>
-                    </div>
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      Escala 0 a {maxScorePromedio} pts
-                    </span>
-                  </div>
-                  <div className="h-[250px] sm:h-[270px]">
-                    <Line
-                      key={`line-promedio-${selectedEtapas.join('-')}`}
-                      data={chartDataLinealEtapas}
-                      options={chartOptionsLineal}
-                      plugins={[dataLabelsPromedioPlugin]}
-                    />
-                  </div>
-                </div>
+                {selectedEtapas.length < etapasLista.length && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEtapas(etapasLista.map((e) => e.key))}
+                    className="text-xs font-bold text-[var(--eva-600,#2563eb)] hover:text-[var(--eva-700,#1d4ed8)] hover:underline cursor-pointer ml-1"
+                  >
+                    Ver todas ({etapasLista.length})
+                  </button>
+                )}
+
+                {currentEtapaKey && selectedEtapas.length !== 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEtapas([currentEtapaKey])}
+                    className="text-xs font-semibold text-slate-600 hover:text-[var(--eva-600,#2563eb)] hover:underline cursor-pointer"
+                  >
+                    Solo actual
+                  </button>
+                )}
               </div>
-
-              {/* Fila 2: Tendencia Longitudinal de Niveles de Logro (Niveles en el Eje X) */}
-              <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-4 bg-indigo-600 rounded-xs" />
-                    <h4 className="text-xs sm:text-sm font-bold text-slate-800">
-                      Tendencia de Rendimiento por Niveles ({metricaNiveles === 'pct' ? 'Porcentaje %' : 'N° Alumnos'})
-                    </h4>
-                  </div>
-
-                  {/* Controles switcheables: [Líneas/Barras] [Auto Zoom] [Δ Deltas] */}
-                  <div className="flex items-center gap-2 flex-wrap self-end lg:self-auto">
-                    {/* 1. Toggle Líneas / Barras Agrupadas */}
-                    <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-xs border border-slate-200/80">
-                      <button
-                        type="button"
-                        onClick={() => setTipoGraficoNiveles('line')}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                          tipoGraficoNiveles === 'line'
-                            ? 'bg-white text-blue-700 shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                        title="Ver evolución como gráfico de líneas"
-                        aria-pressed={tipoGraficoNiveles === 'line'}
-                      >
-                        <MdShowChart className="w-3.5 h-3.5" />
-                        <span>Líneas</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTipoGraficoNiveles('bar')}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                          tipoGraficoNiveles === 'bar'
-                            ? 'bg-white text-blue-700 shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                        title="Ver comparación directa como barras agrupadas (evita solapamiento)"
-                        aria-pressed={tipoGraficoNiveles === 'bar'}
-                      >
-                        <MdBarChart className="w-3.5 h-3.5" />
-                        <span>Barras</span>
-                      </button>
-                    </div>
-
-                    {/* 2. Toggle Auto Zoom / Escala Dinámica */}
-                    <button
-                      type="button"
-                      onClick={() => setEscalaDinamicaNiveles((prev) => !prev)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                        escalaDinamicaNiveles
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-300 shadow-2xs'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
-                      }`}
-                      title={
-                        escalaDinamicaNiveles
-                          ? 'Escala optimizada / zoom activa (clic para volver a 0-100%)'
-                          : 'Activar zoom vertical para amplificar diferencias mínimas'
-                      }
-                      aria-pressed={escalaDinamicaNiveles}
-                    >
-                      <MdZoomIn className="w-3.5 h-3.5" />
-                      <span>{escalaDinamicaNiveles ? 'Zoom Activo' : 'Auto Zoom'}</span>
-                    </button>
-
-                    {/* 3. Toggle Deltas / Diferencias en Tooltip */}
-                    <button
-                      type="button"
-                      onClick={() => setMostrarDeltasTooltip((prev) => !prev)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                        mostrarDeltasTooltip
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
-                      }`}
-                      title={
-                        mostrarDeltasTooltip
-                          ? 'Diferencias (Δ) calculadas en tooltip activas (clic para desactivar)'
-                          : 'Activar cálculo de diferencias (Δ) en tooltip'
-                      }
-                      aria-pressed={mostrarDeltasTooltip}
-                    >
-                      <MdCompareArrows className="w-3.5 h-3.5" />
-                      <span>{mostrarDeltasTooltip ? 'Δ Deltas On' : 'Δ Deltas Off'}</span>
-                    </button>
-
-                    {/* 4. Toggle Valores Permanentes en Puntos y Barras */}
-                    <button
-                      type="button"
-                      onClick={() => setMostrarEtiquetasValores((prev) => !prev)}
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                        mostrarEtiquetasValores
-                          ? 'bg-purple-50 text-purple-700 border-purple-300 shadow-2xs'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
-                      }`}
-                      title={
-                        mostrarEtiquetasValores
-                          ? 'Etiquetas de valores visibles en puntos y barras (clic para ocultar)'
-                          : 'Mostrar valores directamente en cada punto y barra'
-                      }
-                      aria-pressed={mostrarEtiquetasValores}
-                    >
-                      <MdOutlineLabel className="w-3.5 h-3.5" />
-                      <span>{mostrarEtiquetasValores ? 'Valores On' : 'Valores Off'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sub-cabecera con leyenda de etapas y estado de escala */}
-                <div className="flex items-center justify-between pb-2 mb-2 text-[11px] text-slate-500">
-                  <div className="flex items-center gap-3 flex-wrap font-semibold">
-                    {etapasListaVisible.map((etapa) => {
-                      let dotColor = 'text-blue-600';
-                      if (etapa.key === 'ep1') dotColor = 'text-amber-600';
-                      else if (etapa.key === 'ep2') dotColor = 'text-emerald-600';
-                      return (
-                        <span key={etapa.key} className={`inline-flex items-center gap-1 ${dotColor} font-bold`}>
-                          ● {etapa.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  {escalaDinamicaNiveles && (
-                    <span className="text-[10px] font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
-                      Escala amplificada a max {yMaxNiveles}{metricaNiveles === 'pct' ? '%' : ' pts'}
-                    </span>
-                  )}
-                </div>
-
-                <div className="h-[280px] sm:h-[310px]">
-                  {tipoGraficoNiveles === 'bar' ? (
-                    <Bar
-                      key={`bar-niveles-${escalaDinamicaNiveles ? yMaxNiveles : '100'}-${mostrarEtiquetasValores ? 'labels' : 'nolabels'}-${metricaNiveles}-${selectedEtapas.join('-')}`}
-                      data={chartDataNivelesEtapas}
-                      options={chartOptionsNiveles}
-                      plugins={[dataLabelsNivelesPlugin]}
-                    />
-                  ) : (
-                    <Line
-                      key={`line-niveles-${escalaDinamicaNiveles ? yMaxNiveles : '100'}-${mostrarEtiquetasValores ? 'labels' : 'nolabels'}-${metricaNiveles}-${selectedEtapas.join('-')}`}
-                      data={chartDataNivelesEtapas}
-                      options={chartOptionsNiveles}
-                      plugins={[dataLabelsNivelesPlugin]}
-                    />
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center gap-3 p-4 bg-white rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs sm:text-sm">
-              <MdInfoOutline className="w-5 h-5 text-blue-500 shrink-0" />
-              <span>
-                Aún no se cuenta con registros de evaluaciones {selectedEtapas.map((k) => k.toUpperCase()).join(', ')} aplicadas para generar la curva longitudinal de {radarTitle} en {currentUgelName}. Los datos se actualizarán automáticamente conforme los directores rindan las pruebas.
-              </span>
             </div>
-          )}
+
+            {/* Estado de Carga: Skeleton estructurado */}
+            {loadingEtapas ? (
+              <div className="space-y-5 animate-pulse" role="status" aria-label="Cargando tendencias históricas">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+                      <div className="flex justify-between items-center">
+                        <div className="h-5 w-24 rounded-md bg-[var(--eva-100,#dbeafe)]/70" />
+                        <div className="h-4 w-14 rounded-full bg-slate-100" />
+                      </div>
+                      <div className="h-8 w-28 rounded-lg bg-slate-200/80" />
+                      <div className="h-2 w-full rounded-full bg-slate-100" />
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 h-[320px] flex flex-col justify-between">
+                    <div className="h-5 w-52 rounded-md bg-slate-200/70" />
+                    <div className="h-[220px] w-full rounded-xl bg-slate-100/80" />
+                  </div>
+                  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 h-[320px] flex flex-col justify-between">
+                    <div className="h-5 w-52 rounded-md bg-slate-200/70" />
+                    <div className="h-[220px] w-full rounded-xl bg-slate-100/80" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
+                  <RiLoader4Line className="w-4 h-4 text-[var(--eva-600,#2563eb)] animate-spin" />
+                  <span>
+                    Sincronizando consolidados de {etapasLista.map((e) => e.codigo).join(', ')} para {currentUgelName}...
+                  </span>
+                </div>
+              </div>
+            ) : hasAnyEtapaData ? (
+              <>
+                {/* Tarjetas KPI de Resumen por Etapa */}
+                <div
+                  className={`grid grid-cols-1 ${
+                    etapasListaVisible.length === 1
+                      ? 'sm:grid-cols-1 max-w-md mx-auto w-full'
+                      : etapasListaVisible.length === 2
+                      ? 'sm:grid-cols-2 max-w-3xl mx-auto w-full'
+                      : etapasListaVisible.length >= 4
+                      ? 'sm:grid-cols-2 lg:grid-cols-4'
+                      : 'sm:grid-cols-3'
+                  } gap-4`}
+                >
+                  {etapasListaVisible.map((item, idx) => {
+                    const badgeBg = item.palette.cardBadge;
+                    const borderHover = item.palette.cardBorderHover;
+                    const prevWithData = idx > 0
+                      ? [...etapasListaVisible.slice(0, idx)].reverse().find((e) => e.hasData)
+                      : undefined;
+                    const deltaPromedio =
+                      item.hasData && prevWithData
+                        ? Number((item.promedio - prevWithData.promedio).toFixed(2))
+                        : null;
+
+                    return (
+                      <div
+                        key={item.key}
+                        className={`bg-white rounded-2xl border p-4 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 ${borderHover} ${
+                          item.isCurrent
+                            ? 'border-[var(--eva-400,#60a5fa)] ring-2 ring-[var(--eva-500,#3b82f6)]/20'
+                            : 'border-slate-200/85'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                          <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold border ${badgeBg}`}>
+                            {item.label}
+                          </span>
+                          {item.isCurrent && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-[var(--eva-600,#2563eb)] px-2 py-0.5 rounded-full">
+                              <MdCheckCircle className="w-3 h-3" /> Actual
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-3 flex items-end justify-between gap-2">
+                          <div>
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight tabular-nums">
+                                {item.hasData ? item.promedio : '—'}
+                              </span>
+                              {item.hasData && (
+                                <span className="text-xs font-bold text-slate-400">
+                                  / {maxScorePromedio} pts
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-1 font-medium">
+                              {item.hasData
+                                ? `${item.totalEstudiantes.toLocaleString('es-PE')} estudiantes evaluados`
+                                : 'Sin registros aún'}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            {deltaPromedio !== null && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  deltaPromedio > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : deltaPromedio < 0
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                }`}
+                                title={`Variación respecto a ${prevWithData?.label}`}
+                              >
+                                {deltaPromedio > 0 ? `▲ +${deltaPromedio}` : deltaPromedio < 0 ? `▼ ${deltaPromedio}` : '= 0'} pts
+                              </span>
+                            )}
+                            {item.hasData && (
+                              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/70">
+                                {item.pctSatisfactorio}% Sat.
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Mini barra de distribución de niveles */}
+                        {item.hasData && (
+                          <div className="mt-3 pt-2.5 border-t border-slate-100">
+                            <div
+                              className="w-full h-2 rounded-full overflow-hidden bg-slate-100 flex"
+                              title={`Satisfactorio: ${item.pctSatisfactorio}% · En Proceso: ${item.pctProceso}% · En Inicio: ${item.pctInicio}% · Previo: ${item.pctPrevio}%`}
+                            >
+                              {item.pctSatisfactorio > 0 && (
+                                <div
+                                  className="h-full bg-[#92b850]"
+                                  style={{ width: `${item.pctSatisfactorio}%` }}
+                                />
+                              )}
+                              {item.pctProceso > 0 && (
+                                <div
+                                  className="h-full bg-[#f79440]"
+                                  style={{ width: `${item.pctProceso}%` }}
+                                />
+                              )}
+                              {item.pctInicio > 0 && (
+                                <div
+                                  className="h-full bg-[#a24b47]"
+                                  style={{ width: `${item.pctInicio}%` }}
+                                />
+                              )}
+                              {item.pctPrevio > 0 && (
+                                <div
+                                  className="h-full bg-[#a6a6a6]"
+                                  style={{ width: `${item.pctPrevio}%` }}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Fila 1: Promedio (Barra a la izquierda, Línea a la derecha) */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {/* Gráfico 1: Barras de Promedio EDI, EP1, EP2 */}
+                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col">
+                    <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 bg-gradient-to-r from-[var(--eva-50,#eff6ff)]/50 via-white to-white flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-[var(--eva-50,#eff6ff)] border border-[var(--eva-200,#bfdbfe)] text-[var(--eva-600,#2563eb)] flex items-center justify-center shrink-0">
+                          <MdBarChart className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-sm font-bold text-slate-800 truncate">
+                          Promedio {selectedUgelId === 'all' ? 'Global' : 'UGEL'} por Etapa
+                        </h4>
+                      </div>
+                      <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full shrink-0">
+                        0 a {maxScorePromedio} pts
+                      </span>
+                    </div>
+                    <div className="p-4 sm:p-5 h-[265px] sm:h-[285px]">
+                      <Bar
+                        key={`bar-promedio-${selectedEtapas.join('-')}`}
+                        data={chartDataBarrasEtapas}
+                        options={chartOptionsBarras}
+                        plugins={[dataLabelsPromedioPlugin]}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Gráfico 2: Línea de Evolución de Promedio EDI -> EP1 -> EP2 */}
+                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col">
+                    <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 bg-gradient-to-r from-[var(--eva-50,#eff6ff)]/50 via-white to-white flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-[var(--eva-50,#eff6ff)] border border-[var(--eva-200,#bfdbfe)] text-[var(--eva-600,#2563eb)] flex items-center justify-center shrink-0">
+                          <MdShowChart className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-sm font-bold text-slate-800 truncate">
+                          Curva de Evolución del Promedio
+                        </h4>
+                      </div>
+                      <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full shrink-0">
+                        0 a {maxScorePromedio} pts
+                      </span>
+                    </div>
+                    <div className="p-4 sm:p-5 h-[265px] sm:h-[285px]">
+                      <Line
+                        key={`line-promedio-${selectedEtapas.join('-')}`}
+                        data={chartDataLinealEtapas}
+                        options={chartOptionsLineal}
+                        plugins={[dataLabelsPromedioPlugin]}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Fila 2: Tendencia Longitudinal de Niveles de Logro (Niveles en el Eje X) */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+                  <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 bg-gradient-to-r from-[var(--eva-50,#eff6ff)]/50 via-white to-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-[var(--eva-50,#eff6ff)] border border-[var(--eva-200,#bfdbfe)] text-[var(--eva-600,#2563eb)] flex items-center justify-center shrink-0">
+                        <MdTrendingUp className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-bold text-slate-800 truncate">
+                          Tendencia de Rendimiento por Niveles ({metricaNiveles === 'pct' ? 'Porcentaje %' : 'N° Alumnos'})
+                        </h4>
+                        <p className="text-xs text-slate-500">
+                          Comparación de distribución en los 4 niveles de logro
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Controles switcheables: [Líneas/Barras] [Auto Zoom] [Δ Deltas] [Valores] */}
+                    <div className="flex items-center gap-2 flex-wrap self-end lg:self-auto">
+                      {/* 1. Toggle Líneas / Barras Agrupadas */}
+                      <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl text-xs border border-slate-200/80">
+                        <button
+                          type="button"
+                          onClick={() => setTipoGraficoNiveles('line')}
+                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                            tipoGraficoNiveles === 'line'
+                              ? 'bg-[var(--eva-600,#2563eb)] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                          title="Ver evolución como gráfico de líneas"
+                          aria-pressed={tipoGraficoNiveles === 'line'}
+                        >
+                          <MdShowChart className="w-3.5 h-3.5" />
+                          <span>Líneas</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTipoGraficoNiveles('bar')}
+                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                            tipoGraficoNiveles === 'bar'
+                              ? 'bg-[var(--eva-600,#2563eb)] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                          title="Ver comparación directa como barras agrupadas (evita solapamiento)"
+                          aria-pressed={tipoGraficoNiveles === 'bar'}
+                        >
+                          <MdBarChart className="w-3.5 h-3.5" />
+                          <span>Barras</span>
+                        </button>
+                      </div>
+
+                      {/* 2. Toggle Auto Zoom / Escala Dinámica */}
+                      <button
+                        type="button"
+                        onClick={() => setEscalaDinamicaNiveles((prev) => !prev)}
+                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          escalaDinamicaNiveles
+                            ? 'bg-[var(--eva-50,#eff6ff)] text-[var(--eva-700,#1d4ed8)] border-[var(--eva-300,#93c5fd)] shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
+                        }`}
+                        title={
+                          escalaDinamicaNiveles
+                            ? 'Escala optimizada / zoom activa (clic para volver a 0-100%)'
+                            : 'Activar zoom vertical para amplificar diferencias mínimas'
+                        }
+                        aria-pressed={escalaDinamicaNiveles}
+                      >
+                        <MdZoomIn className="w-3.5 h-3.5" />
+                        <span>{escalaDinamicaNiveles ? 'Zoom Activo' : 'Auto Zoom'}</span>
+                      </button>
+
+                      {/* 3. Toggle Deltas / Diferencias en Tooltip */}
+                      <button
+                        type="button"
+                        onClick={() => setMostrarDeltasTooltip((prev) => !prev)}
+                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          mostrarDeltasTooltip
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
+                        }`}
+                        title={
+                          mostrarDeltasTooltip
+                            ? 'Diferencias (Δ) calculadas en tooltip activas (clic para desactivar)'
+                            : 'Activar cálculo de diferencias (Δ) en tooltip'
+                        }
+                        aria-pressed={mostrarDeltasTooltip}
+                      >
+                        <MdCompareArrows className="w-3.5 h-3.5" />
+                        <span>{mostrarDeltasTooltip ? 'Δ Deltas On' : 'Δ Deltas Off'}</span>
+                      </button>
+
+                      {/* 4. Toggle Valores Permanentes en Puntos y Barras */}
+                      <button
+                        type="button"
+                        onClick={() => setMostrarEtiquetasValores((prev) => !prev)}
+                        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                          mostrarEtiquetasValores
+                            ? 'bg-[var(--eva-50,#eff6ff)] text-[var(--eva-700,#1d4ed8)] border-[var(--eva-300,#93c5fd)] shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-800'
+                        }`}
+                        title={
+                          mostrarEtiquetasValores
+                            ? 'Etiquetas de valores visibles en puntos y barras (clic para ocultar)'
+                            : 'Mostrar valores directamente en cada punto y barra'
+                        }
+                        aria-pressed={mostrarEtiquetasValores}
+                      >
+                        <MdOutlineLabel className="w-3.5 h-3.5" />
+                        <span>{mostrarEtiquetasValores ? 'Valores On' : 'Valores Off'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5">
+                    {/* Sub-cabecera con leyenda de etapas y estado de escala */}
+                    <div className="flex items-center justify-between flex-wrap gap-2 pb-3 mb-2 text-xs text-slate-500">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {etapasListaVisible.map((etapa) => {
+                          return (
+                            <span
+                              key={etapa.key}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: etapa.palette.lineBorder }}
+                              />
+                              {etapa.label}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      {escalaDinamicaNiveles && (
+                        <span className="text-xs font-semibold text-[var(--eva-700,#1d4ed8)] bg-[var(--eva-50,#eff6ff)] px-2.5 py-1 rounded-full border border-[var(--eva-200,#bfdbfe)]">
+                          Escala amplificada hasta {yMaxNiveles}
+                          {metricaNiveles === 'pct' ? '%' : ' alumnos'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="h-[320px] sm:h-[360px]">
+                      {tipoGraficoNiveles === 'bar' ? (
+                        <Bar
+                          key={`bar-niveles-${escalaDinamicaNiveles ? yMaxNiveles : '100'}-${mostrarEtiquetasValores ? 'labels' : 'nolabels'}-${metricaNiveles}-${selectedEtapas.join('-')}`}
+                          data={chartDataNivelesEtapas}
+                          options={chartOptionsNiveles}
+                          plugins={[dataLabelsNivelesPlugin]}
+                        />
+                      ) : (
+                        <Line
+                          key={`line-niveles-${escalaDinamicaNiveles ? yMaxNiveles : '100'}-${mostrarEtiquetasValores ? 'labels' : 'nolabels'}-${metricaNiveles}-${selectedEtapas.join('-')}`}
+                          data={chartDataNivelesEtapas}
+                          options={chartOptionsNiveles}
+                          plugins={[dataLabelsNivelesPlugin]}
+                        />
+                      )}
+                    </div>
+
+                    {/* Tabla compacta de referencia exacta por etapa y nivel */}
+                    <div className="mt-4 pt-4 border-t border-slate-100 overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[var(--eva-50,#eff6ff)]/70 border-b border-[var(--eva-200,#bfdbfe)]/70 text-slate-600">
+                            <th className="py-2 pl-3 pr-2 font-bold uppercase tracking-wider">Etapa</th>
+                            <th className="py-2 px-2 font-bold uppercase tracking-wider text-right">Previo al Inicio</th>
+                            <th className="py-2 px-2 font-bold uppercase tracking-wider text-right">En Inicio</th>
+                            <th className="py-2 px-2 font-bold uppercase tracking-wider text-right">En Proceso</th>
+                            <th className="py-2 pl-2 pr-3 font-bold uppercase tracking-wider text-right">Satisfactorio</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {etapasListaVisible.map((etapa) => {
+                            const isPct = metricaNiveles === 'pct';
+                            const fmt = (pct: number, cant: number) =>
+                              !etapa.hasData
+                                ? '—'
+                                : isPct
+                                ? `${pct}%`
+                                : cant.toLocaleString('es-PE');
+
+                            return (
+                              <tr
+                                key={etapa.key}
+                                className={etapa.isCurrent ? 'bg-[var(--eva-50,#eff6ff)]/45 font-semibold' : 'bg-white'}
+                              >
+                                <td className="py-2 pl-3 pr-2 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-2 font-bold text-slate-800">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: etapa.palette.lineBorder }}
+                                    />
+                                    <span>{etapa.label}</span>
+                                    {etapa.isCurrent && (
+                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--eva-600,#2563eb)] text-white leading-none">
+                                        Actual
+                                      </span>
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-2 text-right tabular-nums text-slate-600">
+                                  {fmt(etapa.pctPrevio, etapa.previo)}
+                                </td>
+                                <td className="py-2 px-2 text-right tabular-nums text-slate-600">
+                                  {fmt(etapa.pctInicio, etapa.inicio)}
+                                </td>
+                                <td className="py-2 px-2 text-right tabular-nums text-slate-700 font-medium">
+                                  {fmt(etapa.pctProceso, etapa.proceso)}
+                                </td>
+                                <td className="py-2 pl-2 pr-3 text-right tabular-nums font-bold text-emerald-700">
+                                  {fmt(etapa.pctSatisfactorio, etapa.satisfactorio)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center gap-3 p-5 bg-white rounded-2xl border border-dashed border-slate-200 text-slate-600 text-xs sm:text-sm">
+                <span className="w-9 h-9 rounded-xl bg-[var(--eva-50,#eff6ff)] text-[var(--eva-600,#2563eb)] flex items-center justify-center shrink-0">
+                  <MdInfoOutline className="w-5 h-5" />
+                </span>
+                <span className="leading-relaxed">
+                  Aún no se cuenta con registros de evaluaciones{' '}
+                  <strong>{selectedEtapas.map((k) => k.toUpperCase()).join(', ')}</strong> aplicadas para generar la curva longitudinal de{' '}
+                  <strong>{radarTitle}</strong> en <strong>{currentUgelName}</strong>. Los datos se actualizarán automáticamente conforme los directores rindan las pruebas.
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         /* Estado si la evaluación no está vinculada a una tríada en la matriz */
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-slate-200/85 p-5 shadow-2xs">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
               <MdInfoOutline className="w-5 h-5" />
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-800">
                 Evaluación fuera del flujo longitudinal de etapas
               </h4>
-              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                Esta evaluación {(evaluacion?.nombre || '').toUpperCase()} no se encuentra mapeada en la tríada longitudinal (EDI, EP1, EP2) de la matriz curricular para su grado. Puedes utilizar el comparador libre a continuación para analizar su evolución histórica respecto a otras evaluaciones.
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Esta evaluación{' '}
+                <strong className="text-slate-700">{(evaluacion?.nombre || '').toUpperCase()}</strong> no se encuentra mapeada en la tríada longitudinal (EDI, EP1, EP2) de la matriz curricular para su grado. Puedes utilizar el comparador libre a continuación para analizar su evolución histórica respecto a otras evaluaciones.
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* 2. ACORDEÓN COMPLEMENTARIO: COMPARADOR HISTÓRICO LIBRE */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setMostrarComparadorLibre((prev) => !prev)}
-          className="w-full flex items-center justify-between p-4 sm:p-5 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-          aria-expanded={mostrarComparadorLibre}
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-200/60 flex items-center justify-center shrink-0">
-              <MdCompareArrows className="w-4 h-4" />
+      {/* 2. ACORDEÓN COMPLEMENTARIO: COMPARADOR HISTÓRICO LIBRE (solo admin / regional) */}
+      {!isEspecialistaUgel && (
+        <div className="bg-white rounded-2xl border border-slate-200/85 shadow-2xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMostrarComparadorLibre((prev) => !prev)}
+            className="w-full flex items-center justify-between p-4 sm:p-5 text-left hover:bg-[var(--eva-50,#eff6ff)]/40 transition-colors cursor-pointer"
+            aria-expanded={mostrarComparadorLibre}
+            aria-controls="comparador-historico-adhoc-panel"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--eva-50,#eff6ff)] text-[var(--eva-600,#2563eb)] border border-[var(--eva-200,#bfdbfe)] flex items-center justify-center shrink-0">
+                <MdCompareArrows className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-sm font-bold text-slate-800">
+                  Comparador Histórico Ad-Hoc
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  Compara libremente los resultados de esta evaluación con cualquier otra prueba registrada en el sistema.
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs sm:text-sm font-bold text-slate-800">
-                Comparador Histórico Ad-Hoc
-              </h4>
-              <p className="text-[11px] text-slate-500">
-                Compara libremente los resultados de esta evaluación con cualquier otra prueba registrada en el sistema.
-              </p>
+
+            <div className="flex items-center gap-2 shrink-0 ml-3">
+              <span className="inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold text-[var(--eva-700,#1d4ed8)] bg-[var(--eva-50,#eff6ff)] border border-[var(--eva-200,#bfdbfe)]">
+                {mostrarComparadorLibre ? 'Ocultar comparador' : 'Abrir comparador'}
+              </span>
+              <MdKeyboardArrowDown
+                className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${
+                  mostrarComparadorLibre ? 'rotate-180' : ''
+                }`}
+              />
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-blue-600">
-              {mostrarComparadorLibre ? 'Ocultar comparador' : 'Abrir comparador'}
-            </span>
-            <MdKeyboardArrowDown
-              className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${
-                mostrarComparadorLibre ? 'rotate-180' : ''
-              }`}
-            />
-          </div>
-        </button>
-
-        {mostrarComparadorLibre && evaluacion?.id && (
-          <div className="p-4 sm:p-5 pt-0 border-t border-slate-100">
-            <AcordeonGraficosTendencia
-              idEvaluacion={evaluacion.id}
-              isDirectView={isDirectView}
-            />
-          </div>
-        )}
-      </div>
+          {mostrarComparadorLibre && evaluacion?.id && (
+            <div id="comparador-historico-adhoc-panel" className="p-4 sm:p-5 pt-3 border-t border-slate-100">
+              <AcordeonGraficosTendencia
+                idEvaluacion={evaluacion.id}
+                isDirectView={isDirectView}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

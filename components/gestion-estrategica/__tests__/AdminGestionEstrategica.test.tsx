@@ -81,11 +81,19 @@ jest.mock('next/link', () => ({
 }));
 
 jest.mock('@/components/gestion-estrategica/DirectorMatrizFoda', () => ({
-  DirectorMatrizFoda: () => <div data-testid="director-matriz-foda-mock" />,
+  DirectorMatrizFoda: (props: any) => (
+    <div
+      data-testid="director-matriz-foda-mock"
+      data-can-customize-ui={String(Boolean(props?.canCustomizeUi))}
+    />
+  ),
 }));
+
+let mockCurrentUserData: any = { rol: 4, perfil: { rol: 4 } };
 
 jest.mock('@/features/context/GlolbalContext', () => ({
   useGlobalContext: () => ({
+    currentUserData: mockCurrentUserData,
     categorias: [
       { id: 1, categoria: 'Lee' },
       { id: 2, categoria: 'Resuelve problemas' },
@@ -120,6 +128,7 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     jest.clearAllMocks();
     window.localStorage.clear();
     Element.prototype.scrollIntoView = jest.fn();
+    mockCurrentUserData = { rol: 4, perfil: { rol: 4 } };
     mockVisibles = ['default'];
     mockVisiblesEspecialista = ['default'];
     mockVisiblesDocente = ['default'];
@@ -422,5 +431,20 @@ describe('AdminGestionEstrategica - Campañas Visibles en Matriz FODA', () => {
     expect(
       screen.queryByRole('switch', { name: /acción\/actividades\/cronograma:/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('oculta ambas pestañas de DREP para Especialista Regional (rol 5) y muestra solo la vista directa de Gestión Estratégica', () => {
+    mockCurrentUserData = { rol: 5, perfil: { rol: 5 } };
+    render(<AdminGestionEstrategica />);
+
+    expect(
+      screen.queryByRole('tab', { name: /matriz estratégica regional \(drep\)/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('tab', { name: /configuración de campañas e indicadores/i })
+    ).not.toBeInTheDocument();
+    const matrizMock = screen.getByTestId('director-matriz-foda-mock');
+    expect(matrizMock).toBeInTheDocument();
+    expect(matrizMock).toHaveAttribute('data-can-customize-ui', 'false');
   });
 });

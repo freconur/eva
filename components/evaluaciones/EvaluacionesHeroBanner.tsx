@@ -107,6 +107,17 @@ export interface EvaluacionesHeroBannerProps {
     targetRouteKey: EvaluacionesBannerRouteKey,
     nextPaletteId: EvaluacionesPaletteId
   ) => Promise<void> | void;
+  /** Opciones personalizadas de destino para el selector de paleta (ej. Directores / Docentes) */
+  paletteRoleOptions?: Array<{ key: string; label: string }>;
+  /** Clave de destino seleccionada por defecto en el selector personalizado */
+  defaultPaletteRoleKey?: string;
+  /** Mapa de paletas por clave de destino personalizada */
+  customRolePalettes?: Record<string, EvaluacionesPaletteId>;
+  /** Callback para cambiar la paleta de una clave de destino personalizada */
+  onCustomRolePaletteChange?: (
+    targetKey: string,
+    nextPalette: EvaluacionesPaletteId
+  ) => Promise<void> | void;
   /** Estado de guardado de la paleta en Firestore */
   isSavingPalette?: boolean;
   /** Badge temático opcional sobre el título en la vista expandida (ej: "Panel de Monitoreo") */
@@ -221,6 +232,10 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
   onPaletteChange,
   rolePalettes,
   onRolePaletteChange,
+  paletteRoleOptions,
+  defaultPaletteRoleKey,
+  customRolePalettes,
+  onCustomRolePaletteChange,
   isSavingPalette = false,
   badgeTema,
   colegio,
@@ -509,22 +524,31 @@ export const EvaluacionesHeroBanner: React.FC<EvaluacionesHeroBannerProps> = ({
         )}
 
         {/* Selector de Paleta Cromática (11 tonos × 11 tonalidades 50–950) */}
-        {(onPaletteChange || onRolePaletteChange) && (
+        {(onPaletteChange || onRolePaletteChange || onCustomRolePaletteChange) && (
           <BannerPaletteControl
             paletteId={paletteId}
             onPaletteChange={onPaletteChange}
             roleOptions={
-              rolePalettes && onRolePaletteChange
+              paletteRoleOptions && onCustomRolePaletteChange
+                ? paletteRoleOptions
+                : rolePalettes && onRolePaletteChange
                 ? EVALUACIONES_BANNER_ROUTE_KEYS.map((key) => ({
                     key,
                     label: EVALUACIONES_BANNER_ROLE_LABELS[key],
                   }))
                 : undefined
             }
-            defaultRoleKey="admin"
-            rolePalettes={rolePalettes}
+            defaultRoleKey={defaultPaletteRoleKey || 'admin'}
+            rolePalettes={
+              paletteRoleOptions && customRolePalettes
+                ? customRolePalettes
+                : rolePalettes
+            }
             onRolePaletteChange={
-              onRolePaletteChange
+              onCustomRolePaletteChange
+                ? (targetKey, nextPalette) =>
+                    onCustomRolePaletteChange(targetKey, nextPalette)
+                : onRolePaletteChange
                 ? (targetKey, nextPalette) =>
                     onRolePaletteChange(
                       targetKey as EvaluacionesBannerRouteKey,

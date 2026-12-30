@@ -1,73 +1,84 @@
 .tableSection {
-    background: #ffffff;
-    border-radius: 12px;
-    padding: 2rem;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-    margin: 2rem 0;
-    border: 1px solid #f1f5f9;
-    overflow-x: auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
 }
 
-.sectionTitle {
-    font-family: 'Inter', sans-serif;
-    font-size: 1.25rem;
-    font-weight: 600;
-    color: #1e293b;
-    margin-bottom: 2rem;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+.tableWrapper {
+    width: 100%;
+    background: #ffffff;
+    border-radius: 1.25rem;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.05);
+    border: 1px solid rgba(var(--eva-200-rgb, 226, 232, 240), 0.85);
+    overflow-x: auto;
 }
 
 .table {
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    margin: 1.5rem 0;
+    background: #ffffff;
+}
+
+.tableHeader {
+    background-color: var(--eva-50, #f8fafc);
 }
 
 .tableHeader th {
-    padding: 0.75rem 1rem;
+    padding: 1rem 1.25rem;
     text-align: left;
     font-weight: 600;
-    color: #64748b;
-    font-size: 0.8125rem;
+    color: var(--eva-900, #64748b);
+    font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    border-bottom: 1px solid #e2e8f0;
-    background: #fff;
+    border-bottom: 1px solid var(--eva-200, #e2e8f0);
+    background-color: var(--eva-50, #f8fafc);
+    white-space: nowrap;
 }
 
 .tableHeader th.tableHeaderActions {
-    text-align: center;
-    width: 120px;
+    text-align: left;
+    width: 160px;
 }
 
 .tableLink {
-    color: #1e293b;
-    /* Texto oscuro base */
+    color: #334155;
     text-decoration: none;
     transition: color 0.2s ease;
     display: block;
     font-weight: 500;
 }
 
+.nameLink {
+    color: #1e293b;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.9375rem;
+    transition: color 0.2s ease;
+}
+
 .tableBody tr {
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease;
 }
 
 .tableBody tr:hover {
-    background-color: #f8fafc;
+    background-color: rgba(var(--eva-50-rgb, 248, 250, 252), 0.75);
+}
+
+.tableBody tr:last-child td {
+    border-bottom: none;
 }
 
 .tableRow {
-    animation: fadeInRow 0.4s ease-out;
+    animation: fadeInRow 0.3s ease-out;
 }
 
 @keyframes fadeInRow {
     0% {
         opacity: 0;
-        transform: translateY(8px);
+        transform: translateY(6px);
     }
     100% {
         opacity: 1;
@@ -75,17 +86,53 @@
     }
 }
 
-/* Hover específico para el enlace dentro de la celda */
-.tableBody tr:hover .tableLink {
-    color: #2563eb;
-    /* Azul al pasar el mouse por la fila */
+.tableBody tr:hover .tableLink,
+.tableBody tr:hover .nameLink {
+    color: var(--eva-700, #2563eb);
 }
 
 .tableCell {
-    padding: 0.65rem 1rem;
+    padding: 1rem 1.25rem;
     border-bottom: 1px solid #f1f5f9;
     color: #334155;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
+    vertical-align: middle;
+}
+
+.dniBadge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8125rem;
+    color: var(--eva-800, #64748b);
+    background-color: var(--eva-50, #f1f5f9);
+    padding: 0.25rem 0.625rem;
+    border-radius: 0.5rem;
+    font-weight: 500;
+    border: 1px solid var(--eva-200, #e2e8f0);
+    white-space: nowrap;
+}
+
+.rowIconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--eva-600, #2563eb);
+    background-color: var(--eva-600, #2563eb);
+    color: #ffffff;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 2px 6px -1px rgba(var(--eva-600-rgb, 37, 99, 235), 0.28);
+}
+
+.rowIconBtn:hover {
+    background-color: var(--eva-700, #1d4ed8);
+    border-color: var(--eva-700, #1d4ed8);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px -2px rgba(var(--eva-600-rgb, 37, 99, 235), 0.4);
 }
 
 /* Contenedor y badges para niveles */

@@ -17,6 +17,7 @@ import { currentMonth } from '@/fuctions/dates';
 import { PreguntasRespuestas } from '@/features/types/types';
 import { exportDirectorDocenteDataToExcel } from '@/features/utils/excelExport';
 import { fetchConsolidadoJson } from '@/features/utils/fetchConsolidadoJson';
+import { isAdminAuditSession } from '@/features/utils/adminAuditSession';
 
 export const useReporteAdmin = () => {
   const route = useRouter();
@@ -106,15 +107,12 @@ export const useReporteAdmin = () => {
   const [isAuditing, setIsAuditing] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const audited = sessionStorage.getItem('audited_user');
-      const realAdmin = sessionStorage.getItem('real_admin_user');
-      setIsAuditing(Boolean(audited || realAdmin));
-    }
+    setIsAuditing(isAdminAuditSession());
   }, [currentUserData]);
 
   const userRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol);
   const isAdmin = Boolean(isAuditing || userRol === 4);
+  const isPureAdmin = Boolean(userRol === 4 && !isAuditing);
   const isEspecialistaRegional = userRol === 5;
   const canChangeRegion = Boolean(isAdmin || isEspecialistaRegional);
 
@@ -170,7 +168,7 @@ export const useReporteAdmin = () => {
       setSelectedRange(null);
       setSelectedDirectorStatus(null);
       setSearchTermDirector('');
-      setSelectedRegionDirector('all');
+      setSelectedRegionDirector(isEspecialistaUgel && userRegion ? String(userRegion) : 'all');
       setConsolidationStatus(null);
       setSyncedId(null);
       
@@ -227,26 +225,36 @@ export const useReporteAdmin = () => {
     if (!idEval || monthSelected === undefined || !yearSelected) return;
 
     const statusRef = doc(db, `evaluaciones/${idEval}/estado_consolidacion`, `${yearSelected}_${monthSelected}`);
-    
+    let prevStatus: string | null = null;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
     const unsubscribe = onSnapshot(statusRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
+        const nextStatus = typeof data.status === 'string' ? data.status : null;
         setConsolidationStatus(data);
-        
-        if (data.status === 'completed') {
-           setTimeout(() => {
-             loadConsolidado();
-             fetchBarGraphicsData();
-             fetchReportePreguntas();
-             getReporteEspecialistaPorUgel(String(idEval), monthSelected, yearSelected);
-           }, 1000);
+
+        // Solo recargar cuando un proceso activo transiciona a 'completed'
+        if (prevStatus === 'processing' && nextStatus === 'completed') {
+          if (reloadTimer) clearTimeout(reloadTimer);
+          reloadTimer = setTimeout(() => {
+            loadConsolidado();
+            fetchBarGraphicsData();
+            fetchReportePreguntas();
+            getReporteEspecialistaPorUgel(String(idEval), monthSelected, yearSelected);
+          }, 1000);
         }
+        prevStatus = nextStatus;
       } else {
+        prevStatus = null;
         setConsolidationStatus(null);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      unsubscribe();
+    };
   }, [route.query.idEvaluacion, monthSelected, yearSelected]);
 
   // --- CARGA DE REPORTES POR UGEL ---
@@ -339,9 +347,9 @@ export const useReporteAdmin = () => {
 
         const qParticipantes = collection(db, `evaluaciones/${idEval}/consolidados_realtime_directores`);
         const partCountSnap = await getCountFromServer(qParticipantes);
-        const totalParticiparon = partCountSnap.data().count;
+        const totalParticiparon = Math.max(0, partCountSnap.data().count);
 
-        const totalNoParticiparon = totalTarget - totalParticiparon;
+        const totalNoParticiparon = Math.max(0, totalTarget - totalParticiparon);
 
         // Generar lista simulación para el gráfico de torta de participación
         const dummyData = [
@@ -546,12 +554,6 @@ export const useReporteAdmin = () => {
         participantesMap.set(docSnap.id, docSnap.data());
       });
 
-      // Obtener preguntas ordenadas para estructurar reporteEstudiantes de cada director
-      const preguntasSnap = await getDocs(collection(db, `evaluaciones/${idEval}/preguntasRespuestas`));
-      const preguntasOrdenadas = preguntasSnap.docs
-        .map(d => ({ id: d.id, ...d.data() as any }))
-        .sort((a, b) => (a.order || 0) - (b.order || 0));
-
       const nivelesConfig = evaluacion?.nivelYPuntaje || [];
 
       const getSafeNum = (val1: any, val2?: any) => {
@@ -583,28 +585,6 @@ export const useReporteAdmin = () => {
         const rtData = participantesMap.get(Dni);
 
         if (rtData) {
-          // Formatear reporteEstudiantes
-          const reporteEstudiantes = preguntasOrdenadas.map((pregunta, idx) => {
-            const qId = pregunta.id;
-            const orderStr = pregunta.order !== undefined ? String(pregunta.order) : String(idx + 1);
-            const getVal = (key: string) => rtData[key] !== undefined ? Number(rtData[key]) : 0;
-
-            const aVal = getVal(`preguntas.${orderStr}.A`) || getVal(`preguntas.${orderStr}.a`);
-            const bVal = getVal(`preguntas.${orderStr}.B`) || getVal(`preguntas.${orderStr}.b`);
-            const cVal = getVal(`preguntas.${orderStr}.C`) || getVal(`preguntas.${orderStr}.c`);
-            const dVal = getVal(`preguntas.${orderStr}.D`) || getVal(`preguntas.${orderStr}.d`);
-            const totalVal = getVal(`preguntas.${orderStr}.total`);
-
-            return {
-              id: qId,
-              a: aVal,
-              b: bVal,
-              c: cVal,
-              d: dVal,
-              total: totalVal
-            };
-          });
-
           const mappedNiveles = nivelesConfig.map((n: any) => {
             const nivelNombre = n.nivel || 'Sin Nombre';
             let cantidad = 0;
@@ -676,13 +656,6 @@ export const useReporteAdmin = () => {
       setLoadingDetalleDirectores(false);
     }
   };
-
-  useEffect(() => {
-    const isRealtime = (evaluacion as any)?.realtimeEnabled === true;
-    if (isRealtime && !detalleDirectoresCargado) {
-      fetchRealtimeDirectoresDetalle();
-    }
-  }, [evaluacion, detalleDirectoresCargado]);
 
   const loadConsolidado = async () => {
     const idEval = route.query.idEvaluacion;
@@ -1352,9 +1325,24 @@ export const useReporteAdmin = () => {
   };
 
   // --- CARGA INICIAL DE DATOS AL CAMBIAR PERIODO ---
+  const evaluacionId = evaluacion?.id;
+  const evaluacionRealtime = Boolean((evaluacion as any)?.realtimeEnabled);
+
   useEffect(() => {
     const idEval = route.query.idEvaluacion;
     if (!idEval || monthSelected === undefined || !yearSelected) return;
+    if (!evaluacionId || evaluacionId !== String(idEval)) return;
+
+    const expectedMonth = evaluacion?.mesDelExamen ? Number(evaluacion.mesDelExamen) : null;
+    const expectedYear = evaluacion?.añoDelExamen ? Number(evaluacion.añoDelExamen) : null;
+    const isAwaitingInitialPeriodSync =
+      syncedId !== String(idEval) &&
+      ((expectedMonth !== null && !isNaN(expectedMonth) && monthSelected !== expectedMonth) ||
+        (expectedYear !== null && !isNaN(expectedYear) && yearSelected !== expectedYear));
+
+    if (isAwaitingInitialPeriodSync) {
+      return;
+    }
 
     // Resetear dataReportePreguntas al cambiar período para permitir carga bajo demanda (lazy loading)
     setDataReportePreguntas([]);
@@ -1363,12 +1351,11 @@ export const useReporteAdmin = () => {
       await Promise.all([
         loadConsolidado(),
         fetchBarGraphicsData(),
-        fetchMatrizUgelData()
       ]);
     };
 
     loadAllConsolidados();
-  }, [route.query.idEvaluacion, monthSelected, yearSelected, preguntasRespuestas, evaluacion]);
+  }, [route.query.idEvaluacion, monthSelected, yearSelected, evaluacionId, evaluacionRealtime, syncedId]);
 
   // --- MANEJADORES DE UI ---
   const handleBarClick = (range: string) => {
@@ -1380,8 +1367,11 @@ export const useReporteAdmin = () => {
 
   const handleDirectorSegmentClick = (status: 'participo' | 'no_participo' | 'all') => {
     setSelectedDirectorStatus(status);
+    if (evaluacionRealtime && !detalleDirectoresCargado && !loadingDetalleDirectores) {
+      fetchRealtimeDirectoresDetalle();
+    }
     setTimeout(() => {
-      drillDownRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      directorsDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 100);
   };
 
@@ -1461,19 +1451,21 @@ export const useReporteAdmin = () => {
     }
   };
 
-  const handleGenerarConsolidado = async () => {
+  const handleGenerarConsolidado = async (skipConfirm = false) => {
     const idEval = route.query.idEvaluacion;
     if (!idEval || monthSelected === undefined || !yearSelected) return;
 
     const isProcessing = consolidationStatus?.status === 'processing';
-    
-    const message = isProcessing
-      ? `⚠️ El proceso parece haberse detenido en ${consolidationStatus?.progress || 0}%. ¿Deseas FORZAR el reinicio de la consolidación?`
-      : '🚀 ¿Deseas generar la consolidación completa de datos en SEGUNDO PLANO?\n\n' +
-        'Esto se ejecutará en el servidor. Podrás cerrar la pestaña y el proceso continuará.';
 
-    const confirmacion = window.confirm(message);
-    if (!confirmacion) return;
+    if (!skipConfirm) {
+      const message = isProcessing
+        ? `⚠️ El proceso parece haberse detenido en ${consolidationStatus?.progress || 0}%. ¿Deseas FORZAR el reinicio de la consolidación?`
+        : '🚀 ¿Deseas generar la consolidación completa de datos en SEGUNDO PLANO?\n\n' +
+          'Esto se ejecutará en el servidor. Podrás cerrar la pestaña y el proceso continuará.';
+
+      const confirmacion = window.confirm(message);
+      if (!confirmacion) return;
+    }
 
     setLoadingConsolidado(true);
     try {
@@ -1497,12 +1489,14 @@ export const useReporteAdmin = () => {
     }
   };
 
-  const handleDetenerConsolidado = async () => {
+  const handleDetenerConsolidado = async (skipConfirm = false) => {
     const idEval = route.query.idEvaluacion;
     if (!idEval || monthSelected === undefined || !yearSelected) return;
 
-    const confirmed = window.confirm('🛑 ¿Deseas DETENER el proceso de consolidación?');
-    if (!confirmed) return;
+    if (!skipConfirm) {
+      const confirmed = window.confirm('🛑 ¿Deseas DETENER el proceso de consolidación?');
+      if (!confirmed) return;
+    }
 
     try {
       const statusRef = doc(db, `evaluaciones/${idEval}/estado_consolidacion`, `${yearSelected}_${monthSelected}`);
@@ -1550,7 +1544,9 @@ export const useReporteAdmin = () => {
       const totalEst = doc.totalEstudiantes || 0;
       const percentage = totalEst > 0 ? (satCount / totalEst) * 100 : 0;
 
-      return percentage >= min && percentage <= max;
+      return max >= 100
+        ? percentage >= min && percentage <= max
+        : percentage >= min && percentage < max;
     });
   }, [effectiveDocentesData, selectedRange]);
 
@@ -1690,9 +1686,9 @@ export const useReporteAdmin = () => {
 
       limpiarEstadoCrearEstudiantes();
       await ejecutarCrearEstudiantes(`${monthSelected}`, `${route.query.idEvaluacion}`);
-      alert('✅ Estudiantes de docentes creados exitosamente!\n\n' + obtenerMensajeResumen());
+      toast.success(`✅ Estudiantes de docentes creados exitosamente. ${obtenerMensajeResumen()}`);
     } catch (error: any) {
-      alert(`❌ Error al crear estudiantes de docentes:\n${error.message || 'Error'}`);
+      toast.error(`❌ Error al crear estudiantes de docentes: ${error.message || 'Error'}`);
     }
   };
 
@@ -1707,31 +1703,33 @@ export const useReporteAdmin = () => {
 
       limpiarEstadoCrearPuntajeProgresiva();
       await ejecutarCrearPuntajeProgresiva(`${monthSelected}`, `${route.query.idEvaluacion}`, evaluacion, preguntasRespuestas);
-      alert('✅ Puntaje progresiva generado exitosamente!\n\n' + obtenerMensajeResumenPuntajeProgresiva());
+      toast.success(`✅ Puntaje progresiva generado exitosamente. ${obtenerMensajeResumenPuntajeProgresiva()}`);
     } catch (error: any) {
-      alert(`❌ Error al generar puntaje progresiva:\n${error.message || 'Error'}`);
+      toast.error(`❌ Error al generar puntaje progresiva: ${error.message || 'Error'}`);
     }
   };
 
-  const handleExportToExcel = async () => {
-    const confirmacion = window.confirm(
-      '¿Deseas generar un archivo Excel con los datos de las evaluaciones?\n\n' +
-      'Esta acción descargará un archivo con todos los datos disponibles.'
-    );
-    if (!confirmacion) return;
+  const handleExportToExcel = async (skipConfirm = false) => {
+    if (!skipConfirm) {
+      const confirmacion = window.confirm(
+        '¿Deseas generar un archivo Excel con los datos de las evaluaciones?\n\n' +
+        'Esta acción descargará un archivo con todos los datos disponibles.'
+      );
+      if (!confirmacion) return;
+    }
 
     setLoadingExport(true);
     try {
       const resultado = await getAllReporteDeDirectoreToAdmin(`${route.query.idEvaluacion}`, monthSelected, yearSelected);
       if (!resultado || resultado.length === 0) {
-        alert('No hay datos disponibles para exportar');
+        toast.warn('No hay datos disponibles para exportar.');
         return;
       }
       const fileName = `evaluaciones_director_docente_${new Date().toISOString().split('T')[0]}.xlsx`;
       exportDirectorDocenteDataToExcel(resultado, fileName, evaluacion?.nivelYPuntaje);
-      alert('Archivo Excel exportado exitosamente');
+      toast.success('✅ Archivo Excel exportado exitosamente.');
     } catch (error) {
-      alert('Error al exportar los datos. Por favor, inténtalo de nuevo.');
+      toast.error('❌ Error al exportar los datos. Por favor, inténtalo de nuevo.');
     } finally {
       setLoadingExport(false);
     }
@@ -1773,7 +1771,9 @@ export const useReporteAdmin = () => {
     setSearchTermDirector,
     selectedRegionDirector,
     setSelectedRegionDirector: handleSetSelectedRegionDirector,
+    isAuditing,
     isAdmin,
+    isPureAdmin,
     isEspecialistaRegional,
     canChangeRegion,
     isEspecialistaUgel,

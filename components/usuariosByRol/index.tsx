@@ -1,23 +1,35 @@
 import { useGlobalContext } from '@/features/context/GlolbalContext'
 import { User } from '@/features/types/types'
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import styles from './styles.module.css'
-import { RiDeleteBinLine, RiSearchLine, RiUserAddLine } from 'react-icons/ri'
+import { RiDeleteBinLine, RiSearchLine, RiUserAddLine, RiUserFollowLine, RiUserUnfollowLine } from 'react-icons/ri'
 import { MdEditSquare } from 'react-icons/md'
 import DeleteUsuario from '@/modals/deleteUsuario'
 import DocenteModal from '@/components/modals/DocenteModal'
+import CambiarEstadoUsuarioModal from '@/modals/CambiarEstadoUsuarioModal'
+import TableSkeleton from '@/components/common/TableSkeleton'
+import useUsuario from '@/features/hooks/useUsuario'
+import { toast } from 'react-toastify'
 import { getGradoTexto, getSeccionTexto, regiones, area, getCaracteristicasDirectivoTexto, rolTexto } from '@/fuctions/regiones'
 
 interface Props {
     usuariosByRol: User[]
     showSearch?: boolean
     onReclamarDocente?: (user: User) => void
+    isLoading?: boolean
 }
 
-const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: Props) => {
+const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente, isLoading = false }: Props) => {
+    const { currentUserData } = useGlobalContext()
+    const { cambiarEstadoUsuario } = useUsuario()
     const [showModalEdit, setShowModalEdit] = useState(false)
     const [showModalDelete, setShowModalDelete] = useState(false)
     const [dataDocente, setDataDocente] = useState<User>({} as User)
+    const [selectedUserForStatus, setSelectedUserForStatus] = useState<User | null>(null)
+    const [statusFilter, setStatusFilter] = useState<'activos' | 'inactivos' | 'todos'>('activos')
+    const [localStatusOverrides, setLocalStatusOverrides] = useState<
+        Record<string, { activo: boolean; motivoBaja?: string }>
+    >({})
     const [searchTerm, setSearchTerm] = useState('')
 
     const getUgelText = (regionId?: number | string) => {
@@ -81,28 +93,139 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
         setShowModalDelete(true)
     }
 
-    const filteredUsers = usuariosByRol.filter(user =>
-        `${user.nombres} ${user.apellidos}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        user.dni?.includes(searchTerm)
-    )
+    const normalizedUsers = useMemo(() => {
+        return (usuariosByRol || []).map(u => {
+            const override = u.dni ? localStatusOverrides[String(u.dni)] : undefined
+            if (!override) return u
+            return {
+                ...u,
+                activo: override.activo,
+                motivoBaja: override.motivoBaja,
+            }
+        })
+    }, [usuariosByRol, localStatusOverrides])
+
+    const statusCounts = useMemo(() => {
+        let activos = 0
+        let inactivos = 0
+        normalizedUsers.forEach(u => {
+            if (u.activo === false) inactivos += 1
+            else activos += 1
+        })
+        return { activos, inactivos, todos: normalizedUsers.length }
+    }, [normalizedUsers])
+
+    const canToggleUserStatus = (user: User): boolean => {
+        if (onReclamarDocente) return false
+        const callerRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol)
+        if (callerRol === 4) return true
+        if (callerRol === 2) {
+            const targetRol = Number(user.rol ?? user.perfil?.rol ?? 3)
+            return targetRol === 3
+        }
+        return false
+    }
+
+    const handleConfirmToggleStatus = async (
+        dni: string,
+        targetActivo: boolean,
+        motivoBaja?: string
+    ) => {
+        try {
+            await cambiarEstadoUsuario(dni, targetActivo, motivoBaja)
+            setLocalStatusOverrides(prev => ({
+                ...prev,
+                [dni]: { activo: targetActivo, motivoBaja: targetActivo ? '' : motivoBaja },
+            }))
+            toast.success(
+                targetActivo
+                    ? 'Cuenta del docente reactivada exitosamente.'
+                    : 'Docente dado de baja. Se conservó toda su información histórica.'
+            )
+        } catch (err: any) {
+            console.error('Error al cambiar estado del docente:', err)
+            toast.error(err?.message || 'No se pudo actualizar el estado de la cuenta.')
+            throw err
+        }
+    }
+
+    const filteredUsers = normalizedUsers.filter(user => {
+        if (!onReclamarDocente) {
+            const isActive = user.activo !== false
+            if (statusFilter === 'activos' && !isActive) return false
+            if (statusFilter === 'inactivos' && isActive) return false
+        }
+        return (
+            `${user.nombres} ${user.apellidos}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            user.dni?.includes(searchTerm)
+        )
+    })
 
     return (
         <div className={styles.container}>
-            {showSearch && (
-                <div className={styles.tableActions}>
-                    <div className={styles.searchBar}>
-                        <RiSearchLine className={styles.searchIcon} />
-                        <input
-                            type="text"
-                            placeholder="Buscar por nombre o DNI..."
-                            className={styles.searchInput}
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                    </div>
+            {(showSearch || !onReclamarDocente) && (
+                <div className={styles.tableActions} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                    {showSearch && (
+                        <div className={styles.searchBar}>
+                            <RiSearchLine className={styles.searchIcon} />
+                            <input
+                                type="text"
+                                placeholder="Buscar por nombre o DNI..."
+                                className={styles.searchInput}
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                        </div>
+                    )}
+                    {!onReclamarDocente && (
+                        <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter('activos')}
+                                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    statusFilter === 'activos'
+                                        ? 'bg-white text-emerald-700 shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Activos ({statusCounts.activos})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter('inactivos')}
+                                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    statusFilter === 'inactivos'
+                                        ? 'bg-white text-amber-700 shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                De baja ({statusCounts.inactivos})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter('todos')}
+                                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    statusFilter === 'todos'
+                                        ? 'bg-white text-slate-800 shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Todos ({statusCounts.todos})
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
 
+            {isLoading ? (
+                <TableSkeleton
+                    columns={['Docente', 'DNI', 'Rol', 'UGEL', 'Provincia', 'Nivel', 'Área', 'Tipo', 'Gestión', 'Grados', 'Estudiantes', 'Secciones', 'Acciones']}
+                    rows={6}
+                    actionButtons={onReclamarDocente ? 1 : 3}
+                    showMobileCards
+                />
+            ) : (
+            <>
             <div className={styles.tableContainer}>
                 <table className={styles.table}>
                     <thead>
@@ -126,13 +249,26 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                         {filteredUsers.length > 0 ? (
                             filteredUsers.map((user, index) => {
                                 const porGrado = user.estudiantesPorGrado || {};
+                                const isInactive = user.activo === false;
+                                const allowToggle = canToggleUserStatus(user);
                                 return (
-                                <tr key={user.dni || index}>
+                                <tr
+                                    key={user.dni || index}
+                                    style={isInactive ? { opacity: 0.72, backgroundColor: '#fffbeb' } : undefined}
+                                >
                                     <td>
                                         <div className={styles.teacherInfo}>
                                             <div className={styles.details}>
                                                 <span className={styles.name}>{user.nombres} {user.apellidos}</span>
                                                 <span className={styles.email}>{user.celular || 'Sin celular'}</span>
+                                                {isInactive && (
+                                                    <span
+                                                        className="inline-flex items-center w-fit mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200"
+                                                        title={user.motivoBaja ? `Motivo: ${user.motivoBaja}` : 'Cuenta dada de baja'}
+                                                    >
+                                                        De baja{user.motivoBaja ? ` · ${user.motivoBaja}` : ''}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </td>
@@ -226,14 +362,29 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                                         ) : (
                                             <div className={styles.actions}>
                                                 <button
-                                                    className={`${styles.actionButton} ${styles.editButton}`}
+                                                    className={`${styles.rowIconBtn} ${styles.editButton}`}
                                                     onClick={() => handleEdit(user)}
                                                     title="Editar docente"
                                                 >
                                                     <MdEditSquare />
                                                 </button>
+                                                {allowToggle && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedUserForStatus(user)}
+                                                        title={isInactive ? 'Reactivar cuenta' : 'Dar de baja cuenta'}
+                                                        aria-label={
+                                                            isInactive
+                                                                ? `Reactivar cuenta de ${user.nombres || ''} ${user.apellidos || ''}`
+                                                                : `Dar de baja cuenta de ${user.nombres || ''} ${user.apellidos || ''}`
+                                                        }
+                                                        className={styles.rowIconBtn}
+                                                    >
+                                                        {isInactive ? <RiUserFollowLine /> : <RiUserUnfollowLine />}
+                                                    </button>
+                                                )}
                                                 <button
-                                                    className={`${styles.actionButton} ${styles.deleteButton}`}
+                                                    className={`${styles.rowIconBtn} ${styles.deleteButton}`}
                                                     onClick={() => handleDelete(user)}
                                                     title="Eliminar docente"
                                                 >
@@ -259,12 +410,23 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                 {filteredUsers.length > 0 ? (
                     filteredUsers.map((user, index) => {
                         const porGrado = user.estudiantesPorGrado || {};
+                        const isInactive = user.activo === false;
+                        const allowToggle = canToggleUserStatus(user);
                         return (
-                        <div key={user.dni || index} className={styles.card}>
+                        <div
+                            key={user.dni || index}
+                            className={styles.card}
+                            style={isInactive ? { opacity: 0.78, borderColor: '#fde68a', backgroundColor: '#fffbeb' } : undefined}
+                        >
                             <div className={styles.cardHeader}>
                                 <div className={styles.cardMainInfo}>
                                     <h3 className={styles.cardName}>{user.nombres} {user.apellidos}</h3>
                                     <span className={styles.cardDni}>DNI: {user.dni}</span>
+                                    {isInactive && (
+                                        <span className="inline-flex items-center w-fit mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                            De baja{user.motivoBaja ? ` · ${user.motivoBaja}` : ''}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className={styles.cardActions}>
                                     {onReclamarDocente ? (
@@ -277,6 +439,16 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                                             <button className={styles.mobileEditButton} onClick={() => handleEdit(user)}>
                                                 <MdEditSquare size={20} />
                                             </button>
+                                            {allowToggle && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelectedUserForStatus(user)}
+                                                    title={isInactive ? 'Reactivar cuenta' : 'Dar de baja cuenta'}
+                                                    className={styles.mobileEditButton}
+                                                >
+                                                    {isInactive ? <RiUserFollowLine size={18} /> : <RiUserUnfollowLine size={18} />}
+                                                </button>
+                                            )}
                                             <button className={styles.mobileDeleteButton} onClick={() => handleDelete(user)}>
                                                 <RiDeleteBinLine size={20} />
                                             </button>
@@ -368,6 +540,8 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                     <div className={styles.emptyState}>No se encontraron docentes.</div>
                 )}
             </div>
+            </>
+            )}
 
             {showModalEdit && (
                 <DocenteModal
@@ -382,6 +556,13 @@ const UsuariosByRol = ({ usuariosByRol, showSearch = true, onReclamarDocente }: 
                     handleShowModalDelete={() => setShowModalDelete(false)}
                 />
             )}
+
+            <CambiarEstadoUsuarioModal
+                isOpen={Boolean(selectedUserForStatus)}
+                user={selectedUserForStatus}
+                onClose={() => setSelectedUserForStatus(null)}
+                onConfirm={handleConfirmToggleStatus}
+            />
         </div>
     )
 }

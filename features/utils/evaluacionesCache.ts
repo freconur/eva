@@ -146,3 +146,53 @@ export function writeCatalogCache<T>(key: string, data: T): void {
     console.warn(`No se pudo guardar caché ${key}:`, error)
   }
 }
+
+export const SHARED_EVALUACIONES_FILTERS_KEY = 'eva_evaluaciones_shared_filters_v1'
+
+export interface SharedEvaluacionesFilters {
+  year: string
+  nivel: string
+  grado: string
+  categoria: string
+  month: string
+  search: string
+}
+
+export function readSharedEvaluacionesFilters(): SharedEvaluacionesFilters | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(SHARED_EVALUACIONES_FILTERS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    return {
+      year: typeof parsed.year === 'string' ? parsed.year : 'all',
+      nivel: typeof parsed.nivel === 'string' ? parsed.nivel : 'all',
+      grado: typeof parsed.grado === 'string' ? parsed.grado : 'all',
+      categoria: typeof parsed.categoria === 'string' ? parsed.categoria : 'all',
+      month: typeof parsed.month === 'string' && parsed.month !== '' ? parsed.month : 'all',
+      search: typeof parsed.search === 'string' ? parsed.search : '',
+    }
+  } catch {
+    return null
+  }
+}
+
+export function writeSharedEvaluacionesFilters(filters: SharedEvaluacionesFilters): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      SHARED_EVALUACIONES_FILTERS_KEY,
+      JSON.stringify({
+        year: filters.year || 'all',
+        nivel: filters.nivel || 'all',
+        grado: filters.grado || 'all',
+        categoria: filters.categoria || 'all',
+        month: filters.month && filters.month !== '' ? filters.month : 'all',
+        search: filters.search || '',
+      })
+    )
+  } catch (error) {
+    console.warn('No se pudieron guardar los filtros compartidos de evaluaciones:', error)
+  }
+}

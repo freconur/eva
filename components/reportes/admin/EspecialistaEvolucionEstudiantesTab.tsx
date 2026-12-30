@@ -762,7 +762,7 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
     for (const d of participatingDirectores) {
       const reg = String(d.region ?? '').trim();
       if (!reg) continue;
-      if (!canChangeRegion && userRegion && reg !== String(userRegion)) continue;
+      if (!canChangeRegion && (!userRegion || reg !== String(userRegion))) continue;
 
       let g = groups.get(reg);
       if (!g) {
@@ -1770,8 +1770,15 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
                     ugelRows.map((row) => (
                       <tr
                         key={row.region}
+                        tabIndex={0}
                         onClick={() => setSelectedUgelConsolidado(row.region)}
-                        className="cursor-pointer hover:bg-violet-50/60 transition-colors group"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedUgelConsolidado(row.region);
+                          }
+                        }}
+                        className="cursor-pointer hover:bg-violet-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500 transition-colors group"
                         title={`Clic para ver consolidado global de ${row.ugelName}`}
                       >
                         <th
@@ -2520,7 +2527,7 @@ export const EspecialistaEvolucionEstudiantesTab: React.FC<
                               className="px-4 py-3.5 text-sm text-slate-800 font-semibold border-b border-slate-100 text-right whitespace-nowrap"
                             >
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
-                                {dir.totalEstudiantes.toLocaleString('es-PE')}
+                                {(Number(dir.totalEstudiantes) || 0).toLocaleString('es-PE')}
                               </span>
                             </td>
                             <td

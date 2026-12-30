@@ -119,6 +119,17 @@ export const useEspecialistasRegionales = () => {
     const pathRef = doc(db, 'usuarios', dni);
     await updateDoc(pathRef, { permisoEvolucionEstudiantes: enabled });
   }
+
+  const updatePermisosEspecialistasUgelRegional = async (
+    dni: string,
+    permisos: {
+      permisoVerTodosEspecialistasUgel?: boolean;
+      permisoEditarTodosEspecialistasUgel?: boolean;
+    }
+  ) => {
+    const pathRef = doc(db, 'usuarios', dni);
+    await updateDoc(pathRef, permisos);
+  }
   const deleteEspecialistaRegional = async (dni: string) => {
     try {
       const borrarUsuarioFn = httpsCallable(functions, 'borrarUsuario');
@@ -138,6 +149,7 @@ export const useEspecialistasRegionales = () => {
     especialistasUgel,
     updateEspecialistaRegional,
     togglePermisoEvolucionRegional,
+    updatePermisosEspecialistasUgelRegional,
     deleteEspecialistaRegional,
     addPermisosEspecialistasEnEvaluacion,
     getEspecialistasUgel,

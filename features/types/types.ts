@@ -437,6 +437,12 @@ export type User = {
   preguntasAlternativas?: PaHanilidad[];
   rolDirectivo?: number;
   permisoEvolucionEstudiantes?: boolean;
+  permisoVerTodosEspecialistasUgel?: boolean;
+  permisoEditarTodosEspecialistasUgel?: boolean;
+  activo?: boolean;
+  motivoBaja?: string;
+  fechaBaja?: any;
+  dadoDeBajaPor?: string;
   tipoEspecialista?: number;
   reporteEstudiantes?: DataEstadisticas[];
   resultados?: DataEstadisticas[];

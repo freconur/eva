@@ -4,14 +4,17 @@ import styles from './tablasUsuarios.module.css'
 import Link from 'next/link'
 import { useGlobalContext } from '@/features/context/GlolbalContext'
 import { convertRolToPath, convertRolToTitle, regionTexto, getAreaTexto, getCaracteristicasDirectivoTexto, nivelInstitucion } from '@/fuctions/regiones'
-import useEvaluacionCurricular from '@/features/hooks/useEvaluacionCurricular'
-import { RiDeleteBinLine, RiLoader4Line } from 'react-icons/ri'
+import useEvaluacionCurricular, { invalidateDirectoresUgelCache } from '@/features/hooks/useEvaluacionCurricular'
+import { RiDeleteBinLine, RiLoader4Line, RiUserFollowLine, RiUserUnfollowLine } from 'react-icons/ri'
 import { MdEditSquare } from 'react-icons/md'
 import UpdateUsuarioDirector from '@/modals/updateUsuarioDirector'
 import DeleteUsuario from '@/modals/deleteUsuario'
+import CambiarEstadoUsuarioModal from '@/modals/CambiarEstadoUsuarioModal'
+import TableSkeleton from '@/components/common/TableSkeleton'
 import Loader from '@/components/loader/loader'
 import { useEffect } from 'react'
 import useUsuario from '@/features/hooks/useUsuario'
+import { toast } from 'react-toastify'
 
 
 interface TablaUsuariosProps {
@@ -19,22 +22,92 @@ interface TablaUsuariosProps {
 	rol: number,
 	isSearching?: boolean,
 	isLoadingExternal?: boolean,
+	isLoadingInitial?: boolean,
 	isFiltered?: boolean,
 	searchTerm?: string,
 	showGestionHelp?: boolean,
 	onDisablePopupsPermanently?: () => void
 }
-const HighlightedText = ({ text, highlight }: { text: string; highlight: string }) => {
-	if (!highlight.trim()) return <>{text}</>;
+const normalizeAccents = (str: string): string =>
+	str
+		.toLowerCase()
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '');
 
-	const parts = text.split(new RegExp(`(${highlight.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')})`, 'gi'));
+const HighlightedText = ({ text, highlight }: { text: string; highlight: string }) => {
+	const rawQuery = highlight.trim();
+	if (!rawQuery || !text) return <>{text}</>;
+
+	const tokens = Array.from(
+		new Set(
+			normalizeAccents(rawQuery)
+				.split(/\s+/)
+				.filter(Boolean)
+		)
+	);
+	if (tokens.length === 0) return <>{text}</>;
+
+	// Mapear cada carácter del texto original a su posición normalizada (sin tildes)
+	const normChars: string[] = [];
+	const origIndexMap: number[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const normalizedChar = text[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+		for (let j = 0; j < normalizedChar.length; j++) {
+			normChars.push(normalizedChar[j]);
+			origIndexMap.push(i);
+		}
+	}
+	const normText = normChars.join('');
+
+	// Marcar los índices del texto original que coinciden con algún token
+	const matched = new Array<boolean>(text.length).fill(false);
+	tokens.forEach((token) => {
+		let startPos = 0;
+		while (startPos < normText.length) {
+			const foundIdx = normText.indexOf(token, startPos);
+			if (foundIdx === -1) break;
+			for (let k = foundIdx; k < foundIdx + token.length; k++) {
+				matched[origIndexMap[k]] = true;
+			}
+			startPos = foundIdx + token.length;
+		}
+	});
+
+	// Construir segmentos contiguos (resaltados con subrayado monocromático vs normales)
+	const segments: Array<{ text: string; isMatch: boolean }> = [];
+	let cursor = 0;
+	while (cursor < text.length) {
+		const isMatch = matched[cursor];
+		let end = cursor + 1;
+		while (end < text.length && matched[end] === isMatch) {
+			end++;
+		}
+		segments.push({ text: text.slice(cursor, end), isMatch });
+		cursor = end;
+	}
+
 	return (
 		<>
-			{parts.map((part, index) =>
-				part.toLowerCase() === highlight.toLowerCase() ? (
-					<mark key={index} style={{ backgroundColor: '#fde047', color: '#1e293b', padding: '0 2px', borderRadius: '2px', fontWeight: '700' }}>{part}</mark>
+			{segments.map((seg, idx) =>
+				seg.isMatch ? (
+					<mark
+						key={idx}
+						style={{
+							backgroundColor: 'var(--eva-100, #fef08a)',
+							color: 'var(--eva-900, #1e293b)',
+							textDecoration: 'underline',
+							textDecorationColor: 'var(--eva-600, #2563eb)',
+							textDecorationThickness: '2px',
+							textUnderlineOffset: '2px',
+							padding: '0 2px',
+							borderRadius: '3px',
+							fontWeight: 700,
+						}}
+					>
+						{seg.text}
+					</mark>
 				) : (
-					part
+					<React.Fragment key={idx}>{seg.text}</React.Fragment>
 				)
 			)}
 		</>
@@ -59,6 +132,7 @@ const TablaDirectores = ({
 	rol,
 	isSearching,
 	isLoadingExternal,
+	isLoadingInitial = false,
 	isFiltered,
 	searchTerm,
 	showGestionHelp,
@@ -76,6 +150,48 @@ const TablaDirectores = ({
 		nivel: '',
 		gestion: ''
 	});
+	const [statusFilter, setStatusFilter] = useState<'activos' | 'inactivos' | 'todos'>('activos');
+	const [localStatusOverrides, setLocalStatusOverrides] = useState<
+		Record<string, { activo: boolean; motivoBaja?: string }>
+	>({});
+	const [selectedDirectorForStatus, setSelectedDirectorForStatus] = useState<User | null>(null);
+
+	const normalizedDirectores = useMemo(() => {
+		if (!docentesDeDirectores) return [];
+		return docentesDeDirectores.map((d) => {
+			const override = d.dni ? localStatusOverrides[String(d.dni)] : undefined;
+			if (!override) return d;
+			return {
+				...d,
+				activo: override.activo,
+				motivoBaja: override.motivoBaja,
+			};
+		});
+	}, [docentesDeDirectores, localStatusOverrides]);
+
+	const statusCounts = useMemo(() => {
+		let activos = 0;
+		let inactivos = 0;
+		normalizedDirectores.forEach((d) => {
+			if (d.activo === false) inactivos += 1;
+			else activos += 1;
+		});
+		return { activos, inactivos, todos: normalizedDirectores.length };
+	}, [normalizedDirectores]);
+
+	const canToggleDirectorStatus = (director: User): boolean => {
+		const callerRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol);
+		if (callerRol === 4) return true;
+		if (callerRol === 1) {
+			const callerRegion = currentUserData?.region ?? (currentUserData as any)?.perfil?.region;
+			return (
+				callerRegion !== undefined &&
+				callerRegion !== null &&
+				String(callerRegion) === String(director.region)
+			);
+		}
+		return false;
+	};
 
 	// Unique values extracted dynamically from memory
 	const uniqueDistritos = useMemo(() => {
@@ -128,8 +244,11 @@ const TablaDirectores = ({
 
 	// Filtered list
 	const filteredDocentes = useMemo(() => {
-		if (!docentesDeDirectores) return [];
-		return docentesDeDirectores.filter(d => {
+		if (!normalizedDirectores) return [];
+		return normalizedDirectores.filter(d => {
+			const isActive = d.activo !== false;
+			if (statusFilter === 'activos' && !isActive) return false;
+			if (statusFilter === 'inactivos' && isActive) return false;
 			// 1. Distrito filter
 			if (headerFilters.distrito) {
 				if (d.distrito !== headerFilters.distrito) return false;
@@ -160,14 +279,38 @@ const TablaDirectores = ({
 			}
 			return true;
 		});
-	}, [docentesDeDirectores, headerFilters]);
+	}, [normalizedDirectores, headerFilters, statusFilter]);
 	const [isLoading, setIsLoading] = useState<boolean>(false)
 	const { getDirectorFromEspecialistaCurricular, getNextUsuarios, getPreviousUsuarios, getNextUsuariosEspecialista, getPreviousUsuariosEspecialista, getNextDirectoresAdmin, getPreviousDirectoresAdmin } = useEvaluacionCurricular()
-	const { updateTipoGestion } = useUsuario()
+	const { updateTipoGestion, cambiarEstadoUsuario } = useUsuario()
 	const [docente, setDocente] = useState<User>({})
 	const [showUpdateDirector, setShowUpdateDirector] = useState(false)
 	const [idDirector, setIdDirector] = useState<string>("")
 	const [showDeleteUsuario, setShowDeleteUsuario] = useState(false)
+
+	const handleConfirmToggleStatus = async (
+		dni: string,
+		targetActivo: boolean,
+		motivoBaja?: string
+	) => {
+		try {
+			await cambiarEstadoUsuario(dni, targetActivo, motivoBaja);
+			invalidateDirectoresUgelCache(selectedDirectorForStatus?.region);
+			setLocalStatusOverrides((prev) => ({
+				...prev,
+				[dni]: { activo: targetActivo, motivoBaja: targetActivo ? '' : motivoBaja },
+			}));
+			toast.success(
+				targetActivo
+					? 'Cuenta del director reactivada exitosamente.'
+					: 'Director dado de baja. Se conservó toda su información histórica.'
+			);
+		} catch (err: any) {
+			console.error('Error al cambiar estado del director:', err);
+			toast.error(err?.message || 'No se pudo actualizar el estado de la cuenta.');
+			throw err;
+		}
+	};
 
 	useEffect(() => {
 		if (Object.keys(resultadoBusquedaUsuario).length > 0 || warningDataDocente) {
@@ -254,19 +397,92 @@ const TablaDirectores = ({
 				showUpdateDirector &&
 				<UpdateUsuarioDirector
 					idUsuario={idDirector}
-					handleShowModal={() => setShowUpdateDirector(false)}
+					handleShowModal={() => {
+						invalidateDirectoresUgelCache()
+						setShowUpdateDirector(false)
+					}}
 				/>
 			}
 			{
 				showDeleteUsuario &&
-				<DeleteUsuario handleShowModalDelete={() => setShowDeleteUsuario(false)} idUsuario={`${docente.dni}`} />
+				<DeleteUsuario
+					handleShowModalDelete={() => {
+						invalidateDirectoresUgelCache(docente?.region)
+						setShowDeleteUsuario(false)
+					}}
+					idUsuario={`${docente.dni}`}
+				/>
 			}
+			<CambiarEstadoUsuarioModal
+				isOpen={Boolean(selectedDirectorForStatus)}
+				user={selectedDirectorForStatus}
+				onClose={() => setSelectedDirectorForStatus(null)}
+				onConfirm={handleConfirmToggleStatus}
+			/>
+
+			<div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+				<div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+					<button
+						type="button"
+						onClick={() => setStatusFilter('activos')}
+						className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+							statusFilter === 'activos'
+								? 'bg-white text-emerald-700 shadow-2xs'
+								: 'text-slate-600 hover:text-slate-900'
+						}`}
+					>
+						Activos ({statusCounts.activos})
+					</button>
+					<button
+						type="button"
+						onClick={() => setStatusFilter('inactivos')}
+						className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+							statusFilter === 'inactivos'
+								? 'bg-white text-amber-700 shadow-2xs'
+								: 'text-slate-600 hover:text-slate-900'
+						}`}
+					>
+						De baja ({statusCounts.inactivos})
+					</button>
+					<button
+						type="button"
+						onClick={() => setStatusFilter('todos')}
+						className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+							statusFilter === 'todos'
+								? 'bg-white text-slate-800 shadow-2xs'
+								: 'text-slate-600 hover:text-slate-900'
+						}`}
+					>
+						Todos ({statusCounts.todos})
+					</button>
+				</div>
+			</div>
 			{/* <h2 className={styles.sectionTitle}>
 				<span className={styles.sectionTitleIndicator}></span>
 				{convertRolToTitle(rol)}sdasd
 			</h2> */}
 
 
+			{isLoadingInitial || (isLoadingExternal && (!filteredDocentes || filteredDocentes.length === 0)) ? (
+				<TableSkeleton
+					columns={[
+						'#',
+						'DNI',
+						'Directores',
+						'Institución',
+						'UGEL',
+						'Distrito',
+						'Área',
+						'Característica',
+						'Nivel',
+						'Gestión',
+						'Acciones',
+					]}
+					rows={8}
+					actionButtons={3}
+				/>
+			) : (
+			<div className={styles.tableWrapper}>
 			<table className={`${styles.table} ${isLoadingExternal ? styles.tableLoading : ''}`}>
 				<thead className={styles.tableHeader}>
 					<tr>
@@ -297,40 +513,79 @@ const TablaDirectores = ({
 								</div>
 							)}
 						</th>
-						<th></th>
+						<th>Acciones</th>
 					</tr>
 				</thead>
 				<tbody className={styles.tableBody}>
 					{
-						filteredDocentes?.map((director, index) => {
+						filteredDocentes && filteredDocentes.length > 0 ? filteredDocentes.map((director, index) => {
+							const isInactive = director.activo === false;
+							const allowToggleStatus = canToggleDirectorStatus(director);
+							const nivelTexto = getNivelInstitucionTexto(director.nivelDeInstitucion);
+							const caractTexto = getCaracteristicasDirectivoTexto(director.caracteristicaCurricular);
 							return (
-								<tr key={director.dni || index} className={styles.tableRow}>
+								<tr
+									key={director.dni || index}
+									className={styles.tableRow}
+									style={isInactive ? { opacity: 0.72, backgroundColor: '#fffbeb' } : undefined}
+								>
 									<td className={styles.tableCell}>
-										{index + 1}
+										<span className={styles.tableText}>{index + 1}</span>
 									</td>
 									<td className={styles.tableCell}>
-										<HighlightedText text={director.dni || ''} highlight={searchTerm || ''} />
+										<span className={styles.dniBadge}>
+											<HighlightedText text={director.dni || ''} highlight={searchTerm || ''} />
+										</span>
 									</td>
 									<td className={styles.tableCell}>
-										<HighlightedText text={director.nombres?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} /> <HighlightedText text={director.apellidos?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} />
+										<div className="flex flex-col gap-0.5">
+											<span className={styles.nameText}>
+												<HighlightedText text={director.nombres?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} />{' '}
+												<HighlightedText text={director.apellidos?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} />
+											</span>
+											{isInactive && (
+												<span
+													className="inline-flex items-center w-fit mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200"
+													title={director.motivoBaja ? `Motivo: ${director.motivoBaja}` : 'Cuenta dada de baja'}
+												>
+													De baja{director.motivoBaja ? ` · ${director.motivoBaja}` : ''}
+												</span>
+											)}
+										</div>
 									</td>
 									<td className={styles.tableCell}>
-										<HighlightedText text={director.institucion?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} />
+										<span className={styles.tableText}>
+											<HighlightedText text={director.institucion?.toLocaleUpperCase() || ''} highlight={searchTerm || ''} />
+										</span>
 									</td>
 									<td className={styles.tableCell}>
-										{regionTexto(String(director.region))}
+										<span className={styles.tableText}>{regionTexto(String(director.region))}</span>
 									</td>
 									<td className={styles.tableCell}>
-										{director.distrito || ''}
+										<span className={styles.tableText}>
+											{director.distrito ? (
+												<HighlightedText text={director.distrito} highlight={searchTerm || ''} />
+											) : (
+												'-'
+											)}
+										</span>
 									</td>
 									<td className={styles.tableCell}>
-										{getAreaTexto(director.area)}
+										<span className={styles.tableText}>{getAreaTexto(director.area) || '-'}</span>
 									</td>
 									<td className={styles.tableCell}>
-										{getCaracteristicasDirectivoTexto(director.caracteristicaCurricular)}
+										{caractTexto ? (
+											<span className={styles.caracteristicaBadge}>{caractTexto}</span>
+										) : (
+											<span className={styles.tableText}>-</span>
+										)}
 									</td>
 									<td className={styles.tableCell}>
-										{getNivelInstitucionTexto(director.nivelDeInstitucion)}
+										{nivelTexto ? (
+											<span className={styles.levelBadge}>{nivelTexto}</span>
+										) : (
+											<span className={styles.tableText}>-</span>
+										)}
 									</td>
 									<td className={styles.tableCell}>
 										<select
@@ -343,18 +598,55 @@ const TablaDirectores = ({
 											<option value="privado">Privado</option>
 										</select>
 									</td>
-									<td >
+									<td className={styles.tableCell}>
 										<div className={styles.actions}>
-											<MdEditSquare onClick={() => { setIdDirector(director.dni || ""); setShowUpdateDirector(true) }} className={styles.editButton} />
-											<RiDeleteBinLine onClick={() => { setShowDeleteUsuario(!showDeleteUsuario); setDocente(director) }} className={styles.deleteButton} />
+											<button
+												type="button"
+												onClick={() => { setIdDirector(director.dni || ""); setShowUpdateDirector(true) }}
+												className={`${styles.rowIconBtn} ${styles.editButton}`}
+												title="Editar director"
+											>
+												<MdEditSquare />
+											</button>
+											{allowToggleStatus && (
+												<button
+													type="button"
+													onClick={() => setSelectedDirectorForStatus(director)}
+													title={isInactive ? 'Reactivar cuenta' : 'Dar de baja cuenta'}
+													aria-label={
+														isInactive
+															? `Reactivar cuenta de ${director.nombres || ''} ${director.apellidos || ''}`
+															: `Dar de baja cuenta de ${director.nombres || ''} ${director.apellidos || ''}`
+													}
+													className={`${styles.rowIconBtn} ${isInactive ? styles.reactivateButton : styles.deactivateButton}`}
+												>
+													{isInactive ? <RiUserFollowLine /> : <RiUserUnfollowLine />}
+												</button>
+											)}
+											<button
+												type="button"
+												onClick={() => { setShowDeleteUsuario(!showDeleteUsuario); setDocente(director) }}
+												className={`${styles.rowIconBtn} ${styles.deleteButton}`}
+												title="Eliminar permanentemente"
+											>
+												<RiDeleteBinLine />
+											</button>
 										</div>
 									</td>
 								</tr>
 							)
-						})
+						}) : (
+							<tr>
+								<td colSpan={11} className={styles.emptyState}>
+									No se encontraron directores.
+								</td>
+							</tr>
+						)
 					}
 				</tbody>
 			</table>
+			</div>
+			)}
 			{/* Paginación solo para administradores/especialistas regionales y cuando no hay búsqueda ni filtros activos */}
 			{(currentUserData.rol === 4 || currentUserData.rol === 5) && !isSearching && !isFiltered && (
 				<div className={styles.paginationContainer} style={{ display: 'flex', justifyContent: 'center', marginTop: '20px', gap: '10px' }}>

@@ -1321,7 +1321,15 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
             });
           } else if (est.respuestas && typeof est.respuestas === 'object') {
             respuestasReconstruidas = currentPreguntas.map((p) => {
-              const altSeleccionada = (est.respuestas as any)[p.id || ''];
+              const rawSelected = (est.respuestas as any)[p.id || ''];
+              const altSeleccionada =
+                typeof rawSelected === 'string'
+                  ? rawSelected
+                  : rawSelected && typeof rawSelected === 'object'
+                  ? String(rawSelected.alternativa ?? '')
+                  : rawSelected !== undefined && rawSelected !== null
+                  ? String(rawSelected)
+                  : '';
               const alts =
                 p.alternativas?.map((alt) => ({
                   ...alt,
@@ -1608,36 +1616,40 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
                   <button
                     type="button"
                     role="tab"
+                    id="brechas-tab-burbujas"
+                    aria-controls="brechas-tabpanel"
                     aria-selected={subTab === 'burbujas'}
                     onClick={() => setSubTab('burbujas')}
-                    className={`h-full inline-flex items-center gap-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer outline-none ${
+                    className={`h-full inline-flex items-center gap-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       subTab === 'burbujas'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                     title="Visualización gráfica de criticidad por institución"
                   >
-                    <MdBubbleChart className="w-4 h-4 shrink-0" />
+                    <MdBubbleChart className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Matriz de Burbujas</span>
                   </button>
 
                   <button
                     type="button"
                     role="tab"
+                    id="brechas-tab-decisiones"
+                    aria-controls="brechas-tabpanel"
                     aria-selected={subTab === 'decisiones'}
                     onClick={() => setSubTab('decisiones')}
-                    className={`h-full inline-flex items-center gap-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer outline-none ${
+                    className={`h-full inline-flex items-center gap-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       subTab === 'decisiones'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                     title="Panel consolidado global de decisiones para la UGEL"
                   >
-                    <MdFactCheck className="w-4 h-4 shrink-0" />
+                    <MdFactCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">Decisiones (UGEL)</span>
                     {metricasUgel.kpis.totalCritico > 0 && (
                       <span
-                        className={`px-1.5 py-0.5 text-[11px] font-bold rounded-full transition-colors shrink-0 ${
+                        className={`px-1.5 py-0.5 text-xs font-bold rounded-full transition-colors shrink-0 ${
                           subTab === 'decisiones'
                             ? 'bg-white/20 text-white'
                             : 'bg-rose-100 text-rose-700'
@@ -1667,6 +1679,8 @@ export const UgelBrechasTab: React.FC<UgelBrechasTabProps> = ({
           {/* Contenido dinámico */}
           <div
             key={`${selectedUgelId}_${selectedCategoriaId}_${selectedEtapa}_${subTab}_${localEvaluacionId || ''}`}
+            id="brechas-tabpanel"
+            aria-labelledby={`brechas-tab-${subTab}`}
             className="p-4 sm:p-5"
             role="tabpanel"
             tabIndex={0}

@@ -1,6 +1,6 @@
 import React, { useMemo, useCallback, useState } from 'react';
-import { RiErrorWarningLine, RiLoader4Line } from 'react-icons/ri';
-import { MdHelpOutline } from 'react-icons/md';
+import { RiErrorWarningLine, RiCheckDoubleLine, RiArrowUpCircleLine, RiArrowDownCircleLine } from 'react-icons/ri';
+import { MdHelpOutline, MdAssignment } from 'react-icons/md';
 import { DataEstadisticas, PreguntasRespuestas } from '@/features/types/types';
 import { useColorsFromCSS } from '@/features/hooks/useColorsFromCSS';
 import FiltrosReporte from './FiltrosReporte';
@@ -163,9 +163,11 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
         return true;
       });
 
-      // Calcular porcentajes redondeados
+      // Calcular porcentajes redondeados (sin inflar la última alternativa si tiene 0 respuestas o si faltan conteos)
       const roundedPercentages: number[] = [];
       const total = Number(data.total || 0);
+      const visibleCounts = alternativas.map((alt) => getCountForAlt(alt));
+      const sumVisibleCounts = visibleCounts.reduce((acc, c) => acc + c, 0);
 
       if (total <= 0) {
         alternativas.forEach(() => {
@@ -173,10 +175,15 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
         });
       } else {
         let sumOfRounded = 0;
+        const canBalanceLast =
+          sumVisibleCounts === total &&
+          visibleCounts.length > 0 &&
+          visibleCounts[visibleCounts.length - 1] > 0;
+
         for (let i = 0; i < alternativas.length; i++) {
-          const count = getCountForAlt(alternativas[i]);
+          const count = visibleCounts[i];
           const rawPct = (100 * count) / total;
-          if (i < alternativas.length - 1) {
+          if (i < alternativas.length - 1 || !canBalanceLast) {
             const rounded = Math.round(rawPct);
             roundedPercentages.push(rounded);
             sumOfRounded += rounded;
@@ -220,6 +227,27 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
     [getAlternativaColor]
   );
 
+  // Resumen psicométrico agregado (promedio de acierto, ítem más fácil y más difícil)
+  const resumenPsicometrico = useMemo(() => {
+    if (datosParaReporte.length === 0) return null;
+    const stats = datosParaReporte.map((dat, idx) => {
+      const pregunta = preguntasMap.get(dat.id || '');
+      const resp = obtenerRespuestaPorId(`${dat.id}`);
+      const { svgItems } = processQuestionData(dat, resp, pregunta);
+      const correctItem = svgItems.find((it) => it.isCorrect);
+      return {
+        numero: idx + 1,
+        aciertoPct: correctItem ? correctItem.percentage : null,
+      };
+    }).filter((s) => s.aciertoPct !== null) as Array<{ numero: number; aciertoPct: number }>;
+
+    if (stats.length === 0) return null;
+    const avg = stats.reduce((sum, s) => sum + s.aciertoPct, 0) / stats.length;
+    const easiest = stats.reduce((best, cur) => (cur.aciertoPct > best.aciertoPct ? cur : best), stats[0]);
+    const hardest = stats.reduce((worst, cur) => (cur.aciertoPct < worst.aciertoPct ? cur : worst), stats[0]);
+    return { avg, easiest, hardest };
+  }, [datosParaReporte, preguntasMap, obtenerRespuestaPorId, processQuestionData]);
+
   return (
     <div className="w-full">
       {/* Sección Opcional de Filtros (FiltrosSlot o FiltrosReporte automático) */}
@@ -243,21 +271,40 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
 
       {/* Cabecera y Selector de Columnas */}
       {!forceOneColumn && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 pb-4 border-b border-slate-200/80">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight">
-                {title}
-              </h2>
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
-                {datosParaReporte.length} ítems
-              </span>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5 pb-4 border-b border-slate-200/80">
+          <div className="flex items-start gap-3">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+              style={{
+                backgroundColor: 'var(--eva-50, #eff6ff)',
+                borderColor: 'var(--eva-200, #bfdbfe)',
+                color: 'var(--eva-700, #1d4ed8)',
+              }}
+            >
+              <MdAssignment className="w-5 h-5" />
             </div>
-            {subtitle && (
-              <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                {subtitle}
-              </p>
-            )}
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight">
+                  {title}
+                </h2>
+                <span
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border"
+                  style={{
+                    backgroundColor: 'var(--eva-50, #eff6ff)',
+                    color: 'var(--eva-700, #1d4ed8)',
+                    borderColor: 'var(--eva-200, #bfdbfe)',
+                  }}
+                >
+                  {datosParaReporte.length} ítems
+                </span>
+              </div>
+              {subtitle && (
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  {subtitle}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5 self-end sm:self-auto">
@@ -267,81 +314,158 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
               role="group"
               aria-label="Selector de columnas"
             >
-              <button
-                type="button"
-                onClick={() => handleSelectColumns(1)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer ${
-                  numeroColumnas === 1
-                    ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                }`}
-                title="Ver en 1 columna"
-                aria-pressed={numeroColumnas === 1}
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="3" y="6" width="18" height="4" rx="1.5" />
-                  <rect x="3" y="14" width="18" height="4" rx="1.5" />
-                </svg>
-                <span>1 col</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectColumns(2)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer ${
-                  numeroColumnas === 2
-                    ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                }`}
-                title="Ver en 2 columnas"
-                aria-pressed={numeroColumnas === 2}
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="3" y="4" width="8" height="7" rx="1.5" />
-                  <rect x="13" y="4" width="8" height="7" rx="1.5" />
-                  <rect x="3" y="13" width="8" height="7" rx="1.5" />
-                  <rect x="13" y="13" width="8" height="7" rx="1.5" />
-                </svg>
-                <span>2 cols</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectColumns(3)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer ${
-                  numeroColumnas === 3
-                    ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                }`}
-                title="Ver en 3 columnas"
-                aria-pressed={numeroColumnas === 3}
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="2" y="4" width="5.5" height="16" rx="1.5" />
-                  <rect x="9.25" y="4" width="5.5" height="16" rx="1.5" />
-                  <rect x="16.5" y="4" width="5.5" height="16" rx="1.5" />
-                </svg>
-                <span>3 cols</span>
-              </button>
+              {[1, 2, 3].map((colCount) => {
+                const isActive = numeroColumnas === colCount;
+                return (
+                  <button
+                    key={colCount}
+                    type="button"
+                    onClick={() => handleSelectColumns(colCount)}
+                    style={isActive ? { color: 'var(--eva-700, #1d4ed8)' } : undefined}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer ${
+                      isActive
+                        ? 'bg-white shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                    }`}
+                    title={`Ver en ${colCount} ${colCount === 1 ? 'columna' : 'columnas'}`}
+                    aria-pressed={isActive}
+                  >
+                    {colCount === 1 && (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="3" y="6" width="18" height="4" rx="1.5" />
+                        <rect x="3" y="14" width="18" height="4" rx="1.5" />
+                      </svg>
+                    )}
+                    {colCount === 2 && (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="3" y="4" width="8" height="7" rx="1.5" />
+                        <rect x="13" y="4" width="8" height="7" rx="1.5" />
+                        <rect x="3" y="13" width="8" height="7" rx="1.5" />
+                        <rect x="13" y="13" width="8" height="7" rx="1.5" />
+                      </svg>
+                    )}
+                    {colCount === 3 && (
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="2" y="4" width="5.5" height="16" rx="1.5" />
+                        <rect x="9.25" y="4" width="5.5" height="16" rx="1.5" />
+                        <rect x="16.5" y="4" width="5.5" height="16" rx="1.5" />
+                      </svg>
+                    )}
+                    <span>{colCount === 1 ? '1 col' : `${colCount} cols`}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
 
-      {/* Estados de Carga o Vacío */}
+      {/* Resumen Psicométrico Rápido */}
+      {!loading && resumenPsicometrico && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+          <div
+            className="rounded-xl border px-4 py-3 flex items-center gap-3 bg-white shadow-2xs"
+            style={{ borderColor: 'rgba(var(--eva-200-rgb, 226, 232, 240), 0.9)' }}
+          >
+            <div
+              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--eva-50, #eff6ff)',
+                color: 'var(--eva-700, #1d4ed8)',
+              }}
+            >
+              <RiCheckDoubleLine className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Acierto Promedio
+              </span>
+              <span className="text-lg font-extrabold text-slate-900 tabular-nums">
+                {resumenPsicometrico.avg.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3 flex items-center gap-3 shadow-2xs">
+            <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <RiArrowUpCircleLine className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-700/80">
+                Mayor Acierto
+              </span>
+              <span className="text-lg font-extrabold text-emerald-800 tabular-nums">
+                P{resumenPsicometrico.easiest.numero} · {resumenPsicometrico.easiest.aciertoPct}%
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3 flex items-center gap-3 shadow-2xs">
+            <div className="w-9 h-9 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <RiArrowDownCircleLine className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-rose-700/80">
+                Mayor Dificultad
+              </span>
+              <span className="text-lg font-extrabold text-rose-800 tabular-nums">
+                P{resumenPsicometrico.hardest.numero} · {resumenPsicometrico.hardest.aciertoPct}%
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Estados de Carga (Skeleton) o Vacío */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center p-12 bg-white rounded-2xl border border-slate-200/80 text-center">
-          <RiLoader4Line className="w-8 h-8 text-blue-600 animate-spin mb-3" />
-          <h4 className="text-base font-semibold text-slate-800 mb-1">
-            Procesando estadísticas por pregunta...
-          </h4>
-          <p className="text-sm text-slate-500">
-            Consultando respuestas y frecuencias de los estudiantes.
-          </p>
+        <div
+          role="status"
+          aria-live="polite"
+          className={`grid gap-5 sm:gap-6 ${
+            forceOneColumn || numeroColumnas === 1
+              ? 'grid-cols-1'
+              : numeroColumnas === 2
+              ? 'grid-cols-1 lg:grid-cols-2'
+              : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+          }`}
+        >
+          {Array.from({ length: numeroColumnas === 3 ? 6 : 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden animate-pulse"
+            >
+              <div
+                className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3"
+                style={{ backgroundColor: 'rgba(var(--eva-50-rgb, 248, 250, 252), 0.6)' }}
+              >
+                <div className="flex items-start gap-3 flex-1">
+                  <div className="w-8 h-8 rounded-xl bg-slate-200 shrink-0" />
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-3/4 rounded bg-slate-200" />
+                    <div className="h-3 w-1/2 rounded bg-slate-100" />
+                  </div>
+                </div>
+                <div className="h-6 w-16 rounded-full bg-slate-200 shrink-0" />
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="h-[220px] w-full rounded-xl bg-slate-100/80" />
+                <div className="flex justify-center gap-3 pt-2 border-t border-slate-100">
+                  <div className="h-6 w-20 rounded-full bg-slate-100" />
+                  <div className="h-6 w-20 rounded-full bg-slate-100" />
+                  <div className="h-6 w-20 rounded-full bg-slate-100" />
+                  <div className="h-6 w-20 rounded-full bg-slate-100" />
+                </div>
+              </div>
+            </div>
+          ))}
+          <span className="sr-only">Procesando estadísticas por pregunta...</span>
         </div>
       ) : warningEvaEstudianteSinRegistro ? (
-        <div className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-amber-800 text-sm">
-          <RiErrorWarningLine className="w-5 h-5 text-amber-600 shrink-0" />
+        <div
+          role="alert"
+          className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-amber-800 text-sm"
+        >
+          <RiErrorWarningLine className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
           <span>{warningEvaEstudianteSinRegistro}</span>
         </div>
       ) : datosParaReporte.length === 0 ? (
@@ -376,16 +500,39 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
               respuestaCorrecta,
               pregunta
             );
+            const correctItem = svgItems.find((it) => it.isCorrect);
+            const aciertoPct = correctItem ? correctItem.percentage : null;
+            const aciertoBadgeClass =
+              aciertoPct === null
+                ? ''
+                : aciertoPct >= 70
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : aciertoPct >= 40
+                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200';
 
             return (
               <div
                 key={dat.id || index}
-                className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden"
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden"
               >
                 {/* Cabecera de la Pregunta */}
-                <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-50/90 to-white border-b border-slate-100 flex items-start justify-between gap-3">
+                <div
+                  className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(var(--eva-50-rgb, 239, 246, 255), 0.65) 0%, #ffffff 100%)',
+                  }}
+                >
                   <div className="flex items-start gap-3 min-w-0">
-                    <span className="shrink-0 flex items-center justify-center w-8 h-8 rounded-xl bg-blue-50 text-blue-700 font-bold text-xs border border-blue-200/60 shadow-2xs">
+                    <span
+                      className="shrink-0 flex items-center justify-center w-8 h-8 rounded-xl font-extrabold text-xs border shadow-2xs"
+                      style={{
+                        backgroundColor: 'var(--eva-50, #eff6ff)',
+                        color: 'var(--eva-700, #1d4ed8)',
+                        borderColor: 'var(--eva-200, #bfdbfe)',
+                      }}
+                    >
                       {numeroOrden}
                     </span>
                     <div className="min-w-0">
@@ -406,11 +553,21 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
                       )}
                     </div>
                   </div>
-                  {dat.total !== undefined && (
-                    <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium text-slate-600 bg-slate-100 border border-slate-200/80">
-                      {dat.total} resp.
-                    </span>
-                  )}
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    {aciertoPct !== null && (
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border tabular-nums ${aciertoBadgeClass}`}
+                        title="Porcentaje de aciertos en esta pregunta"
+                      >
+                        {aciertoPct}% acierto
+                      </span>
+                    )}
+                    {dat.total !== undefined && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 tabular-nums">
+                        {Number(dat.total).toLocaleString('es-PE')} resp.
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Contenedor del Gráfico SVG Vectorial y Leyenda Inferior */}
@@ -428,8 +585,8 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
                     />
                   </div>
 
-                  {/* Leyenda Horizontal Inferior */}
-                  <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mt-4 pt-3.5 border-t border-slate-100/90">
+                  {/* Leyenda Horizontal Inferior en chips */}
+                  <div className="flex flex-wrap items-center justify-center gap-2 mt-4 pt-3.5 border-t border-slate-100/90">
                     {alternativas.map((alt, altIdx) => {
                       const altLetter = (alt.alternativa || '').toLowerCase();
                       const isCorrect = respuestaCorrecta.toLowerCase() === altLetter;
@@ -444,25 +601,28 @@ const ReporteEvaluacionPorPregunta: React.FC<ReporteEvaluacionPorPreguntaProps> 
                       return (
                         <div
                           key={altIdx}
-                          className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-500 select-none"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border select-none ${
+                            isCorrect
+                              ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
+                              : 'bg-slate-50 border-slate-200/80 text-slate-600'
+                          }`}
                           title={alt.descripcion ? `${labelLegend}: ${alt.descripcion}` : labelLegend}
                         >
                           <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs"
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: color }}
                             aria-hidden="true"
                           />
-                          <span>
-                            {labelLegend}{' '}
-                            <span className="text-slate-400 font-normal">
-                              ({count} • {pct}%)
-                            </span>
-                            {isCorrect && (
-                              <span className="ml-1 text-emerald-600 font-bold" title="Respuesta Correcta">
-                                ✓
-                              </span>
-                            )}
+                          <span>{labelLegend}</span>
+                          <span className="font-normal opacity-80 tabular-nums">
+                            {count.toLocaleString('es-PE')} ({pct}%)
                           </span>
+                          {isCorrect && (
+                            <span className="text-emerald-600 font-bold" title="Respuesta Correcta">
+                              <span aria-hidden="true">✓</span>
+                              <span className="sr-only">(Respuesta correcta)</span>
+                            </span>
+                          )}
                         </div>
                       );
                     })}

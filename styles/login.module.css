@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap');
-
 .container {
   position: relative;
   min-height: 100vh;
@@ -195,6 +193,69 @@
   width: 100%;
 }
 
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.passwordWrapper {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.passwordInput {
+  padding-right: 3.25rem;
+}
+
+.togglePasswordBtn {
+  position: absolute;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.togglePasswordBtn:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.togglePasswordBtn:focus-visible {
+  outline: 2px solid var(--color-login-accent, #facc15);
+  outline-offset: 2px;
+}
+
+.togglePasswordBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.capsLockHint {
+  display: inline-block;
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #fde68a;
+}
+
 .input {
   width: 100%;
   padding: 1.125rem 1.25rem;
@@ -215,13 +276,19 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-login-accent, #facc15) 10%, transparent);
 }
 
+.input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .input::placeholder {
   color: #94a3b8;
 }
 
 .button {
   width: 100%;
-  padding: 1.125rem;
+  min-height: 52px;
+  padding: 1rem 1.125rem;
   background-color: var(--color-login-accent, #facc15);
   color: #0f172a;
   border: none;
@@ -231,18 +298,45 @@
   font-weight: 700;
   letter-spacing: 0.5px;
   cursor: pointer;
-  transition: all 0.3s ease;
-  margin-top: 1rem;
+  transition: all 0.2s ease;
+  margin-top: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.button:hover {
+.button:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--color-login-accent, #facc15) 85%, #ffffff);
   transform: translateY(-2px);
   box-shadow: 0 10px 25px color-mix(in srgb, var(--color-login-accent, #facc15) 30%, transparent);
 }
 
-.button:active {
+.button:active:not(:disabled) {
   transform: translateY(0);
+}
+
+.button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.8;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.buttonLoadingContent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.loaderIconInline {
+  animation: spin 1s linear infinite;
+  font-size: 1.25rem;
+  color: #0f172a;
 }
 
 .warning {
@@ -330,6 +424,32 @@
   font-family: inherit;
 }
 
-.forgotPasswordLink:hover {
+.forgotPasswordLink:hover:not(:disabled) {
   color: var(--color-login-accent, #facc15);
+}
+
+.forgotPasswordLink:focus-visible {
+  outline: 2px solid var(--color-login-accent, #facc15);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.forgotPasswordLink:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leftColumn,
+  .loginCard,
+  .loaderIcon,
+  .loaderIconInline {
+    animation: none;
+  }
+
+  .button,
+  .input,
+  .togglePasswordBtn {
+    transition: none;
+  }
 }

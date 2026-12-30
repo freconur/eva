@@ -31,8 +31,15 @@ export const useDirectores = () => {
     }
   };
 
-  const getDocentesByDniDirector = (dniDirector: string, dniPredecesor?: string) => {
-    if (!dniDirector) return () => {};
+  const getDocentesByDniDirector = (
+    dniDirector: string,
+    dniPredecesor?: string,
+    onFirstLoad?: () => void
+  ) => {
+    if (!dniDirector) {
+      onFirstLoad?.();
+      return () => {};
+    }
     const pathRef = collection(db, "usuarios");
     const effectivePredecesor = dniPredecesor || currentUserData?.dniDirectorPredecesor;
     const dnis = [String(dniDirector).trim()];
@@ -50,33 +57,61 @@ export const useDirectores = () => {
       ? query(pathRef, where("dniDirector", "==", dnis[0]))
       : query(pathRef, where("dniDirector", "in", dnis.slice(0, 30)));
 
-    const unsubscribe = onSnapshot(q, async (querySnapshot) => {
-      const baseDocentesMap = new Map<string, User>();
-      querySnapshot.forEach((doc) => {
-        const data = doc.data() as User;
-        const key = String(data.dni || doc.id);
-        if (!baseDocentesMap.has(key)) {
-          baseDocentesMap.set(key, data);
+    let isCancelled = false;
+    let firstLoaded = false;
+
+    const unsubscribe = onSnapshot(
+      q,
+      async (querySnapshot) => {
+        const baseDocentesMap = new Map<string, User>();
+        querySnapshot.forEach((docSnap) => {
+          const data = docSnap.data() as User;
+          const key = String(data.dni || docSnap.id);
+          if (!baseDocentesMap.has(key)) {
+            baseDocentesMap.set(key, { ...data, dni: data.dni || docSnap.id });
+          }
+        });
+        const baseDocentes = Array.from(baseDocentesMap.values());
+
+        // 1. Render progresivo inmediato: despachar docentes base sin esperar N+1 consultas de estudiantes
+        if (!isCancelled) {
+          dispatch({ type: AppAction.USUARIOS_BY_ROL, payload: baseDocentes });
+          if (!firstLoaded) {
+            firstLoaded = true;
+            onFirstLoad?.();
+          }
         }
-      });
-      const baseDocentes = Array.from(baseDocentesMap.values());
 
-      const docentesConEstudiantes: User[] = await Promise.all(
-        baseDocentes.map(async (user) => {
-          if (!user.dni) return { ...user, totalEstudiantes: 0, estudiantesPorGrado: {} };
-          const { total, porGrado } = await fetchEstudiantesDataForDocente(String(user.dni));
-          return {
-            ...user,
-            totalEstudiantes: total,
-            estudiantesPorGrado: porGrado
-          };
-        })
-      );
+        // 2. Hidratar conteos de estudiantes en segundo plano
+        if (baseDocentes.length === 0) return;
+        const docentesConEstudiantes: User[] = await Promise.all(
+          baseDocentes.map(async (user) => {
+            if (!user.dni) return { ...user, totalEstudiantes: 0, estudiantesPorGrado: {} };
+            const { total, porGrado } = await fetchEstudiantesDataForDocente(String(user.dni));
+            return {
+              ...user,
+              totalEstudiantes: total,
+              estudiantesPorGrado: porGrado
+            };
+          })
+        );
 
-      dispatch({ type: AppAction.USUARIOS_BY_ROL, payload: docentesConEstudiantes });
-    });
+        if (!isCancelled) {
+          dispatch({ type: AppAction.USUARIOS_BY_ROL, payload: docentesConEstudiantes });
+        }
+      },
+      () => {
+        if (!firstLoaded) {
+          firstLoaded = true;
+          onFirstLoad?.();
+        }
+      }
+    );
 
-    return unsubscribe;
+    return () => {
+      isCancelled = true;
+      unsubscribe();
+    };
   };
   const gettAllProfesores = async () => {
     const pathRef = collection(db, 'usuarios')

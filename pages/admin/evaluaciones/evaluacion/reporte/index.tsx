@@ -2,7 +2,6 @@ import { useGlobalContext } from '@/features/context/GlolbalContext';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
-import { useColorsFromCSS } from '@/features/hooks/useColorsFromCSS';
 import { ModoOrganizarModal } from '@/components/reportes/ModoOrganizarModal';
 import {
   Chart as ChartJS,
@@ -16,11 +15,13 @@ import {
   Legend,
 } from 'chart.js';
 import { PreguntasRespuestas } from '@/features/types/types';
-import { RiLoader4Line } from 'react-icons/ri';
 import { RiBuilding4Line, RiGraduationCapLine } from 'react-icons/ri';
 import styles from './Reporte.module.css';
+import {
+  AdminReporteSkeleton,
+  ChartCardSkeleton,
+} from '@/components/reportes/admin/AdminReporteSkeleton';
 import PrivateRouteEspecialista from '@/components/layouts/PrivateRoutesEspecialista';
-import AcordeonGraficosTendencia from '@/components/reportes/AcordeonGraficosTendencia';
 import ReporteEvaluacionPorPregunta from '@/components/reportes/ReporteEvaluacionPorPregunta';
 import LazyReportSection from '@/components/reportes/LazyReportSection';
 import PieChartComponent from '@/components/reportes/PieChartComponent';
@@ -42,6 +43,7 @@ import {
 } from '@/components/evaluaciones/evaluacionesColorThemes';
 import { DirectorLayoutMode } from '@/components/reportes/director/DirectorLayoutModeSwitch';
 import AdminTabsNav, { AdminTabKey } from '@/components/reportes/admin/AdminTabsNav';
+import EvaluacionQuickSwitcher from '@/components/reportes/admin/EvaluacionQuickSwitcher';
 import tabsStyles from '@/components/reportes/director/DirectorTabsNav.module.css';
 
 // Hook
@@ -79,102 +81,6 @@ ChartJS.register(
   Tooltip,
   Legend
 );
-
-const options = {
-  interaction: {
-    intersect: false,
-    mode: 'index' as const,
-  },
-  plugins: {
-    legend: {
-      position: 'center' as const,
-    },
-    title: {
-      display: true,
-      text: 'estadistica de respuestas',
-    },
-    tooltip: {
-      backgroundColor: 'rgba(15, 23, 42, 0.95)',
-      titleColor: '#ffffff',
-      bodyColor: '#ffffff',
-      borderColor: 'rgba(59, 130, 246, 0.5)',
-      borderWidth: 2,
-      cornerRadius: 12,
-      displayColors: true,
-      titleFont: {
-        size: 16,
-        weight: 'bold' as const,
-        family: "'Inter', 'Helvetica', 'Arial', sans-serif",
-      },
-      bodyFont: {
-        size: 14,
-        family: "'Inter', 'Helvetica', 'Arial', sans-serif",
-      },
-      padding: 16,
-      titleSpacing: 8,
-      bodySpacing: 8,
-      boxPadding: 8,
-      callbacks: {
-        title: function (context: any) {
-          return `📊 Alternativa: ${context[0].label.toUpperCase()}`;
-        },
-        label: function (context: any) {
-          const value = context.parsed.y;
-          const dataset = context.dataset;
-          const total = Array.isArray(dataset.data)
-            ? dataset.data.reduce((a: number, b: number) => a + b, 0)
-            : 0;
-          const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0';
-          return [
-            `👥 Cantidad: ${value.toLocaleString('es-PE')}`,
-            `📈 Porcentaje: ${percentage}%`,
-            `📊 Total: ${total.toLocaleString('es-PE')}`,
-          ];
-        },
-        labelColor: function (context: any) {
-          const dataset = context.dataset;
-          const index = context.dataIndex;
-          const borderColor = Array.isArray(dataset.borderColor)
-            ? dataset.borderColor[index]
-            : (typeof dataset.borderColor === 'string' ? dataset.borderColor : '#6b7280');
-          const backgroundColor = Array.isArray(dataset.backgroundColor)
-            ? dataset.backgroundColor[index]
-            : (typeof dataset.backgroundColor === 'string' ? dataset.backgroundColor : '#6b7280');
-
-          return {
-            borderColor: borderColor,
-            backgroundColor: backgroundColor,
-            borderWidth: 3,
-            borderRadius: 4,
-          };
-        },
-      },
-    },
-  },
-  scales: {
-    x: {
-      ticks: {
-        color: function (context: any) {
-          const chart = context.chart;
-          const dataset = chart.data.datasets[0];
-          const index = context.index;
-          const bgColor = Array.isArray(dataset.backgroundColor)
-            ? dataset.backgroundColor[index]
-            : (typeof dataset.backgroundColor === 'string' ? dataset.backgroundColor : '');
-          if (bgColor.includes('34, 197, 94') || bgColor.includes('rgb(34, 197, 94)')) {
-            return '#22c55e';
-          }
-          return '#374151';
-        },
-        font: {
-          size: 13,
-          weight: '600' as const,
-          family: "'Inter', 'Helvetica', 'Arial', sans-serif",
-        },
-      },
-    },
-  },
-};
 
 const Reporte = () => {
   const router = useRouter();
@@ -252,9 +158,12 @@ const Reporte = () => {
     loadConsolidado,
     fetchBarGraphicsData,
     fetchReportePreguntas,
+    isAdmin,
+    isPureAdmin,
+    isEspecialistaRegional,
+    canChangeRegion,
+    userRegion,
   } = useReporteAdmin();
-
-  const { prepareBarChartData } = useColorsFromCSS();
 
   const defaultLayout = [
     'pie_chart',
@@ -399,22 +308,6 @@ const Reporte = () => {
     }
   };
 
-  // Permisos exclusivos de Administrador para configurar variante y fondo del banner
-  const [isAuditing, setIsAuditing] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const audited = sessionStorage.getItem('audited_user');
-      const realAdmin = sessionStorage.getItem('real_admin_user');
-      setIsAuditing(Boolean(audited || realAdmin));
-    }
-  }, [currentUserData]);
-
-  const userRol = Number(currentUserData?.rol ?? (currentUserData as any)?.perfil?.rol);
-  const isAdmin = Boolean(isAuditing || userRol === 4);
-  const isPureAdmin = Boolean(userRol === 4 && !isAuditing);
-  const isEspecialistaRegional = userRol === 5;
-  const canChangeRegion = Boolean(isAdmin || isEspecialistaRegional);
   const canChangeRegionEvolucion = Boolean(isPureAdmin || isEspecialistaRegional);
 
   const {
@@ -484,8 +377,6 @@ const Reporte = () => {
     evolucionCategoriasRingNivelesByRole,
     evaluacion
   );
-
-  const userRegion = currentUserData?.region ?? (currentUserData as any)?.perfil?.region;
 
   // Métricas agregadas para el Hero Banner de Especialistas y Panel General
   const totalEstudiantesEvaluados = useMemo(() => {
@@ -597,6 +488,29 @@ const Reporte = () => {
       fetchReportePreguntas();
     }
   }, [activeTab, dataReportePreguntas.length, loadingReportePreguntas, fetchReportePreguntas]);
+
+  // Carga diferida (Lazy loading) del detalle de directores en modo realtime
+  useEffect(() => {
+    const isRealtime = (evaluacion as any)?.realtimeEnabled === true;
+    const needsDirectoresDetalle =
+      layoutMode === 'cascade' || activeTab === 'directores' || activeTab === 'evolucion';
+
+    if (
+      isRealtime &&
+      needsDirectoresDetalle &&
+      !detalleDirectoresCargado &&
+      !loadingDetalleDirectores
+    ) {
+      fetchRealtimeDirectoresDetalle();
+    }
+  }, [
+    evaluacion,
+    layoutMode,
+    activeTab,
+    detalleDirectoresCargado,
+    loadingDetalleDirectores,
+    fetchRealtimeDirectoresDetalle,
+  ]);
 
   // Secciones visibles según si Brechas y Evolución están habilitadas
   const visibleSections = useMemo<AdminTabKey[]>(() => {
@@ -766,12 +680,7 @@ const Reporte = () => {
         case 'ugel_stacked':
           return evaluacion.tipoDeEvaluacion === '1' && (
             loaderDataGraficoUgelStacked ? (
-              <div className={styles.loaderContainer} style={{ minHeight: '300px' }}>
-                <div className={styles.loaderContent}>
-                  <RiLoader4Line className={styles.loaderIcon} />
-                  <span className={styles.loaderText}>Procesando comparativa regional...</span>
-                </div>
-              </div>
+              <ChartCardSkeleton title="Procesando comparativa regional..." variant="bar" minHeight={340} />
             ) : (
               dataGraficoUgelStacked && dataGraficoUgelStacked.length > 0 && (
                 <BarChartUgelStacked data={dataGraficoUgelStacked} />
@@ -781,12 +690,7 @@ const Reporte = () => {
         case 'directores_bar':
           return evaluacion.tipoDeEvaluacion === '1' && (
             loadingDirectoresBar ? (
-              <div className={styles.loaderContainer} style={{ minHeight: '300px' }}>
-                <div className={styles.loaderContent}>
-                  <RiLoader4Line className={styles.loaderIcon} />
-                  <span className={styles.loaderText}>Procesando analytics de directores...</span>
-                </div>
-              </div>
+              <ChartCardSkeleton title="Procesando analytics de directores..." variant="bar" minHeight={340} />
             ) : (
               (evaluacion as any)?.realtimeEnabled && !detalleDirectoresCargado ? (
                 <div className={styles.loaderContainer} style={{ minHeight: '300px', flexDirection: 'column', gap: '1rem', justifyContent: 'center', alignItems: 'center', border: '1px dashed #cbd5e1', borderRadius: '12px', padding: '2rem', backgroundColor: '#f8fafc' }}>
@@ -794,23 +698,9 @@ const Reporte = () => {
                     Las calificaciones detalladas por director se mostrarán una vez que se cargue el detalle de participación.
                   </p>
                   <button
+                    type="button"
                     onClick={() => fetchRealtimeDirectoresDetalle()}
-                    style={{
-                      padding: '0.5rem 1rem',
-                      backgroundColor: 'var(--eva-600, #2563eb)',
-                      color: '#fff',
-                      borderRadius: '6px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontWeight: '600',
-                      transition: 'background-color 0.2s',
-                    }}
-                    onMouseOver={(e) =>
-                      (e.currentTarget.style.backgroundColor = 'var(--eva-700, #1d4ed8)')
-                    }
-                    onMouseOut={(e) =>
-                      (e.currentTarget.style.backgroundColor = 'var(--eva-600, #2563eb)')
-                    }
+                    className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold text-white bg-[var(--eva-600,#2563eb)] hover:bg-[var(--eva-700,#1d4ed8)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 transition-colors cursor-pointer"
                   >
                     Cargar Detalle de Calificaciones
                   </button>
@@ -839,12 +729,7 @@ const Reporte = () => {
         case 'docentes_buckets':
           return evaluacion.tipoDeEvaluacion === '1' && (
             loadingProfesoresBuckets ? (
-              <div className={styles.loaderContainer} style={{ minHeight: '200px' }}>
-                <div className={styles.loaderContent}>
-                  <RiLoader4Line className={styles.loaderIcon} />
-                  <span className={styles.loaderText}>Cargando distribución de docentes...</span>
-                </div>
-              </div>
+              <ChartCardSkeleton title="Cargando distribución de docentes..." variant="bar" minHeight={260} />
             ) : (
               computedDocentesBuckets.length > 0 && (
                 <BarChartDocentesBuckets
@@ -858,12 +743,7 @@ const Reporte = () => {
         case 'participacion_directores':
           return evaluacion.tipoDeEvaluacion === '1' && (
             loadingDirectoresBar ? (
-              <div className={styles.loaderContainer} style={{ minHeight: '300px' }}>
-                <div className={styles.loaderContent}>
-                  <RiLoader4Line className={styles.loaderIcon} />
-                  <span className={styles.loaderText}>Cargando participación...</span>
-                </div>
-              </div>
+              <ChartCardSkeleton title="Cargando participación de directores..." variant="donut" minHeight={320} />
             ) : (
               dataDirectoresBar && dataDirectoresBar.length > 0 && (
                 <ParticipacionDirectoresChart 
@@ -885,36 +765,6 @@ const Reporte = () => {
         {chartNode}
       </div>
     );
-  };
-
-  const iterateData = (data: any, respuesta: string) => {
-    // Clonar data para no mutar el estado original
-    const clonedData = { ...data };
-    
-    if (Array.isArray(clonedData.alternativas)) {
-      // Filtrar la alternativa "no respondió" si su cantidad es 0
-      clonedData.alternativas = clonedData.alternativas.filter((alt: any) => {
-        const isNoRespondio = alt.descripcion?.toLowerCase() === 'no respondio';
-        if (isNoRespondio) {
-          return (alt.cantidad ?? 0) > 0;
-        }
-        return true;
-      });
-    }
-
-    const chartData = prepareBarChartData(clonedData, respuesta);
-    
-    if (chartData && chartData.labels && Array.isArray(clonedData.alternativas)) {
-      chartData.labels = chartData.labels.map((label: string, idx: number) => {
-        const altObj = clonedData.alternativas[idx];
-        if (altObj && altObj.descripcion?.toLowerCase() === 'no respondio') {
-          return 'NR';
-        }
-        return label.toUpperCase();
-      });
-    }
-    
-    return chartData;
   };
 
   const preguntasOrdenadas = useMemo(() => {
@@ -968,7 +818,7 @@ const Reporte = () => {
           iconBg: 'bg-blue-50 border-blue-200/80',
           description: 'Distribución general de niveles de logro y comparativa macro por UGEL.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
               {totalEstudiantesEvaluados.toLocaleString('es-PE')} evaluados
             </span>
           ),
@@ -981,7 +831,7 @@ const Reporte = () => {
           iconBg: 'bg-purple-50 border-purple-200/80',
           description: 'Monitoreo de participación institucional, ranking y reporte por directivo.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200/60">
               {directoresStats.participo} de {directoresStats.total} ({porcentajeCobertura}%)
             </span>
           ),
@@ -994,7 +844,7 @@ const Reporte = () => {
           iconBg: 'bg-emerald-50 border-emerald-200/80',
           description: 'Distribución por rangos de desempeño docente, metas pedagógicas y detalle.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
               {fullDocentesData?.length || 0} docentes
             </span>
           ),
@@ -1007,7 +857,7 @@ const Reporte = () => {
           iconBg: 'bg-amber-50 border-amber-200/80',
           description: 'Matriz de brechas regional UGEL con cuadrantes de priorización y decisiones pedagógicas.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/60">
               Regional UGEL
             </span>
           ),
@@ -1020,7 +870,7 @@ const Reporte = () => {
           iconBg: 'bg-indigo-50 border-indigo-200/80',
           description: 'Evolución histórica y análisis comparativo longitudinal de niveles de logro.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
               Longitudinal
             </span>
           ),
@@ -1033,7 +883,7 @@ const Reporte = () => {
           iconBg: 'bg-cyan-50 border-cyan-200/80',
           description: 'Desglose por ítem, porcentaje de aciertos, distractores y desempeño psicométrico.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200/60">
               {preguntasRespuestas.length} preguntas
             </span>
           ),
@@ -1046,7 +896,7 @@ const Reporte = () => {
           iconBg: 'bg-violet-50 border-violet-200/80',
           description: 'Consulta longitudinal por institución educativa y director participante.',
           badge: (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700 border border-violet-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200/60">
               {directoresStats.participo} I.E. participantes
             </span>
           ),
@@ -1090,11 +940,8 @@ const Reporte = () => {
         <div ref={directorsDetailRef}>
           {(elementosVisibles.includes('tabla_directores') || selectedDirectorStatus) && (
             loadingDetalleDirectores ? (
-              <div className={styles.loaderContainer} style={{ minHeight: '150px', marginTop: '1.5rem' }}>
-                <div className={styles.loaderContent}>
-                  <RiLoader4Line className={styles.loaderIcon} />
-                  <span className={styles.loaderText}>Cargando perfiles y detalle de directores...</span>
-                </div>
+              <div className="mt-6">
+                <ChartCardSkeleton title="Cargando perfiles y detalle de directores..." variant="table" minHeight={260} />
               </div>
             ) : (
               <TablaParticipacionDirectores
@@ -1141,6 +988,8 @@ const Reporte = () => {
               selectedRange={selectedRange || ''}
               metaSatisfactorio={evaluacion?.metaSatisfactorio || 80}
               onSaveMeta={handleSaveMeta}
+              canChangeRegion={canChangeRegion}
+              initialRegion={canChangeRegion ? '' : String(userRegion || '')}
             />
           )}
         </div>
@@ -1210,12 +1059,11 @@ const Reporte = () => {
   const renderEvolucionContent = () => {
     if (loadingMatrizConfig) {
       return (
-        <div className="flex flex-col items-center justify-center py-14 px-4 bg-slate-50/70 rounded-2xl border border-slate-200/80">
-          <RiLoader4Line className="w-8 h-8 text-blue-600 animate-spin mb-2" />
-          <p className="text-sm font-medium text-slate-600">
-            Verificando campaña longitudinal de la evaluación...
-          </p>
-        </div>
+        <ChartCardSkeleton
+          title="Verificando campaña longitudinal de la evaluación..."
+          variant="table"
+          minHeight={280}
+        />
       );
     }
 
@@ -1358,21 +1206,20 @@ const Reporte = () => {
 
   const pageTitle = evaluacion?.nombre?.trim() || 'Reporte de Evaluación';
 
-  if (loaderReporteDirector || !evaluacion) {
+  if (loaderReporteDirector || !evaluacion || !evaluacion.id) {
     return (
       <>
         <Head>
           <title>{pageTitle}</title>
         </Head>
         <div
-          className={styles.loaderContainer}
+          className={styles.mainContainer}
           data-palette={activeColorTheme.id}
           style={reporteRootStyle}
         >
-          <div className={styles.loaderContent}>
-            <RiLoader4Line className={styles.loaderIcon} />
-            <span className={styles.loaderText}>...cargando</span>
-          </div>
+          <main>
+            <AdminReporteSkeleton bannerMode={bannerMode} />
+          </main>
         </div>
       </>
     );
@@ -1429,6 +1276,14 @@ const Reporte = () => {
                   : undefined
               }
               canConfigureBanner={isAdmin}
+              customActions={
+                <EvaluacionQuickSwitcher
+                  currentEvaluacion={evaluacion}
+                  variant="glass"
+                  enableGlobalShortcut={bannerMode === 'ejecutivo'}
+                  paletteCssVars={activeColorTheme.cssVars}
+                />
+              }
             />
           )}
 
@@ -1456,6 +1311,14 @@ const Reporte = () => {
             onToggleBannerMode={handleToggleBannerMode}
             layoutMode={layoutMode}
             onChangeLayoutMode={handleToggleLayoutMode}
+            switcherControls={
+              <EvaluacionQuickSwitcher
+                currentEvaluacion={evaluacion}
+                variant="light"
+                enableGlobalShortcut={bannerMode === 'compacto'}
+                paletteCssVars={activeColorTheme.cssVars}
+              />
+            }
           />
 
           {/* Barra Ergonómica de Pestañas (Tabs) / Salto Rápido en Cascada */}
@@ -1463,7 +1326,7 @@ const Reporte = () => {
             id="admin-tabs-nav-container"
             className={`transition-all duration-200 ${
               layoutMode === 'cascade'
-                ? 'sticky top-0 z-[300] bg-white/95 backdrop-blur-md pt-2 pb-1.5 mb-6 border-b border-slate-200/80 shadow-2xs'
+                ? 'sticky top-0 z-[300] bg-white/95 backdrop-blur-md pt-2'
                 : ''
             }`}
           >
@@ -1483,43 +1346,94 @@ const Reporte = () => {
           {layoutMode === 'tabs' ? (
             <div className="bg-white border-x-2 border-b-2 border-[var(--eva-600,#2563eb)] rounded-b-3xl p-4 sm:p-6 shadow-xs -mt-[2px] min-h-[520px]">
               {activeTab === 'general' && (
-                <div key="general" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="general"
+                  id="section-general"
+                  aria-labelledby="tab-general"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderGeneralContent()}
                 </div>
               )}
               {activeTab === 'directores' && (
-                <div key="directores" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="directores"
+                  id="section-directores"
+                  aria-labelledby="tab-directores"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderDirectoresContent()}
                 </div>
               )}
               {activeTab === 'docentes' && (
-                <div key="docentes" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="docentes"
+                  id="section-docentes"
+                  aria-labelledby="tab-docentes"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderDocentesContent()}
                 </div>
               )}
               {activeTab === 'brechas' && isEvaluacionConfigurada && (
-                <div key="brechas" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="brechas"
+                  id="section-brechas"
+                  aria-labelledby="tab-brechas"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderBrechasContent()}
                 </div>
               )}
               {activeTab === 'tendencia' && (
-                <div key="tendencia" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="tendencia"
+                  id="section-tendencia"
+                  aria-labelledby="tab-tendencia"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderTendenciaContent(true)}
                 </div>
               )}
               {activeTab === 'preguntas' && (
-                <div key="preguntas" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="preguntas"
+                  id="section-preguntas"
+                  aria-labelledby="tab-preguntas"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderPreguntasContent(true)}
                 </div>
               )}
               {activeTab === 'evolucion' && (
-                <div key="evolucion" className={tabsStyles.tabContentPanel} role="tabpanel" tabIndex={0}>
+                <div
+                  key="evolucion"
+                  id="section-evolucion"
+                  aria-labelledby="tab-evolucion"
+                  className={tabsStyles.tabContentPanel}
+                  role="tabpanel"
+                  tabIndex={0}
+                >
                   {renderEvolucionContent()}
                 </div>
               )}
             </div>
           ) : (
-            renderCascadeView()
+            <div className="bg-white border-x-2 border-b-2 border-[var(--eva-600,#2563eb)] rounded-b-3xl p-4 sm:p-6 shadow-xs -mt-[2px] min-h-[520px]">
+              {renderCascadeView()}
+            </div>
           )}
         </main>
 

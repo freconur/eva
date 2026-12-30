@@ -49,6 +49,7 @@ export const useEvaluacionesBannerConfig = (
   const [customSubtitle, setCustomSubtitle] = useState<string | null>(null);
   const [paletteId, setPaletteId] = useState<EvaluacionesPaletteId>(DEFAULT_EVALUACIONES_PALETTE_ID);
   const [palettesByRoute, setPalettesByRoute] = useState<RolePalettesMap>(buildDefaultRolePalettes);
+  const [allPalettesByKey, setAllPalettesByKey] = useState<Record<string, EvaluacionesPaletteId>>({});
   const [isSavingTexts, setIsSavingTexts] = useState<boolean>(false);
   const [isSavingPalette, setIsSavingPalette] = useState<boolean>(false);
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
@@ -121,6 +122,17 @@ export const useEvaluacionesBannerConfig = (
             }
           });
           setPalettesByRoute(nextRolePalettes);
+
+          const nextAllPalettes: Record<string, EvaluacionesPaletteId> = {};
+          if (data && typeof data === 'object') {
+            Object.entries(data).forEach(([k, v]: [string, any]) => {
+              const candidate = v?.palette;
+              if (isValidEvaluacionesPaletteId(candidate)) {
+                nextAllPalettes[k] = candidate;
+              }
+            });
+          }
+          setAllPalettesByKey(nextAllPalettes);
         } else {
           setVariant(defaultVariant);
           setBackgroundImage(null);
@@ -129,6 +141,7 @@ export const useEvaluacionesBannerConfig = (
           setCustomSubtitle(null);
           setPaletteId(DEFAULT_EVALUACIONES_PALETTE_ID);
           setPalettesByRoute(buildDefaultRolePalettes());
+          setAllPalettesByKey({});
         }
         setLoadingConfig(false);
       },
@@ -425,6 +438,10 @@ export const useEvaluacionesBannerConfig = (
       if (isCurrentRoute) {
         setPaletteId(nextPaletteId);
       }
+      setAllPalettesByKey((prev) => ({
+        ...prev,
+        [effectiveRouteKey]: nextPaletteId,
+      }));
       if (
         effectiveRouteKey === 'admin' ||
         effectiveRouteKey === 'especialistas' ||
@@ -505,6 +522,7 @@ export const useEvaluacionesBannerConfig = (
     customSubtitle,
     paletteId,
     palettesByRoute,
+    allPalettesByKey,
     isAuditing,
     isSaving,
     isSavingTexts,

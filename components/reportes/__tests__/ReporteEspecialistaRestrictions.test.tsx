@@ -143,5 +143,28 @@ describe('Restricciones de UGEL para Especialistas', () => {
       expect(screen.getAllByText(/UGEL Puno/i).length).toBeGreaterThanOrEqual(1);
       expect(screen.queryByText(/UGEL San Román/i)).not.toBeInTheDocument();
     });
+
+    it('no lanza error cuando searchTermDirector contiene caracteres especiales de RegExp', () => {
+      expect(() => {
+        render(
+          <TablaParticipacionDirectores
+            {...defaultProps}
+            searchTermDirector="(IE [PUNO]*+?"
+            filteredDirectoresByStatus={[
+              {
+                dniDirector: '12345678',
+                nombres: 'JUAN',
+                apellidos: 'PEREZ',
+                institucion: '(IE [PUNO]*+? 001',
+                region: 1,
+                totalEstudiantes: 20,
+                participo: true,
+              },
+            ]}
+          />
+        );
+      }).not.toThrow();
+      expect(screen.getByText('(IE [PUNO]*+?')).toBeInTheDocument();
+    });
   });
 });

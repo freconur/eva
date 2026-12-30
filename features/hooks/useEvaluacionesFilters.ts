@@ -20,6 +20,7 @@ import {
   groupEvaluacionesByUgel,
   matchesUgelFilter,
 } from '@/features/utils/ugelOrganization'
+import { writeSharedEvaluacionesFilters } from '@/features/utils/evaluacionesCache'
 
 // Helper para mostrar nivel
 export const getNivelGrado = (gradoNum: number) => {
@@ -318,6 +319,31 @@ export const useEvaluacionesFilters = () => {
 
     setIsUrlInitialized(true)
   }, [router.isReady, router.query, isUrlInitialized])
+
+  // --- PERSISTIR FILTROS COMPARTIDOS PARA EL SELECTOR RÁPIDO EN REPORTES ---
+  useEffect(() => {
+    if (!isUrlInitialized) return
+    const derivedNivel =
+      selectedGrado && selectedGrado !== 'all'
+        ? String(getNivelFromGrado(Number(selectedGrado)))
+        : 'all'
+
+    writeSharedEvaluacionesFilters({
+      year: selectedYear || 'all',
+      nivel: derivedNivel,
+      grado: selectedGrado || 'all',
+      categoria: selectedCategoria || 'all',
+      month: selectedMonth ? String(selectedMonth) : 'all',
+      search: searchQuery || '',
+    })
+  }, [
+    isUrlInitialized,
+    selectedYear,
+    selectedGrado,
+    selectedCategoria,
+    selectedMonth,
+    searchQuery,
+  ])
 
   // --- AJUSTE AUTOMÁTICO DE MES SI DEJA DE TENER EVALUACIONES DISPONIBLES ---
   useEffect(() => {

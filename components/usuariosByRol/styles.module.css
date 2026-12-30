@@ -39,17 +39,17 @@
 
 .searchInput:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+  border-color: var(--eva-500, #3b82f6);
+  box-shadow: 0 0 0 4px rgba(var(--eva-500-rgb, 59, 130, 246), 0.14);
 }
 
 .tableContainer {
   width: 100%;
   background: white;
   border-radius: 1.25rem;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.05);
   overflow-x: auto;
-  border: 1px solid #f1f5f9;
+  border: 1px solid rgba(var(--eva-200-rgb, 226, 232, 240), 0.85);
 }
 
 .cardContainer {
@@ -104,21 +104,29 @@
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 0.75rem;
-  border: 1px solid #e2e8f0;
-  background-color: #f8fafc;
+  border: 1px solid var(--eva-600, #2563eb);
+  background-color: var(--eva-600, #2563eb);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: all 0.2s ease;
+  box-shadow: 0 2px 6px -1px rgba(var(--eva-600-rgb, 37, 99, 235), 0.28);
+}
+
+.mobileEditButton:hover,
+.mobileDeleteButton:hover {
+  background-color: var(--eva-700, #1d4ed8);
+  border-color: var(--eva-700, #1d4ed8);
 }
 
 .mobileEditButton {
-  color: #2563eb;
+  color: #ffffff;
 }
 
 .mobileDeleteButton {
-  color: #ef4444;
+  color: #ffffff;
 }
 
 .cardBody {
@@ -180,7 +188,7 @@
 }
 
 .table thead {
-  background-color: #f8fafc;
+  background-color: var(--eva-50, #f8fafc);
 }
 
 .table th {
@@ -190,8 +198,8 @@
   text-transform: uppercase;
   font-size: 0.75rem;
   letter-spacing: 0.05em;
-  color: #64748b;
-  border-bottom: 1px solid #e2e8f0;
+  color: var(--eva-900, #64748b);
+  border-bottom: 1px solid var(--eva-200, #e2e8f0);
 }
 
 .table td {
@@ -207,7 +215,7 @@
 }
 
 .table tbody tr:hover {
-  background-color: #f8fafc;
+  background-color: rgba(var(--eva-50-rgb, 248, 250, 252), 0.75);
 }
 
 .teacherInfo {
@@ -251,12 +259,12 @@
 .dniBadge {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8125rem;
-  color: #64748b;
-  background-color: #f1f5f9;
+  color: var(--eva-800, #64748b);
+  background-color: var(--eva-50, #f1f5f9);
   padding: 0.25rem 0.625rem;
   border-radius: 0.5rem;
   font-weight: 500;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--eva-200, #e2e8f0);
 }
 
 .chipsContainer {
@@ -267,12 +275,12 @@
 
 .tableChip {
   padding: 0.25rem 0.625rem;
-  background-color: #eff6ff;
-  color: #2563eb;
+  background-color: var(--eva-100, #eff6ff);
+  color: var(--eva-700, #2563eb);
   border-radius: 9999px;
   font-size: 0.75rem;
   font-weight: 700;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--eva-200, #dbeafe);
 }
 
 .actions {
@@ -280,39 +288,40 @@
   gap: 0.5rem;
 }
 
-.actionButton {
+.rowIconBtn {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 0.75rem;
-  border: 1px solid #e2e8f0;
-  background: white;
+  border: 1px solid var(--eva-600, #2563eb);
+  background-color: var(--eva-600, #2563eb);
+  color: #ffffff;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   font-size: 1.125rem;
+  box-shadow: 0 2px 6px -1px rgba(var(--eva-600-rgb, 37, 99, 235), 0.28);
 }
 
-.editButton {
-  color: #64748b;
-}
-
-.editButton:hover {
-  color: #2563eb;
-  border-color: #bfdbfe;
-  background-color: #eff6ff;
+.rowIconBtn:hover {
+  background-color: var(--eva-700, #1d4ed8);
+  border-color: var(--eva-700, #1d4ed8);
+  color: #ffffff;
   transform: translateY(-1px);
+  box-shadow: 0 4px 10px -2px rgba(var(--eva-600-rgb, 37, 99, 235), 0.4);
 }
 
+.editButton,
 .deleteButton {
-  color: #ef4444;
+  color: #ffffff;
 }
 
+.editButton:hover,
 .deleteButton:hover {
-  color: #dc2626;
-  border-color: #fecaca;
-  background-color: #fef2f2;
+  color: #ffffff;
+  border-color: var(--eva-700, #1d4ed8);
+  background-color: var(--eva-700, #1d4ed8);
   transform: translateY(-1px);
 }
 
@@ -321,7 +330,7 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.5rem 0.875rem;
-  background-color: #2563eb;
+  background-color: var(--eva-600, #2563eb);
   color: white;
   border: none;
   border-radius: 0.75rem;
@@ -329,14 +338,14 @@
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 4px 6px -1px rgba(var(--eva-600-rgb, 37, 99, 235), 0.22);
   white-space: nowrap;
 }
 
 .reclamarBtn:hover {
-  background-color: #1d4ed8;
+  background-color: var(--eva-700, #1d4ed8);
   transform: translateY(-1px);
-  box-shadow: 0 6px 12px -2px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 6px 12px -2px rgba(var(--eva-600-rgb, 37, 99, 235), 0.3);
 }
 
 .reclamarBtn:active {
@@ -401,12 +410,12 @@
 .caracteristicaBadge {
   display: inline-block;
   padding: 0.25rem 0.625rem;
-  background-color: #eff6ff;
-  color: #2563eb;
+  background-color: var(--eva-100, #eff6ff);
+  color: var(--eva-700, #2563eb);
   border-radius: 9999px;
   font-size: 0.75rem;
   font-weight: 700;
-  border: 1px solid #dbeafe;
+  border: 1px solid var(--eva-200, #dbeafe);
   white-space: nowrap;
 }
 
@@ -431,7 +440,7 @@
 
 .gradoFila {
   font-size: 0.8125rem;
-  color: #2563eb;
+  color: var(--eva-700, #2563eb);
   font-weight: 500;
   white-space: nowrap;
 }

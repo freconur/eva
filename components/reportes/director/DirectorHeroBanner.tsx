@@ -163,15 +163,11 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
 
   const isUserAdmin = useMemo(() => {
     if (typeof propIsAdmin === 'boolean') return propIsAdmin;
-    return (
-      role === 'admin' ||
-      currentUserData?.rol === 4 ||
-      currentUserData?.rol === 0 ||
-      currentUserData?.perfil?.rol === 4 ||
-      currentUserData?.perfil?.rol === 0 ||
-      Number(currentUserData?.rol) === 4 ||
-      Number(currentUserData?.rol) === 0
-    );
+    const rawRol = currentUserData?.rol ?? currentUserData?.perfil?.rol;
+    const hasNumericRol =
+      rawRol !== undefined && rawRol !== null && String(rawRol).trim() !== '';
+    const numericRol = hasNumericRol ? Number(rawRol) : NaN;
+    return role === 'admin' || numericRol === 4 || numericRol === 0;
   }, [propIsAdmin, role, currentUserData]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -179,7 +175,9 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && onUploadBackgroundImage) {
-      onUploadBackgroundImage(file);
+      Promise.resolve(onUploadBackgroundImage(file)).catch((err) => {
+        console.error('Error al subir imagen de fondo del banner:', err);
+      });
       e.target.value = '';
     }
   };
@@ -347,6 +345,7 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
                   ? 'Cambiar imagen de fondo (se comprime a <= 100 KB)'
                   : 'Subir imagen de fondo institucional (se comprime a <= 100 KB)'
               }
+              aria-label={backgroundImage ? 'Cambiar imagen de fondo' : 'Subir imagen de fondo'}
             >
               {isUploadingImage ? (
                 <RiLoader4Line className="w-3.5 h-3.5 animate-spin text-amber-300" />
@@ -368,7 +367,11 @@ export const DirectorHeroBanner: React.FC<DirectorHeroBannerProps> = ({
               <button
                 type="button"
                 disabled={isUploadingImage || isSavingVariant}
-                onClick={onRemoveBackgroundImage}
+                onClick={() => {
+                  Promise.resolve(onRemoveBackgroundImage()).catch((err) => {
+                    console.error('Error al eliminar imagen de fondo del banner:', err);
+                  });
+                }}
                 className="p-1 rounded-lg text-white/80 hover:text-rose-200 hover:bg-rose-500/20 transition-all cursor-pointer"
                 title="Eliminar imagen de fondo y restaurar fondo por defecto"
                 aria-label="Eliminar imagen de fondo"

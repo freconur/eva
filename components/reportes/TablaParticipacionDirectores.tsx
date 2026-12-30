@@ -91,15 +91,33 @@ const TablaParticipacionDirectores: React.FC<TablaParticipacionDirectoresProps> 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedDirectorStatus, setSelectedDirectorStatus]);
 
-  // Función para resaltar el texto buscado
+  // Función para resaltar el texto buscado (escapando caracteres especiales de RegExp)
   const highlightText = (text: string, term: string) => {
     if (!term.trim() || !text) return text;
-    const parts = String(text).split(new RegExp(`(${term})`, 'gi'));
+    const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = String(text).split(new RegExp(`(${escapedTerm})`, 'gi'));
     return (
       <>
         {parts.map((part, i) => 
           part.toLowerCase() === term.toLowerCase() 
-            ? <mark key={i} style={{ backgroundColor: '#fde047', color: '#000', padding: '0 2px', borderRadius: '2px' }}>{part}</mark> 
+            ? (
+              <mark
+                key={i}
+                style={{
+                  backgroundColor: 'var(--eva-100, #fef08a)',
+                  color: 'var(--eva-900, #1e293b)',
+                  textDecoration: 'underline',
+                  textDecorationColor: 'var(--eva-600, #2563eb)',
+                  textDecorationThickness: '2px',
+                  textUnderlineOffset: '2px',
+                  padding: '0 2px',
+                  borderRadius: '3px',
+                  fontWeight: 700,
+                }}
+              >
+                {part}
+              </mark>
+            )
             : part
         )}
       </>
@@ -116,43 +134,29 @@ const TablaParticipacionDirectores: React.FC<TablaParticipacionDirectoresProps> 
 
   const renderPaginationControls = () => (
     pageSizeDirector !== 'all' && totalPages > 1 && (
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', padding: '8px 0', borderTop: '1px solid #f1f5f9' }}>
-        <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 500 }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-slate-100">
+        <span className="text-xs sm:text-sm text-slate-500 font-medium">
           Mostrando {currentPage * Number(pageSizeDirector) + 1} a {Math.min((currentPage + 1) * Number(pageSizeDirector), filteredDirectoresByStatus.length)} de {filteredDirectoresByStatus.length} directores
         </span>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button 
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
             onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
             disabled={currentPage === 0}
-            style={{
-              padding: '6px 12px',
-              border: '1px solid #cbd5e1',
-              borderRadius: '6px',
-              backgroundColor: currentPage === 0 ? '#f1f5f9' : '#ffffff',
-              color: currentPage === 0 ? '#94a3b8' : '#334155',
-              cursor: currentPage === 0 ? 'not-allowed' : 'pointer',
-              fontWeight: 600,
-              fontSize: '0.85rem'
-            }}
+            style={currentPage > 0 ? { backgroundColor: 'var(--eva-600, #2563eb)', borderColor: 'var(--eva-600, #2563eb)', color: '#ffffff' } : undefined}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-100 text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-all hover:brightness-95"
           >
             ← Anterior
           </button>
-          <span style={{ fontSize: '0.85rem', color: '#334155', fontWeight: 600 }}>
+          <span className="text-xs sm:text-sm text-slate-700 font-semibold px-1">
             Página {currentPage + 1} de {totalPages}
           </span>
-          <button 
+          <button
+            type="button"
             onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
             disabled={currentPage >= totalPages - 1}
-            style={{
-              padding: '6px 12px',
-              border: '1px solid #cbd5e1',
-              borderRadius: '6px',
-              backgroundColor: currentPage >= totalPages - 1 ? '#f1f5f9' : '#ffffff',
-              color: currentPage >= totalPages - 1 ? '#94a3b8' : '#334155',
-              cursor: currentPage >= totalPages - 1 ? 'not-allowed' : 'pointer',
-              fontWeight: 600,
-              fontSize: '0.85rem'
-            }}
+            style={currentPage < totalPages - 1 ? { backgroundColor: 'var(--eva-600, #2563eb)', borderColor: 'var(--eva-600, #2563eb)', color: '#ffffff' } : undefined}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-100 text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-all hover:brightness-95"
           >
             Siguiente →
           </button>
@@ -163,66 +167,110 @@ const TablaParticipacionDirectores: React.FC<TablaParticipacionDirectoresProps> 
 
   const renderTableContent = () => (
     <>
-      <div className={styles.tableResponsive}>
-        <table className={styles.customTable}>
+      <div
+        className="w-full bg-white rounded-2xl shadow-2xs overflow-x-auto"
+        style={{ border: '1px solid rgba(var(--eva-200-rgb, 226, 232, 240), 0.85)' }}
+      >
+        <table className="w-full border-separate border-spacing-0">
           <thead>
-            <tr>
-              <th>DNI</th>
-              <th>Director</th>
-              <th>Institución Educativa</th>
-              <th>Nivel</th>
-              <th>Área</th>
-              <th>Característica Curricular</th>
-              <th>UGEL / Región</th>
-              <th>Tipo Gestión</th>
-              <th>Estado</th>
+            <tr style={{ backgroundColor: 'var(--eva-50, #f8fafc)' }}>
+              {['DNI', 'Director', 'Institución Educativa', 'Nivel', 'Área', 'Característica', 'UGEL / Región', 'Tipo Gestión', 'Estado'].map((col) => (
+                <th
+                  key={col}
+                  className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap"
+                  style={{
+                    color: 'var(--eva-900, #64748b)',
+                    borderBottom: '1px solid var(--eva-200, #e2e8f0)',
+                  }}
+                >
+                  {col}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {filteredDirectoresByStatus.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
+                <td colSpan={9} className="text-center py-12 px-4 text-sm text-slate-400">
                   No se encontraron directores que coincidan con la búsqueda o filtros.
                 </td>
               </tr>
             ) : (
-              paginatedDirectores
-                .map((dir, idx) => {
-                  const isParticipante = !!dir.participo || (dir.totalEstudiantes > 0);
-                  return (
-                    <tr key={dir.dniDirector || idx}>
-                      <td style={{ fontWeight: '600', color: '#334155', letterSpacing: '0.025em' }}>
+              paginatedDirectores.map((dir, idx) => {
+                const isParticipante = !!dir.participo || (dir.totalEstudiantes > 0);
+                const nivelTxt = getNivelTexto(dir.nivelDeInstitucion);
+                const caractTxt = getCaracteristicasDirectivoTexto(dir.caracteristicaCurricular);
+                return (
+                  <tr
+                    key={dir.dniDirector || idx}
+                    className="transition-colors hover:bg-[rgba(var(--eva-50-rgb,248,250,252),0.75)]"
+                  >
+                    <td className="px-4 py-3.5 border-b border-slate-100">
+                      <span
+                        className="inline-block font-mono text-xs font-medium px-2.5 py-1 rounded-lg whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'var(--eva-50, #f1f5f9)',
+                          color: 'var(--eva-800, #64748b)',
+                          border: '1px solid var(--eva-200, #e2e8f0)',
+                        }}
+                      >
                         {highlightText(dir.dniDirector || '', searchTermDirector)}
-                      </td>
-                      <td style={{ fontWeight: '600', color: '#1e293b' }}>
-                        {highlightText(`${dir.nombres} ${dir.apellidos}`, searchTermDirector)}
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {highlightText(dir.institucion || '', searchTermDirector)}
-                      </td>
-                      <td style={{ color: '#475569', fontWeight: '500' }}>
-                        {getNivelTexto(dir.nivelDeInstitucion)}
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {getAreaTexto(dir.area) || '-'}
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {getCaracteristicasDirectivoTexto(dir.caracteristicaCurricular) || '-'}
-                      </td>
-                      <td style={{ color: '#475569', fontWeight: '500' }}>
-                        UGEL {regionTexto(dir.region) || '-'}
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {dir.tipoGestion ? dir.tipoGestion.charAt(0).toUpperCase() + dir.tipoGestion.slice(1) : '-'}
-                      </td>
-                      <td>
-                        <span className={isParticipante ? styles.statusBadgeActive : styles.statusBadgePending}>
-                          {isParticipante ? 'Participó' : 'Pendiente'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100 text-sm font-bold text-slate-800">
+                      {highlightText(`${dir.nombres || ''} ${dir.apellidos || ''}`.toUpperCase(), searchTermDirector)}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100 text-sm text-slate-700 font-medium">
+                      {highlightText((dir.institucion || '').toUpperCase(), searchTermDirector)}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100">
+                      {nivelTxt !== '-' ? (
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                          {nivelTxt}
                         </span>
-                      </td>
-                    </tr>
-                  );
-                })
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100 text-xs font-medium text-slate-600">
+                      {getAreaTexto(dir.area) || '-'}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100">
+                      {caractTxt ? (
+                        <span
+                          className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap border"
+                          style={{
+                            backgroundColor: 'var(--eva-100, #eff6ff)',
+                            color: 'var(--eva-700, #2563eb)',
+                            borderColor: 'var(--eva-200, #dbeafe)',
+                          }}
+                        >
+                          {caractTxt}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                      UGEL {regionTexto(dir.region) || '-'}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100 text-xs font-medium text-slate-600">
+                      {dir.tipoGestion ? dir.tipoGestion.charAt(0).toUpperCase() + dir.tipoGestion.slice(1) : '-'}
+                    </td>
+                    <td className="px-4 py-3.5 border-b border-slate-100">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${
+                          isParticipante
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {isParticipante ? 'Participó' : 'Pendiente'}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -237,7 +285,12 @@ const TablaParticipacionDirectores: React.FC<TablaParticipacionDirectoresProps> 
       {selectedDirectorStatus && mounted && typeof window !== 'undefined' && createPortal(
         <>
           <div className={drawerStyles.drawerBackdrop} onClick={() => setSelectedDirectorStatus(null)} />
-          <div className={drawerStyles.drawer}>
+          <div
+            className={drawerStyles.drawer}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reporte de Participación de Directores"
+          >
             <div className={drawerStyles.drawerHeader}>
               <div>
                 <h2 className={drawerStyles.drawerTitle}>
@@ -252,8 +305,13 @@ const TablaParticipacionDirectores: React.FC<TablaParticipacionDirectoresProps> 
                   Total: <strong>{directoresStats.total}</strong>
                 </p>
               </div>
-              <button className={drawerStyles.drawerClose} onClick={() => setSelectedDirectorStatus(null)}>
-                <MdClose size={24} /> Cerrar
+              <button
+                type="button"
+                className={drawerStyles.drawerClose}
+                onClick={() => setSelectedDirectorStatus(null)}
+                aria-label="Cerrar panel de participación de directores"
+              >
+                <MdClose size={24} aria-hidden="true" /> Cerrar
               </button>
             </div>
 

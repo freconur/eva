@@ -84,27 +84,39 @@ export const useInicioConfig = () => {
       : undefined;
   const roleKey = resolveInicioRoleKey(rolNum);
 
+  // Inicializar con valores deterministas iguales en SSR y cliente para evitar Hydration Mismatch
   const [paletteIds, setPaletteIds] = useState<Record<InicioRoleKey, string>>(() =>
-    readCachedRoleMap(INICIO_PALETTES_BY_ROLE_STORAGE_KEY, DEFAULT_INICIO_PALETTE_ID)
+    buildDefaultRoleMap(DEFAULT_INICIO_PALETTE_ID)
   );
   const [customColors, setCustomColors] = useState<Record<InicioRoleKey, string>>(() =>
-    readCachedRoleMap(
-      INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY,
-      DEFAULT_CUSTOM_INICIO_COLOR,
-      isValidInicioHexColor
-    )
+    buildDefaultRoleMap(DEFAULT_CUSTOM_INICIO_COLOR)
   );
-  const [welcomeMessages, setWelcomeMessages] = useState<WelcomeMessagesByRole>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const cached = window.localStorage.getItem(INICIO_WELCOME_STORAGE_KEY);
-      return cached ? normalizeWelcomeMessages(JSON.parse(cached)) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [welcomeMessages, setWelcomeMessages] = useState<WelcomeMessagesByRole>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+
+  // Hidratar caché local solo en el cliente tras el primer render (post-hidratación)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setPaletteIds(
+      readCachedRoleMap(INICIO_PALETTES_BY_ROLE_STORAGE_KEY, DEFAULT_INICIO_PALETTE_ID)
+    );
+    setCustomColors(
+      readCachedRoleMap(
+        INICIO_CUSTOM_COLORS_BY_ROLE_STORAGE_KEY,
+        DEFAULT_CUSTOM_INICIO_COLOR,
+        isValidInicioHexColor
+      )
+    );
+    try {
+      const cached = window.localStorage.getItem(INICIO_WELCOME_STORAGE_KEY);
+      if (cached) {
+        setWelcomeMessages(normalizeWelcomeMessages(JSON.parse(cached)));
+      }
+    } catch {
+      // Ignorar error de caché local
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof onSnapshot !== 'function') {

@@ -6,6 +6,17 @@ import { AppAction } from '../actions/appAction';
 import { currentYear } from '@/fuctions/dates';
 import useUsuario from './useUsuario';
 
+const UGEL_DIRECTORES_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos
+const directoresPorUgelCache = new Map<number, { data: User[]; cachedAt: number }>();
+
+export const invalidateDirectoresUgelCache = (regionId?: number | string) => {
+  if (regionId !== undefined && regionId !== null && String(regionId).trim() !== '') {
+    directoresPorUgelCache.delete(Number(regionId));
+  } else {
+    directoresPorUgelCache.clear();
+  }
+};
+
 const useEvaluacionCurricular = () => {
   const db = getFirestore()
   const dispatch = useGlobalContextDispatch()
@@ -59,41 +70,58 @@ const useEvaluacionCurricular = () => {
           })
       })
   }
-  const getUsuariosToAdmin = async (rol: number) => {
-    let lastVisible: any = 0
+  const getUsuariosToAdmin = (
+    rol: number,
+    verTodosEspecialistasUgel = false,
+    onLoaded?: () => void
+  ) => {
     const pathRef = collection(db, 'usuarios')
-    /* const q = query(pathRef,where("rol","==", rol), limit(5)); */
+    let loadedOnce = false
+    const notifyLoaded = () => {
+      if (!loadedOnce) {
+        loadedOnce = true
+        onLoaded?.()
+      }
+    }
 
-    if (rol === 4) {
+    if (rol === 4 || (rol === 5 && verTodosEspecialistasUgel)) {
       const q = query(pathRef, where("rol", "==", 1));
-      onSnapshot(q, (querySnapshot) => {
-        const arrayUsuarios: User[] = []
-        querySnapshot.forEach(doc => {
-          arrayUsuarios.push({ ...doc.data() })
-        })
-        dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: arrayUsuarios })
-      })
+      return onSnapshot(
+        q,
+        (querySnapshot) => {
+          const arrayUsuarios: User[] = []
+          querySnapshot.forEach(docSnap => {
+            const data = docSnap.data() as User
+            arrayUsuarios.push({ ...data, dni: data.dni || docSnap.id })
+          })
+          dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: arrayUsuarios })
+          notifyLoaded()
+        },
+        () => notifyLoaded()
+      )
     }
     if (rol === 5) {
+      if (!currentUserData?.dni) {
+        notifyLoaded()
+        return undefined
+      }
       const q = query(pathRef, where("dniEspecialistaRegional", "==", currentUserData.dni));
-      onSnapshot(q, (querySnapshot) => {
-        const arrayUsuarios: User[] = []
-        querySnapshot.forEach(doc => {
-          arrayUsuarios.push({ ...doc.data() })
-        })
-        dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: arrayUsuarios })
-      })
+      return onSnapshot(
+        q,
+        (querySnapshot) => {
+          const arrayUsuarios: User[] = []
+          querySnapshot.forEach(docSnap => {
+            const data = docSnap.data() as User
+            arrayUsuarios.push({ ...data, dni: data.dni || docSnap.id })
+          })
+          dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: arrayUsuarios })
+          notifyLoaded()
+        },
+        () => notifyLoaded()
+      )
     }
-    /* const documentSnapshots = await getDocs(q);
-    documentSnapshots.forEach(doc => {
-      arrayUsuarios.push({ ...doc.data() })
-    }); */
-
-    /* 
-    lastVisible = documentSnapshots.docs[documentSnapshots.docs.length - 1]
-    dispatch({ type: AppAction.LAST_VISIBLE, payload: lastVisible })
-    setDocumentSnapshots([lastVisible])
-    setCurrentPage(0) */
+    notifyLoaded()
+    return undefined
   }
   const getDirectorDnis = (dniDirector?: string) => {
     const dnis = new Set<string>();
@@ -261,11 +289,29 @@ const useEvaluacionCurricular = () => {
     return unsubscribe
   }
 
-  const getDirectoresTabla = async (usuario: User, regionId?: number) => {
+  const getDirectoresTabla = async (
+    usuario: User,
+    regionId?: number,
+    onFirstLoad?: () => void
+  ): Promise<(() => void) | undefined> => {
     const pathRef = collection(db, 'usuarios')
 
-    // Si es Administrador (rol 5) o Especialista Regional (rol 4)
+    // Si es Administrador (rol 4) o Especialista Regional (rol 5)
     if (usuario.rol === 4 || usuario.rol === 5) {
+      // Si selecciona una UGEL específica, usar caché en memoria por UGEL (evita re-lecturas al cambiar entre UGELs)
+      if (regionId) {
+        const cacheKey = Number(regionId);
+        const cached = directoresPorUgelCache.get(cacheKey);
+        if (cached && Date.now() - cached.cachedAt < UGEL_DIRECTORES_CACHE_TTL_MS) {
+          dispatch({ type: AppAction.LAST_VISIBLE, payload: undefined });
+          setDocumentSnapshots([]);
+          setCurrentPage(0);
+          dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: cached.data });
+          onFirstLoad?.();
+          return undefined;
+        }
+      }
+
       let q = query(pathRef, where("rol", "==", 2), orderBy("apellidos"), limit(50));
       
       if (regionId) {
@@ -274,9 +320,17 @@ const useEvaluacionCurricular = () => {
 
       const querySnapshot = await getDocs(q);
       const usuarios: User[] = [];
-      querySnapshot.forEach(doc => {
-        usuarios.push({ ...doc.data() });
+      querySnapshot.forEach(docSnap => {
+        const data = docSnap.data() as User;
+        usuarios.push({ ...data, dni: data.dni || docSnap.id });
       });
+
+      if (regionId) {
+        directoresPorUgelCache.set(Number(regionId), {
+          data: usuarios,
+          cachedAt: Date.now(),
+        });
+      }
 
       const lastVisible = querySnapshot.docs[querySnapshot.docs.length - 1]
       dispatch({ type: AppAction.LAST_VISIBLE, payload: lastVisible })
@@ -284,7 +338,8 @@ const useEvaluacionCurricular = () => {
       setCurrentPage(0)
 
       dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: usuarios });
-      return;
+      onFirstLoad?.();
+      return undefined;
     }
 
     // Lógica para Especialistas (rol 1) y otros
@@ -299,14 +354,30 @@ const useEvaluacionCurricular = () => {
       q = query(pathRef, where("region", "==", targetRegion), where("rol", "==", 2), where("nivelDeInstitucion", "array-contains-any", nivelesEspecialista));
     }
 
-    onSnapshot(q, (querySnapshot) => {
-      const usuarios: User[] = [];
-      querySnapshot.forEach(doc => {
-        usuarios.push({ ...doc.data() });
-      });
+    let firstLoaded = false;
+    const unsubscribe = onSnapshot(
+      q,
+      (querySnapshot) => {
+        const usuarios: User[] = [];
+        querySnapshot.forEach(docSnap => {
+          const data = docSnap.data() as User;
+          usuarios.push({ ...data, dni: data.dni || docSnap.id });
+        });
 
-      dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: usuarios });
-    });
+        dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: usuarios });
+        if (!firstLoaded) {
+          firstLoaded = true;
+          onFirstLoad?.();
+        }
+      },
+      () => {
+        if (!firstLoaded) {
+          firstLoaded = true;
+          onFirstLoad?.();
+        }
+      }
+    );
+    return unsubscribe;
   }
   const getDocentesFromDirectores = async (region: number, dniDirector: string) => {
     //esta funcion tiene que ser dinamica para que pueda recibir datos del director como del espcialista
@@ -546,18 +617,20 @@ const useEvaluacionCurricular = () => {
       return;
     }
 
-    const searchTerm = term.toUpperCase();
+    const cleanTerm = term.trim();
+    const isNumericDni = /^\d+$/.test(cleanTerm);
+    const searchTerm = cleanTerm.toUpperCase();
     const targetRegion = regionId || usuario.region;
 
     // Función interna para evitar repetir la lógica de filtros de región
-    const createSearchQuery = (field: string) => {
+    const createSearchQuery = (field: string, value: string) => {
       if ((usuario.rol === 4 || usuario.rol === 5) && !regionId) {
         return query(
           pathRef,
           where("rol", "==", 2),
           orderBy(field),
-          startAt(searchTerm),
-          endAt(searchTerm + '\uf8ff')
+          startAt(value),
+          endAt(value + '\uf8ff')
         );
       } else {
         return query(
@@ -565,24 +638,31 @@ const useEvaluacionCurricular = () => {
           where("rol", "==", 2),
           where("region", "==", targetRegion),
           orderBy(field),
-          startAt(searchTerm),
-          endAt(searchTerm + '\uf8ff')
+          startAt(value),
+          endAt(value + '\uf8ff')
         );
       }
     };
 
     try {
-      // Intentar búsqueda por NOMBRES primero
-      let querySnapshot = await getDocs(createSearchQuery("nombres"));
+      let querySnapshot;
+      if (isNumericDni) {
+        // Búsqueda directa por DNI (exacto o prefijo)
+        querySnapshot = await getDocs(createSearchQuery("dni", cleanTerm));
+      } else {
+        // Intentar búsqueda por NOMBRES primero
+        querySnapshot = await getDocs(createSearchQuery("nombres", searchTerm));
 
-      // Si no hay resultados, intentar por APELLIDOS
-      if (querySnapshot.empty) {
-        querySnapshot = await getDocs(createSearchQuery("apellidos"));
+        // Si no hay resultados, intentar por APELLIDOS
+        if (querySnapshot.empty) {
+          querySnapshot = await getDocs(createSearchQuery("apellidos", searchTerm));
+        }
       }
 
       const usuarios: User[] = [];
-      querySnapshot.forEach(doc => {
-        usuarios.push({ ...doc.data() });
+      querySnapshot.forEach(docSnap => {
+        const data = docSnap.data() as User;
+        usuarios.push({ ...data, dni: data.dni || docSnap.id });
       });
       dispatch({ type: AppAction.DOCENTES_DIRECTORES, payload: usuarios });
     } catch (error) {

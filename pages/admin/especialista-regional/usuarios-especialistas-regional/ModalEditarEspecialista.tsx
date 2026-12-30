@@ -32,6 +32,8 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
     nombres: '',
     apellidos: '',
     permisoEvolucionEstudiantes: false,
+    permisoVerTodosEspecialistasUgel: false,
+    permisoEditarTodosEspecialistasUgel: false,
   })
   const [isLoading, setIsLoading] = useState(false)
   const [warningMessage, setWarningMessage] = useState('')
@@ -92,6 +94,11 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
         nombres: especialista.nombres || '',
         apellidos: especialista.apellidos || '',
         permisoEvolucionEstudiantes: Boolean(especialista.permisoEvolucionEstudiantes === true),
+        permisoVerTodosEspecialistasUgel: Boolean(especialista.permisoVerTodosEspecialistasUgel === true),
+        permisoEditarTodosEspecialistasUgel: Boolean(
+          especialista.permisoVerTodosEspecialistasUgel === true &&
+          especialista.permisoEditarTodosEspecialistasUgel === true
+        ),
       })
     }
   }, [especialista, isOpen])
@@ -161,6 +168,10 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
         nombres: cleanTextInput(formData.nombres),
         apellidos: cleanTextInput(formData.apellidos),
         permisoEvolucionEstudiantes: Boolean(formData.permisoEvolucionEstudiantes),
+        permisoVerTodosEspecialistasUgel: Boolean(formData.permisoVerTodosEspecialistasUgel),
+        permisoEditarTodosEspecialistasUgel: Boolean(
+          formData.permisoVerTodosEspecialistasUgel && formData.permisoEditarTodosEspecialistasUgel
+        ),
       }
       
       await onUpdate(especialista.dni, cleanedData)
@@ -213,6 +224,11 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
       nombres: especialista?.nombres || '',
       apellidos: especialista?.apellidos || '',
       permisoEvolucionEstudiantes: Boolean(especialista?.permisoEvolucionEstudiantes === true),
+      permisoVerTodosEspecialistasUgel: Boolean(especialista?.permisoVerTodosEspecialistasUgel === true),
+      permisoEditarTodosEspecialistasUgel: Boolean(
+        especialista?.permisoVerTodosEspecialistasUgel === true &&
+        especialista?.permisoEditarTodosEspecialistasUgel === true
+      ),
     })
     setWarningMessage('')
     setShowDeleteConfirm(false)
@@ -342,6 +358,83 @@ const ModalEditarEspecialista: React.FC<ModalEditarEspecialistaProps> = ({
                   }`}
                 />
               </button>
+            </div>
+
+            <div className="space-y-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/80 mb-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    Ver todos los Especialistas UGEL
+                  </span>
+                  <span className="block text-xs text-slate-500 mt-0.5">
+                    Además de sus especialistas creados, podrá ver el listado completo de Especialistas UGEL.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formData.permisoVerTodosEspecialistasUgel}
+                  aria-label="Ver todos los Especialistas UGEL"
+                  onClick={() =>
+                    setFormData((prev) => {
+                      const next = !prev.permisoVerTodosEspecialistasUgel
+                      return {
+                        ...prev,
+                        permisoVerTodosEspecialistasUgel: next,
+                        permisoEditarTodosEspecialistasUgel: next ? prev.permisoEditarTodosEspecialistasUgel : false,
+                      }
+                    })
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
+                    formData.permisoVerTodosEspecialistasUgel ? 'bg-indigo-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      formData.permisoVerTodosEspecialistasUgel ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+                <div>
+                  <span className={`block text-xs font-semibold ${formData.permisoVerTodosEspecialistasUgel ? 'text-slate-700' : 'text-slate-400'}`}>
+                    Gestionar (Editar / Eliminar) todos los Especialistas UGEL
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Si está desactivado, solo podrá editar o eliminar a los especialistas que él creó.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  disabled={!formData.permisoVerTodosEspecialistasUgel}
+                  aria-checked={formData.permisoVerTodosEspecialistasUgel && formData.permisoEditarTodosEspecialistasUgel}
+                  aria-label="Gestionar todos los Especialistas UGEL"
+                  onClick={() =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      permisoEditarTodosEspecialistasUgel: !prev.permisoEditarTodosEspecialistasUgel,
+                    }))
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
+                    formData.permisoVerTodosEspecialistasUgel && formData.permisoEditarTodosEspecialistasUgel
+                      ? 'bg-indigo-600'
+                      : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      formData.permisoVerTodosEspecialistasUgel && formData.permisoEditarTodosEspecialistasUgel
+                        ? 'translate-x-4'
+                        : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
             
             {displayWarningMessage && typeof displayWarningMessage === 'string' && displayWarningMessage.length > 0 && (

@@ -7,6 +7,7 @@ import styles from './styles.module.css'
 import { RiSearchLine, RiUserAddLine, RiCloseLine } from 'react-icons/ri'
 import PrivateRoutesAdmin from '@/components/layouts/PrivateRoutesAdmin'
 import AdminDocenteModal from '@/components/modals/AdminDocenteModal'
+import DesempenoHeroBanner from '@/components/evaluaciones-desempeno/containers/DesempenoHeroBanner'
 import { regiones, area, caracteristicasDirectivo } from '@/fuctions/regiones'
 import { distritosPuno } from '@/fuctions/provinciasPuno'
 import SegmentedFilterBar, { FilterItem } from '@/components/common/SegmentedFilterBar'
@@ -14,7 +15,7 @@ import SegmentedFilterBar, { FilterItem } from '@/components/common/SegmentedFil
 const DocentesUsuariosPage = () => {
     const [searchTerm, setSearchTerm] = useState('')
     const [results, setResults] = useState<User[]>([])
-    const [loading, setLoading] = useState(false)
+    const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     
     // Filtros de Docentes
@@ -382,19 +383,43 @@ const DocentesUsuariosPage = () => {
 
     return (
         <div className={styles.container}>
-            <div className={styles.header}>
-                <div className={styles.headerInfo}>
-                    <h1 className={styles.title}>Gestión de Docentes</h1>
-                    <p className={styles.subtitle}>Administre y filtre perfiles de docentes en la institución</p>
-                </div>
-                <button
-                    onClick={() => setShowModal(true)}
-                    className={styles.registerButton}
-                >
-                    <RiUserAddLine size={20} />
-                    Registrar Profesor
-                </button>
-            </div>
+            <DesempenoHeroBanner
+                routeKey="directores_agregar_profesores"
+                paletteTargets={[
+                    { key: 'especialistas_agregar_directores', label: 'Directores' },
+                    { key: 'directores_agregar_profesores', label: 'Docentes' },
+                    { key: 'admin_especialistas_ugel', label: 'Esp. UGEL' },
+                    { key: 'admin_especialistas_regionales', label: 'Esp. Regional' },
+                ]}
+                title="GESTIÓN DE DOCENTES"
+                subtitle="Administre, filtre y gestione el estado de los perfiles de docentes de la región"
+                badgeTema="Gestión Docente"
+                colegio="DRE Puno"
+                metrics={[
+                    {
+                        id: 'total',
+                        label: 'Total Docentes',
+                        value: totalResults !== null ? totalResults : results.length,
+                        colorTheme: 'blue',
+                    },
+                    {
+                        id: 'pagina',
+                        label: 'En esta página',
+                        value: results.length,
+                        colorTheme: 'emerald',
+                    },
+                ]}
+                actions={
+                    <button
+                        type="button"
+                        onClick={() => setShowModal(true)}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs sm:text-sm shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                        <RiUserAddLine size={18} />
+                        <span>Registrar Profesor</span>
+                    </button>
+                }
+            />
 
             <div className={styles.searchSection}>
                 {/* Fila superior: Input de búsqueda por DNI + Contador de resultados */}
@@ -411,7 +436,7 @@ const DocentesUsuariosPage = () => {
                                 }
                             }}
                             placeholder="Buscar docente por DNI o DNI Director..."
-                            className="w-full pl-10 pr-24 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                            className="w-full pl-10 pr-24 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--eva-500,#3b82f6)]/20 focus:border-[var(--eva-500,#3b82f6)] transition-all"
                             aria-label="Buscar docente por DNI"
                         />
                         {searchTerm && (
@@ -428,7 +453,8 @@ const DocentesUsuariosPage = () => {
                         <button
                             type="button"
                             onClick={handleFiltrar}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-lg transition-all shadow-xs cursor-pointer"
+                            style={{ backgroundColor: 'var(--eva-600, #2563eb)' }}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1.5 hover:brightness-90 active:scale-95 text-white text-xs font-semibold rounded-lg transition-all shadow-xs cursor-pointer"
                         >
                             Buscar
                         </button>
@@ -455,44 +481,36 @@ const DocentesUsuariosPage = () => {
             </div>
 
             <div className={styles.resultsSection}>
-                {loading ? (
-                    <div className={styles.loading}>
-                        <div className={styles.spinner}></div>
-                        <span>Cargando docentes...</span>
-                    </div>
-                ) : (
-                    <>
-                        <UsuariosByRol usuariosByRol={results} showSearch={false} />
+                <UsuariosByRol usuariosByRol={results} showSearch={false} isLoading={loading} />
 
-                        {/* Botones de Paginación */}
-                        {!searchTerm && (currentPage > 1 || hasNextPage) && (
-                            <div className={styles.paginationContainer}>
-                                <button
-                                    onClick={() => fetchDocentes(currentPage - 1, pageCursors[currentPage - 2])}
-                                    disabled={currentPage === 1}
-                                    className={styles.paginationButton}
-                                >
-                                    Anterior
-                                </button>
-                                <span className={styles.pageIndicator}>
-                                    Página {currentPage}
-                                </span>
-                                <button
-                                    onClick={() => fetchDocentes(currentPage + 1, pageCursors[currentPage - 1])}
-                                    disabled={!hasNextPage}
-                                    className={styles.paginationButton}
-                                >
-                                    Siguiente
-                                </button>
-                            </div>
-                        )}
-                    </>
+                {/* Botones de Paginación */}
+                {!loading && !searchTerm && (currentPage > 1 || hasNextPage) && (
+                    <div className={styles.paginationContainer}>
+                        <button
+                            onClick={() => fetchDocentes(currentPage - 1, pageCursors[currentPage - 2])}
+                            disabled={currentPage === 1}
+                            className={styles.paginationButton}
+                        >
+                            Anterior
+                        </button>
+                        <span className={styles.pageIndicator}>
+                            Página {currentPage}
+                        </span>
+                        <button
+                            onClick={() => fetchDocentes(currentPage + 1, pageCursors[currentPage - 1])}
+                            disabled={!hasNextPage}
+                            className={styles.paginationButton}
+                        >
+                            Siguiente
+                        </button>
+                    </div>
                 )}
             </div>
 
             {showModal && (
                 <AdminDocenteModal onClose={() => setShowModal(false)} />
             )}
+            <div id="portal-modal" />
         </div>
     )
 }

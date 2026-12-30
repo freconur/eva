@@ -47,15 +47,30 @@ interface BarChartDocenteDetalleProps {
     selectedRange: string;
     metaSatisfactorio?: number;
     onSaveMeta?: (newMeta: number) => Promise<void>;
+    canChangeRegion?: boolean;
+    initialRegion?: string;
 }
 
-const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 80, onSaveMeta }: BarChartDocenteDetalleProps) => {
+const BarChartDocenteDetalle = ({
+    data = [],
+    selectedRange,
+    metaSatisfactorio = 80,
+    onSaveMeta,
+    canChangeRegion = true,
+    initialRegion = '',
+}: BarChartDocenteDetalleProps) => {
     const { getNivelColor } = useColorsFromCSS();
     const [pageSize, setPageSize] = useState(10);
     const [currentPage, setCurrentPage] = useState(0);
-    const [selectedRegion, setSelectedRegion] = useState<string>('');
+    const [selectedRegion, setSelectedRegion] = useState<string>(canChangeRegion ? initialRegion : initialRegion);
     const [threshold, setThreshold] = useState(metaSatisfactorio);
     const [isSaving, setIsSaving] = useState(false);
+
+    useEffect(() => {
+        if (!canChangeRegion && initialRegion) {
+            setSelectedRegion(initialRegion);
+        }
+    }, [canChangeRegion, initialRegion]);
 
     // Sincronizar con el valor global cuando cambie
     useEffect(() => {
@@ -102,7 +117,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
             Array.from(actualLevelData).some(al => al.includes(dl.key))
         );
 
-        const datasets = levelsToRender.map(dl => {
+        const datasets = levelsToRender.map((dl, levelIdx) => {
             const colorData = getNivelColor(dl.label);
             return {
                 label: dl.label,
@@ -123,9 +138,29 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                         : 0;
                 }),
                 backgroundColor: colorData.bg,
-                borderColor: colorData.border,
-                borderWidth: 1,
-                barThickness: 25,
+                borderColor: '#ffffff',
+                borderWidth: { top: 0, bottom: 0, left: 0, right: 1.5 },
+                borderSkipped: false as const,
+                borderRadius: (ctx: any) => {
+                    const teacher = paginatedData[ctx.dataIndex];
+                    if (!teacher?.niveles) return 0;
+                    const hasLaterSegment = levelsToRender.slice(levelIdx + 1).some((later) => {
+                        const found = teacher.niveles?.find(n => {
+                            const ln = n.nivel.toLowerCase();
+                            if (later.key === 'previo') return ln.includes('previo');
+                            if (later.key === 'inicio') return ln.includes('inicio') && !ln.includes('previo');
+                            if (later.key === 'proceso') return ln.includes('proceso');
+                            if (later.key === 'satisfactorio') return ln.includes('satisfactorio');
+                            return false;
+                        });
+                        return (Number(found?.cantidadDeEstudiantes) || 0) > 0;
+                    });
+                    if (!hasLaterSegment) {
+                        return { topLeft: 0, bottomLeft: 0, topRight: 6, bottomRight: 6 };
+                    }
+                    return 0;
+                },
+                barThickness: 24,
             };
         });
 
@@ -156,6 +191,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                     label: (context: any) => {
                         const teacherIndex = context.dataIndex;
                         const teacher = paginatedData[teacherIndex];
+                        if (!teacher) return '';
                         const label = context.dataset.label;
 
                         // Usar el mismo mapeo flexible para encontrar el dato real
@@ -181,7 +217,9 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                         return ` ${label}: ${cantidad} alumnos (${percentage}%)`;
                     },
                     footer: (context: any) => {
+                        if (!context?.[0]) return '';
                         const teacher = paginatedData[context[0].dataIndex];
+                        if (!teacher) return '';
                         let extra = `\nTotal: ${teacher.totalEstudiantes} estudiantes\nSatisfactorio: ${teacher.porcentajeSatisfactorio}%`;
 
                         if (teacher.institucion) extra += `\nI.E.: ${teacher.institucion}`;
@@ -308,18 +346,25 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                         <span>Ugel:</span>
                         <select
                             value={selectedRegion}
+                            disabled={!canChangeRegion}
+                            aria-label="Filtrar docentes por UGEL"
                             onChange={(e) => {
+                                if (!canChangeRegion) return;
                                 setSelectedRegion(e.target.value);
                                 setCurrentPage(0);
                             }}
                             className={styles.select}
                         >
-                            <option value="">Todas las Ugel</option>
-                            {regiones.map((reg) => (
-                                <option key={reg.id} value={reg.id}>
-                                    {reg.region}
-                                </option>
-                            ))}
+                            {canChangeRegion && <option value="">Todas las Ugel</option>}
+                            {regiones
+                                .filter((reg) =>
+                                    canChangeRegion ? true : String(reg.id) === String(selectedRegion || initialRegion)
+                                )
+                                .map((reg) => (
+                                    <option key={reg.id} value={reg.id}>
+                                        {reg.region}
+                                    </option>
+                                ))}
                         </select>
                     </div>
                     <div className={styles.pageSizeControl}>
@@ -328,22 +373,34 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                             type="number"
                             min="0"
                             max="100"
+                            aria-label="Meta de porcentaje satisfactorio"
                             value={threshold}
-                            onChange={(e) => setThreshold(Number(e.target.value))}
+                            onChange={(e) => {
+                                const parsed = Number(e.target.value);
+                                const safeVal = Number.isFinite(parsed)
+                                    ? Math.min(100, Math.max(0, parsed))
+                                    : 0;
+                                setThreshold(safeVal);
+                            }}
                             className={styles.inputThreshold}
                         />
                         {onSaveMeta && threshold !== metaSatisfactorio && (
                             <button
+                                type="button"
                                 onClick={async () => {
+                                    const clamped = Math.min(100, Math.max(0, Number(threshold) || 0));
                                     setIsSaving(true);
                                     try {
-                                        await onSaveMeta(threshold);
+                                        await onSaveMeta(clamped);
+                                    } catch (err) {
+                                        console.error('Error al guardar meta:', err);
                                     } finally {
                                         setIsSaving(false);
                                     }
                                 }}
                                 className={styles.saveButton}
                                 title="Guardar como meta global"
+                                aria-label="Guardar como meta global"
                                 disabled={isSaving}
                             >
                                 {isSaving ? '...' : '💾'}
@@ -353,6 +410,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                     <div className={styles.pageSizeControl}>
                         <span>Mostrar:</span>
                         <select
+                            aria-label="Cantidad de docentes por página"
                             value={pageSize}
                             onChange={(e) => {
                                 setPageSize(Number(e.target.value));
@@ -366,7 +424,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                         </select>
                     </div>
                     <div className={styles.statsBadge}>
-                        <span>Mostrando <b>{paginatedData.length}</b> de <b>{data.length}</b> docentes</span>
+                        <span>Mostrando <b>{paginatedData.length}</b> de <b>{sortedData.length}</b> docentes</span>
                     </div>
                 </div>
             </div>
@@ -387,6 +445,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
             {totalPages > 1 && (
                 <div className={styles.pagination}>
                     <button
+                        type="button"
                         disabled={currentPage === 0}
                         onClick={() => setCurrentPage(prev => prev - 1)}
                         className={styles.pageButton}
@@ -397,6 +456,7 @@ const BarChartDocenteDetalle = ({ data = [], selectedRange, metaSatisfactorio = 
                         Página <b>{currentPage + 1}</b> de <b>{totalPages}</b>
                     </span>
                     <button
+                        type="button"
                         disabled={currentPage === totalPages - 1}
                         onClick={() => setCurrentPage(prev => prev + 1)}
                         className={styles.pageButton}

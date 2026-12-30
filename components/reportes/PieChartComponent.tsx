@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -9,20 +9,17 @@ import {
   Tooltip,
   Legend,
   Filler,
-  ArcElement
-} from 'chart.js'
-import { Pie } from 'react-chartjs-2'
-import { GraficoPieChart } from '@/features/types/types'
-import { useGlobalContext } from '@/features/context/GlolbalContext'
-import Loader from '@/components/loader/loader'
-import { useHighQualityChartOptions } from '@/features/hooks/useHighQualityChartOptions'
-import { useColorsFromCSS } from '@/features/hooks/useColorsFromCSS'
-import { genero, regiones } from '@/fuctions/regiones'
-import { useReporteEspecialistas } from '@/features/hooks/useReporteEspecialistas'
-import { useRouter } from 'next/router'
-import styles from './PieChartComponent.module.css'
+  ArcElement,
+} from 'chart.js';
+import { Doughnut } from 'react-chartjs-2';
+import { MdPieChart, MdFilterList, MdLockOutline } from 'react-icons/md';
+import { RiLoader4Line } from 'react-icons/ri';
+import { GraficoPieChart } from '@/features/types/types';
+import { useGlobalContext } from '@/features/context/GlolbalContext';
+import { useHighQualityChartOptions } from '@/features/hooks/useHighQualityChartOptions';
+import { useColorsFromCSS } from '@/features/hooks/useColorsFromCSS';
+import { regiones } from '@/fuctions/regiones';
 
-// Registrar los componentes necesarios de Chart.js
 ChartJS.register(
   CategoryScale,
   LinearScale,
@@ -33,12 +30,34 @@ ChartJS.register(
   Legend,
   Filler,
   ArcElement
-)
+);
+
+const MESES_NOMBRES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const formatNivelTitle = (nivel: string): string =>
+  (nivel || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
 
 interface PieChartComponentProps {
-  monthSelected: number
-  dataGraficoTendenciaNiveles: GraficoPieChart[]
-  yearSelected: number
+  monthSelected: number;
+  dataGraficoTendenciaNiveles: GraficoPieChart[];
+  yearSelected: number;
   filtros?: {
     region: string;
   };
@@ -52,171 +71,282 @@ const PieChartComponent = ({
   yearSelected = 2025,
   filtros = { region: '' },
   onFilterChange,
-  canChangeRegion = true
+  canChangeRegion = true,
 }: PieChartComponentProps) => {
   const { region: filtroRegion } = filtros;
 
-  const route = useRouter()
-  const { loaderDataGraficoPieChart, dataGraficoPieChart } = useGlobalContext()
-  const { preparePieChartData } = useColorsFromCSS()
+  const { loaderDataGraficoPieChart, dataGraficoPieChart } = useGlobalContext();
+  const { preparePieChartData, getNivelColor } = useColorsFromCSS();
 
-  // Usar dataGraficoPieChart del contexto global si está disponible, sino usar la prop
   const datosParaGrafico = useMemo(() => {
-    // Si hay filtros activos (Región), no queremos el fallback global
-    // Queremos mostrar el resultado real del filtro (incluso si es vacío)
     if (filtroRegion) {
       return dataGraficoPieChart || [];
     }
-
-    // Si NO hay filtros, usamos lo que haya en el contexto global,
-    // y si no hay nada, el fallback de dataGraficoTendenciaNiveles (datos generales)
     if (Array.isArray(dataGraficoPieChart) && dataGraficoPieChart.length > 0) {
       return dataGraficoPieChart;
     }
     return dataGraficoTendenciaNiveles;
   }, [dataGraficoPieChart, dataGraficoTendenciaNiveles, filtroRegion]);
 
-  const [dataFiltrada, setDataFiltrada] = useState<GraficoPieChart[]>(datosParaGrafico)
+  const [dataFiltrada, setDataFiltrada] = useState<GraficoPieChart[]>(datosParaGrafico);
 
-  // Sincronizar dataFiltrada cuando cambien los datos originales
   useEffect(() => {
-    setDataFiltrada(datosParaGrafico)
-  }, [datosParaGrafico])
+    setDataFiltrada(datosParaGrafico);
+  }, [datosParaGrafico]);
 
   const handleChangeRegion = (e: React.ChangeEvent<HTMLSelectElement>) => {
     if (!canChangeRegion) return;
     if (onFilterChange) onFilterChange('region', e.target.value);
-  }
+  };
 
-  // Buscar datos del mes seleccionado usando find
-  const datosMesSeleccionado = Array.isArray(dataFiltrada)
-    ? dataFiltrada.find(item => item.mes === monthSelected)
-    : undefined;
+  const datosMesSeleccionado = useMemo(
+    () =>
+      Array.isArray(dataFiltrada)
+        ? dataFiltrada.find((item) => item.mes === monthSelected)
+        : undefined,
+    [dataFiltrada, monthSelected]
+  );
 
-  // Usar opciones de alta calidad
+  const nivelesResumen = useMemo(() => {
+    const niveles = datosMesSeleccionado?.niveles || [];
+    const total = niveles.reduce((sum, n) => sum + (Number(n.cantidadDeEstudiantes) || 0), 0);
+    return {
+      total,
+      items: niveles.map((n) => {
+        const count = Number(n.cantidadDeEstudiantes) || 0;
+        const pct = total > 0 ? (count / total) * 100 : 0;
+        const color = getNivelColor(n.nivel);
+        return {
+          nivel: n.nivel,
+          label: formatNivelTitle(n.nivel),
+          count,
+          pct,
+          bg: color.bg,
+          border: color.border,
+        };
+      }),
+    };
+  }, [datosMesSeleccionado, getNivelColor]);
+
+  const mesNombre = MESES_NOMBRES[monthSelected] || `Mes ${monthSelected}`;
+
   const opcionesGraficoPie = useHighQualityChartOptions({
     chartType: 'pie',
-    title: `Distribución de Estudiantes por Niveles - ${datosMesSeleccionado ?
-      ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][monthSelected] || `Mes ${monthSelected}` : 'Sin datos'}`,
-    showLegend: true,
-    legendPosition: 'bottom'
-  })
+    title: '',
+    showLegend: false,
+    legendPosition: 'bottom',
+  });
 
-  // Datos del gráfico de pie para el mes seleccionado
-  const datosChartPie = datosMesSeleccionado
-    ? preparePieChartData(datosMesSeleccionado.niveles)
-    : {
-      labels: ['Sin datos'],
-      datasets: [{
-        data: [1],
-        backgroundColor: ['#E5E7EB'],
-        borderColor: '#ffffff',
-        borderWidth: 1,
-        borderAlign: 'inner' as const
-      }]
+  const datosChartPie = useMemo(() => {
+    if (!datosMesSeleccionado || nivelesResumen.total === 0) {
+      return {
+        labels: ['Sin datos'],
+        datasets: [
+          {
+            data: [1],
+            backgroundColor: ['#e2e8f0'],
+            borderColor: '#ffffff',
+            borderWidth: 2,
+          },
+        ],
+      };
     }
+    const base = preparePieChartData(datosMesSeleccionado.niveles);
+    return {
+      ...base,
+      datasets: base.datasets.map((ds: any) => ({
+        ...ds,
+        borderColor: '#ffffff',
+        borderWidth: 3,
+        hoverOffset: 8,
+        borderRadius: 4,
+      })),
+    };
+  }, [datosMesSeleccionado, nivelesResumen.total, preparePieChartData]);
+
+  const chartOptions = useMemo(
+    () => ({
+      ...opcionesGraficoPie,
+      responsive: true,
+      maintainAspectRatio: false,
+      devicePixelRatio: 2,
+      cutout: '60%',
+      layout: {
+        padding: 12,
+      },
+      plugins: {
+        ...opcionesGraficoPie.plugins,
+        title: { display: false },
+        legend: { display: false },
+        tooltip: {
+          ...opcionesGraficoPie.plugins?.tooltip,
+          backgroundColor: 'rgba(15, 23, 42, 0.95)',
+          titleColor: '#ffffff',
+          bodyColor: '#f1f5f9',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          cornerRadius: 12,
+          padding: 12,
+          callbacks: {
+            label: (context: any) => {
+              if (nivelesResumen.total === 0) return ' Sin datos registrados';
+              const value = Number(context.parsed) || 0;
+              const pct = ((value / nivelesResumen.total) * 100).toFixed(1);
+              return ` ${context.label}: ${value.toLocaleString('es-PE')} est. (${pct}%)`;
+            },
+          },
+        },
+      },
+    }),
+    [opcionesGraficoPie, nivelesResumen.total]
+  );
 
   return (
-    <div className={styles.container}>
-      {/* Selectores de filtro */}
-      <div className={styles.filtersContainer}>
-        <div className={styles.filterWrapper}>
-          <label className={styles.label}>
-            {canChangeRegion ? 'Filtrar por Ugel' : 'Ugel (Asignada)'}
-          </label>
-          <select
-            value={filtroRegion}
-            disabled={!canChangeRegion}
-            onChange={handleChangeRegion}
-            className={styles.select}
-            style={!canChangeRegion ? { cursor: 'not-allowed', opacity: 0.85 } : undefined}
+    <div className="w-full h-full bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow duration-200 flex flex-col overflow-hidden">
+      {/* Cabecera de tarjeta */}
+      <div
+        className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(var(--eva-50-rgb, 239, 246, 255), 0.7) 0%, #ffffff 100%)',
+        }}
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+            style={{
+              backgroundColor: 'var(--eva-50, #eff6ff)',
+              borderColor: 'var(--eva-200, #bfdbfe)',
+              color: 'var(--eva-700, #1d4ed8)',
+            }}
           >
-            {canChangeRegion && <option value="">Todas las Ugel</option>}
-            {regiones
-              .filter((region) => canChangeRegion ? true : String(region.id) === String(filtroRegion))
-              .map((region) => (
-                <option key={region.id} value={region.id}>
-                  {region.region}
-                </option>
-              ))}
-          </select>
+            <MdPieChart className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-slate-800 leading-snug truncate">
+              Distribución por Niveles de Logro
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {mesNombre} {yearSelected} ·{' '}
+              <span className="font-semibold text-slate-700">
+                {nivelesResumen.total.toLocaleString('es-PE')} estudiantes
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {/* Filtro de UGEL */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative flex items-center">
+            {canChangeRegion ? (
+              <MdFilterList className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+            ) : (
+              <MdLockOutline className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+            )}
+            <select
+              value={filtroRegion}
+              disabled={!canChangeRegion}
+              onChange={handleChangeRegion}
+              aria-label={canChangeRegion ? 'Filtrar por UGEL' : 'UGEL asignada'}
+              className="pl-8 pr-8 py-2 min-h-[38px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-[var(--eva-500,#3b82f6)]/25 focus:border-[var(--eva-500,#3b82f6)] transition-all disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {canChangeRegion && <option value="">Todas las UGELs</option>}
+              {regiones
+                .filter((region) =>
+                  canChangeRegion ? true : String(region.id) === String(filtroRegion)
+                )
+                .map((region) => (
+                  <option key={region.id} value={region.id}>
+                    UGEL {region.region}
+                  </option>
+                ))}
+            </select>
+          </div>
         </div>
       </div>
 
-      <div className={styles.chartContainer}>
-        <div className={styles.chartWrapper}>
-          {loaderDataGraficoPieChart ? (
-            <Loader
-              size="large"
-              variant="spinner"
-              color="#3b82f6"
-              text="Cargando datos del gráfico..."
+      {/* Cuerpo del gráfico */}
+      <div className="p-5 flex-1 flex flex-col justify-between gap-5">
+        {loaderDataGraficoPieChart ? (
+          <div className="flex flex-col items-center justify-center min-h-[280px] gap-2.5 text-slate-500">
+            <RiLoader4Line
+              className="w-8 h-8 animate-spin"
+              style={{ color: 'var(--eva-600, #2563eb)' }}
             />
-          ) : (
-            <div className={styles.chartInner}>
-              <Pie
-                data={datosChartPie}
-                options={{
-                  ...opcionesGraficoPie,
-                  // Configuración adicional para alta calidad
-                  devicePixelRatio: 2,
-                  // Mantener animaciones para efectos de hover
-                  animation: {
-                    ...opcionesGraficoPie.animation,
-                  },
-                }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Estadísticas del mes seleccionado - Solo mostrar si no está cargando */}
-      {/*  {!loaderDataGraficoPieChart && datosMesSeleccionado && (
-        <div className={styles.statsContainer}>
-          {datosMesSeleccionado.niveles.map((nivel, index) => {
-            const totalEstudiantes = datosMesSeleccionado.niveles.reduce((sum, n) => sum + n.cantidadDeEstudiantes, 0)
-            const porcentaje = totalEstudiantes > 0 ? ((nivel.cantidadDeEstudiantes / totalEstudiantes) * 100).toFixed(1) : '0.0'
-            
-            const color = getNivelStyles(nivel.nivel)
-            
-            return (
-              <div 
-                key={nivel.nivel} 
-                className={styles.statCard}
-                style={{
-                  backgroundColor: color.bg,
-                  borderLeftColor: color.border
-                }}
-              >
-                <h3 
-                  className={styles.statTitle}
-                  style={{ color: color.text }}
-                >
-                  {nivel.nivel.split(' ').map(word => 
-                    word.charAt(0).toUpperCase() + word.slice(1)
-                  ).join(' ')}
-                </h3>
-                <p 
-                  className={styles.statValue}
-                  style={{ color: color.textValue }}
-                >
-                  {nivel.cantidadDeEstudiantes}
-                </p>
-                <p 
-                  className={styles.statPercentage}
-                  style={{ color: color.textValue }}
-                >
-                  {porcentaje}%
-                </p>
+            <span className="text-xs font-medium">Cargando distribución de niveles...</span>
+          </div>
+        ) : (
+          <>
+            {/* Dona con KPI central aprovechando el espacio disponible */}
+            <div className="flex-1 flex items-center justify-center w-full py-2">
+              <div className="relative w-full max-w-[440px] h-[320px] sm:h-[390px] lg:h-[430px] flex items-center justify-center">
+                <Doughnut data={datosChartPie} options={chartOptions as any} />
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-8">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Evaluados
+                  </span>
+                  <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mt-0.5 tabular-nums">
+                    {nivelesResumen.total.toLocaleString('es-PE')}
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 mt-1">
+                    {filtroRegion
+                      ? `UGEL ${regiones.find((r) => String(r.id) === String(filtroRegion))?.region || filtroRegion}`
+                      : 'Región Puno'}
+                  </span>
+                </div>
               </div>
-            )
-          })}
-        </div>
-      )} */}
-    </div>
-  )
-}
+            </div>
 
-export default PieChartComponent
+            {/* Tarjetas resumen por nivel */}
+            {nivelesResumen.items.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                {nivelesResumen.items.map((item) => (
+                  <div
+                    key={item.nivel}
+                    className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 flex flex-col gap-1.5 hover:bg-white hover:shadow-2xs transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: item.bg }}
+                        />
+                        <span className="text-xs font-semibold text-slate-700 truncate">
+                          {item.label}
+                        </span>
+                      </div>
+                      <span className="text-xs font-extrabold text-slate-900 tabular-nums shrink-0">
+                        {item.pct.toFixed(1)}%
+                      </span>
+                    </div>
+
+                    <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, item.pct))}%`,
+                          backgroundColor: item.bg,
+                        }}
+                      />
+                    </div>
+
+                    <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                      {item.count.toLocaleString('es-PE')}{' '}
+                      {item.count === 1 ? 'estudiante' : 'estudiantes'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-4 text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                No hay registros para el filtro seleccionado.
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default PieChartComponent;

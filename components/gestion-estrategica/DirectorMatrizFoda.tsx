@@ -1032,6 +1032,8 @@ export interface DirectorMatrizFodaTourContext {
 
 export interface DirectorMatrizFodaProps {
   role?: 'director' | 'docente' | 'especialista' | 'admin';
+  /** Habilita personalización de UI exclusiva de DREP/Admin (títulos del hero, nombres de pestañas y paleta) */
+  canCustomizeUi?: boolean;
   onOpenTour?: () => void;
   tourStorageKey?: string;
   disableInternalTour?: boolean;
@@ -1040,6 +1042,7 @@ export interface DirectorMatrizFodaProps {
 
 export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   role = 'director',
+  canCustomizeUi,
   onOpenTour,
   tourStorageKey,
   disableInternalTour = false,
@@ -1165,7 +1168,8 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
   }, [exportMenuOpen]);
   const [heroTitlesModalOpen, setHeroTitlesModalOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
-  const canEditHeroTitle = isAdminRole;
+  const canCustomize = canCustomizeUi !== undefined ? canCustomizeUi : isAdminRole;
+  const canEditHeroTitle = canCustomize;
 
   const [selectedCampanaId, setSelectedCampanaId] = useState<string>('');
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
@@ -6477,7 +6481,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
               onChangeTab={handleTabChange}
               visibleTabs={visibleTabs}
               tabLabels={tabLabels}
-              onSaveTabLabel={isAdminRole ? saveTabLabel : undefined}
+              onSaveTabLabel={canCustomize ? saveTabLabel : undefined}
               isSavingTabLabel={isSavingTabLabel}
               totalRows={rowsWithSpans.length}
               effectiveYear={effectiveYear}
@@ -9152,7 +9156,7 @@ export const DirectorMatrizFoda: React.FC<DirectorMatrizFodaProps> = ({
 
       {canEditHeroTitle && (
         <HeroTitlesByRoleModal
-          isOpen={heroTitlesModalOpen}
+          isOpen={canEditHeroTitle && heroTitlesModalOpen}
           onClose={() => setHeroTitlesModalOpen(false)}
           heroTitles={heroTitles}
           isSaving={isSavingTabLabel}

@@ -126,10 +126,43 @@ const useUsuario = () => {
     }
 
     const refUser = doc(db, 'usuarios', targetDocId);
-    const user = await getDoc(refUser);
+    let user;
+    try {
+      user = await getDoc(refUser);
+    } catch (error) {
+      console.error('Error al obtener perfil del usuario:', error);
+      dispatch({ type: AppAction.LOADER_LOGIN, payload: false });
+      dispatch({
+        type: AppAction.WARNING_LOGIN,
+        payload: 'No se pudo cargar tu perfil. Verifica tu conexión e inténtalo nuevamente.',
+      });
+      return;
+    }
 
     if (user.exists()) {
       const userData = user.data();
+      if (!auditedUserStr && userData?.activo === false) {
+        try {
+          await signOut(auth);
+        } catch {
+          // Ignorar error de signOut
+        }
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.removeItem('eva_cached_user_profile');
+          } catch {
+            // Ignorar error de almacenamiento
+          }
+        }
+        dispatch({ type: AppAction.LOADER_LOGIN, payload: false });
+        dispatch({
+          type: AppAction.WARNING_LOGIN,
+          payload:
+            'Tu cuenta se encuentra inactiva (dada de baja). Comunícate con tu institución o UGEL.',
+        });
+        return;
+      }
+
       const userPayload = {
         ...userData,
         id: user.id,
@@ -157,6 +190,11 @@ const useUsuario = () => {
         asignaciones: userData?.asignaciones || [],
         grados: userData?.grados || [],
         secciones: userData?.secciones || [],
+        activo: userData?.activo !== false,
+        motivoBaja: userData?.motivoBaja || '',
+        fechaBaja: userData?.fechaBaja || null,
+        dadoDeBajaPor: userData?.dadoDeBajaPor || '',
+        permisoEvolucionEstudiantes: userData?.permisoEvolucionEstudiantes === true,
       };
 
       // Si está en modo auditoría, sincronizar sessionStorage; si es sesión normal, persistir caché local para render inmediato
@@ -189,8 +227,12 @@ const useUsuario = () => {
         payload: auditedUserFallback,
       });
     } else {
-      console.log('usuario incorrecto o la contraseña no es valida.');
       dispatch({ type: AppAction.LOADER_LOGIN, payload: false });
+      dispatch({
+        type: AppAction.WARNING_LOGIN,
+        payload:
+          'No se encontró el perfil asociado a tu cuenta. Comunícate con tu institución o UGEL.',
+      });
     }
   };
 
@@ -205,48 +247,73 @@ const useUsuario = () => {
     dispatch({ type: AppAction.REGIONES, payload: arrayRegiones });
   };
   const signIn = async (loginData: LoginData) => {
+    const email = (loginData.usuario || '').trim();
+    const password = loginData.contrasena || '';
+
+    if (!email || !password) {
+      dispatch({
+        type: AppAction.WARNING_LOGIN,
+        payload: 'Ingresa tu correo electrónico y contraseña.',
+      });
+      return;
+    }
+
     dispatch({ type: AppAction.LOADER_LOGIN, payload: true });
     dispatch({ type: AppAction.WARNING_LOGIN, payload: '' });
-    console.log('loginDatad', loginData);
+
+    // Limpiar cualquier sesión de auditoría residual antes de autenticar
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.removeItem('audited_user');
+        sessionStorage.removeItem('real_admin_user');
+      } catch {
+        // Ignorar error de almacenamiento
+      }
+    }
+
     try {
-      // return await signInWithEmailAndPassword(auth, loginData.usuario, loginData.contrasena)
-      await setPersistence(auth, browserLocalPersistence)
-        .then(async () => {
-          return await signInWithEmailAndPassword(auth, loginData.usuario, loginData.contrasena);
-        })
-        .then(async (response) => {
-          console.log('response', response);
+      const response = await signInWithEmailAndPassword(auth, email, password);
 
-          // Refrescar el token para obtener custom claims actualizados
-          try {
-            await response.user.getIdToken(true); // Force refresh
-            console.log('Token refrescado con custom claims');
-          } catch (error) {
-            console.warn('Error al refrescar token:', error);
-          }
+      // Refrescar custom claims en segundo plano sin bloquear la lectura del perfil
+      void response.user.getIdToken(true).catch((error) => {
+        console.warn('Error al refrescar token:', error);
+      });
 
-          // Al iniciar sesión, el sidebar inicia plegado por defecto
-          try {
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('eva_sidebar_collapsed', 'true');
-            }
-          } catch {
-            // Ignorar error de almacenamiento
-          }
-          dispatch({ type: AppAction.TOGGLE_SIDEBAR_COLLAPSED, payload: true });
+      // Al iniciar sesión, el sidebar inicia plegado por defecto
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('eva_sidebar_collapsed', 'true');
+        }
+      } catch {
+        // Ignorar error de almacenamiento
+      }
+      dispatch({ type: AppAction.TOGGLE_SIDEBAR_COLLAPSED, payload: true });
 
-          getUser(response.user.uid);
-        });
-      // .catch(Error) {
-      //   console.log('error', Error)
-      // }
-    } catch (error) {
+      await getUser(response.user.uid);
+    } catch (error: any) {
       dispatch({ type: AppAction.LOADER_LOGIN, payload: false });
       if (error) {
-        console.log('error');
+        let message = 'El correo o la contraseña son incorrectos.';
+        switch (error?.code) {
+          case 'auth/user-disabled':
+            message =
+              'Tu cuenta se encuentra inactiva (dada de baja). Comunícate con tu institución o UGEL.';
+            break;
+          case 'auth/too-many-requests':
+            message =
+              'Demasiados intentos fallidos. Espera unos minutos antes de volver a intentar.';
+            break;
+          case 'auth/network-request-failed':
+            message =
+              'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
+            break;
+          case 'auth/invalid-email':
+            message = 'El formato del correo electrónico no es válido.';
+            break;
+        }
         dispatch({
           type: AppAction.WARNING_LOGIN,
-          payload: 'el usuario o contraseña son invalidos',
+          payload: message,
         });
       }
     }
@@ -257,6 +324,7 @@ const useUsuario = () => {
       try {
         localStorage.removeItem('eva_cached_user_profile');
         sessionStorage.removeItem('audited_user');
+        sessionStorage.removeItem('real_admin_user');
       } catch {
         // ignore
       }
@@ -961,6 +1029,31 @@ const useUsuario = () => {
     }
   };
 
+  const cambiarEstadoUsuario = async (
+    dni: string,
+    activo: boolean,
+    motivoBaja?: string
+  ) => {
+    if (checkAuditReadOnly()) {
+      throw new Error('Modo de Auditoría: No se permite modificar el estado de cuentas.');
+    }
+    const { functions } = await import('@/firebase/firebase.config');
+    const { httpsCallable } = await import('firebase/functions');
+    const cambiarEstadoFn = httpsCallable(functions, 'cambiarEstadoUsuario');
+    const result = await cambiarEstadoFn({
+      dni,
+      activo,
+      motivoBaja: motivoBaja || '',
+    });
+    return result.data as {
+      success: boolean;
+      dni: string;
+      activo: boolean;
+      motivoBaja?: string;
+      message?: string;
+    };
+  };
+
   return {
     getDirectorById,
     signIn,
@@ -983,6 +1076,7 @@ const useUsuario = () => {
     createMassiveTeachers,
     updateTipoGestion,
     cambiarRolUsuario,
+    cambiarEstadoUsuario,
     vincularDirectorPredecesor,
     desvincularDirectorPredecesor,
   };

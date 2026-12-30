@@ -3,35 +3,52 @@ import { useGlobalContext } from '@/features/context/GlolbalContext'
 import useUsuario from '@/features/hooks/useUsuario'
 import DeleteUsuario from '@/modals/deleteUsuario'
 import UpdateUsuarioDirector from '@/modals/updateUsuarioDirector'
-import React, { useEffect, useState, useMemo } from 'react'
-import { RiAddLine, RiSearchLine, RiLoader4Line, RiInformationLine, RiDeleteBinLine } from 'react-icons/ri'
+import CambiarEstadoUsuarioModal from '@/modals/CambiarEstadoUsuarioModal'
+import React, { useEffect, useRef, useState, useMemo } from 'react'
+import { RiAddLine, RiSearchLine, RiLoader4Line, RiCloseLine } from 'react-icons/ri'
 import { MdEditSquare } from 'react-icons/md'
-import useEvaluacionCurricular from '@/features/hooks/useEvaluacionCurricular'
+import { toast } from 'react-toastify'
+import { User } from '@/features/types/types'
+import useEvaluacionCurricular, { invalidateDirectoresUgelCache } from '@/features/hooks/useEvaluacionCurricular'
 import TablaDirectores from '@/components/curricular/tablas/tablaDirectores'
 import DirectorModal from '@/components/modals/DirectorModal'
 import CustomDropdown from '@/components/common/CustomDropdown'
+import DesempenoHeroBanner from '@/components/evaluaciones-desempeno/containers/DesempenoHeroBanner'
 import styles from './agregar-directores.module.css'
 import { regiones, regionTexto } from '@/fuctions/regiones'
 
 const AgregarDirectores = () => {
-  const { getUserData, getRegiones } = useUsuario()
+  const { getUserData, getRegiones, cambiarEstadoUsuario } = useUsuario()
   const { currentUserData, docentesDeDirectores, resultadoBusquedaUsuario, warningDataDocente } = useGlobalContext()
   const { getDirectoresTabla, getDirectoresBySearch, getTotalDirectoresCount, getDirectorFromEspecialistaCurricular } = useEvaluacionCurricular()
   const [showModal, setShowModal] = useState<boolean>(false)
   const [idUsuario, setIdUsuario] = useState<string>("")
   const [showDeleteUsuario, setShowDeleteUsuario] = useState<boolean>(false)
+  const [selectedSearchUserForStatus, setSelectedSearchUserForStatus] = useState<User | null>(null)
+  const [searchResultOverride, setSearchResultOverride] = useState<{ dni: string; activo: boolean; motivoBaja?: string } | null>(null)
   const [regionId, setRegionId] = useState<number | undefined>(undefined)
   const [searchTerm, setSearchTerm] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [isSearching, setIsSearching] = useState(false)
+  const [isInitialLoading, setIsInitialLoading] = useState(true)
   const [totalGlobal, setTotalGlobal] = useState<number>(0)
   const [totalRegion, setTotalRegion] = useState<number>(0)
   const [activePopup, setActivePopup] = useState<string | null>(null)
   const [showPopupsHelp, setShowPopupsHelp] = useState(true)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
 
-  const [dniUsuario, setDniUsuario] = useState<string>("")
-  const [dniError, setDniError] = useState<string>("")
-  const [isDniLoading, setIsDniLoading] = useState<boolean>(false)
+  // Atajo global Ctrl + K (o Cmd + K en Mac) para enfocar el buscador unificado
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   useEffect(() => {
     const saved = localStorage.getItem('hideDirectorsPopups_v2')
@@ -75,7 +92,6 @@ const AgregarDirectores = () => {
   // UseEffects for data loading
   useEffect(() => {
     getUserData()
-    getRegiones()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -94,6 +110,9 @@ const AgregarDirectores = () => {
 
   // Efecto para cargar datos base (cuando cambia la región o se limpia la búsqueda)
   useEffect(() => {
+    let isMounted = true
+    let unsubscribe: (() => void) | undefined
+
     const loadData = async () => {
       if (currentUserData.dni) {
         // Para rol 1, siempre cargamos sus datos base (ya filtrados por su UGEL)
@@ -102,12 +121,20 @@ const AgregarDirectores = () => {
 
         if (shouldLoadBase) {
           setIsSearching(true)
-          await getDirectoresTabla(currentUserData, regionId)
-          setIsSearching(false)
+          unsubscribe = await getDirectoresTabla(currentUserData, regionId, () => {
+            if (isMounted) {
+              setIsSearching(false)
+              setIsInitialLoading(false)
+            }
+          })
         }
       }
     }
     loadData()
+    return () => {
+      isMounted = false
+      if (typeof unsubscribe === 'function') unsubscribe()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUserData.dni, regionId, debouncedSearch === '', currentUserData.rol])
 
@@ -125,31 +152,77 @@ const AgregarDirectores = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, regionId, currentUserData.rol])
 
-  const docentesParaMostrar = useMemo(() => {
-    // Si es rol 1 (Especialista UGEL) o hay una región seleccionada, filtramos en memoria
-    const isMemorySearch = currentUserData.rol === 1 || (regionId && searchTerm.trim());
+  const normalizeForSearch = (value?: string | number | null): string => {
+    if (value === undefined || value === null) return ''
+    return String(value)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+  }
 
-    if (isMemorySearch && searchTerm.trim()) {
-      const search = searchTerm.toLowerCase()
-      return docentesDeDirectores.filter(d =>
-        d.nombres?.toLowerCase().includes(search) ||
-        d.apellidos?.toLowerCase().includes(search) ||
-        d.dni?.includes(search) ||
-        d.institucion?.toLowerCase().includes(search)
-      )
+  const docentesParaMostrar = useMemo(() => {
+    // Si es rol 1 (Especialista UGEL) o hay una región seleccionada, filtramos inteligentemente en memoria
+    const isMemorySearch = currentUserData.rol === 1 || Boolean(regionId)
+    const cleanQuery = normalizeForSearch(searchTerm)
+
+    if (!isMemorySearch || !cleanQuery) {
+      return docentesDeDirectores
     }
-    // De lo contrario, mostramos lo que venga de Firestore
-    return docentesDeDirectores
+
+    const tokens = cleanQuery.split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return docentesDeDirectores
+
+    const scored: Array<{ item: User; score: number }> = []
+
+    for (const d of docentesDeDirectores) {
+      const dni = normalizeForSearch(d.dni)
+      const nombres = normalizeForSearch(d.nombres)
+      const apellidos = normalizeForSearch(d.apellidos)
+      const institucion = normalizeForSearch(d.institucion)
+      const distrito = normalizeForSearch(d.distrito)
+      const fullName = `${nombres} ${apellidos}`.trim()
+      const combined = `${dni} ${nombres} ${apellidos} ${institucion} ${distrito}`
+
+      // Todos los tokens deben coincidir en al menos uno de los campos
+      const allMatch = tokens.every((token) => combined.includes(token))
+      if (!allMatch) continue
+
+      // Puntuación de relevancia para mostrar los resultados más exactos primero
+      let score = 0
+      if (dni === cleanQuery) score += 120
+      else if (dni.startsWith(cleanQuery)) score += 90
+      else if (dni.includes(cleanQuery)) score += 60
+
+      if (institucion.startsWith(cleanQuery)) score += 80
+      else if (institucion.includes(cleanQuery)) score += 50
+
+      if (fullName.startsWith(cleanQuery) || apellidos.startsWith(cleanQuery)) score += 75
+      else if (fullName.includes(cleanQuery)) score += 45
+
+      tokens.forEach((token) => {
+        if (dni.startsWith(token)) score += 20
+        if (institucion.startsWith(token)) score += 15
+        if (nombres.startsWith(token) || apellidos.startsWith(token)) score += 15
+      })
+
+      scored.push({ item: d, score })
+    }
+
+    scored.sort((a, b) => b.score - a.score)
+    return scored.map((entry) => entry.item)
   }, [docentesDeDirectores, searchTerm, regionId, currentUserData.rol])
 
   useEffect(() => {
     const fetchCounts = async () => {
-      const global = await getTotalDirectoresCount()
-      setTotalGlobal(global)
+      if (currentUserData.rol === 4 || currentUserData.rol === 5) {
+        const global = await getTotalDirectoresCount()
+        setTotalGlobal(global)
+      }
     }
     fetchCounts()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [currentUserData.rol])
 
   useEffect(() => {
     const fetchRegionCount = async () => {
@@ -166,34 +239,6 @@ const AgregarDirectores = () => {
     fetchRegionCount()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regionId, currentUserData.rol, currentUserData.region, totalGlobal])
-
-  useEffect(() => {
-    if (Object.keys(resultadoBusquedaUsuario).length > 0 || warningDataDocente) {
-      setIsDniLoading(false)
-    }
-  }, [resultadoBusquedaUsuario, warningDataDocente])
-
-  const handleSubmitDni = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (dniUsuario.length !== 8) {
-      setDniError("El DNI debe tener 8 dígitos")
-      return
-    } else {
-      setIsDniLoading(true)
-      getDirectorFromEspecialistaCurricular(2, dniUsuario)
-      setDniError("")
-    }
-  }
-
-  const handleDniChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value
-    setDniUsuario(value)
-    if (value.length !== 8 && value.length > 0) {
-      setDniError("El DNI debe tener 8 dígitos")
-    } else {
-      setDniError("")
-    }
-  }
 
   const handleShowModalDelete = () => {
     setShowDeleteUsuario(!showDeleteUsuario)
@@ -222,22 +267,68 @@ const AgregarDirectores = () => {
 
         {/* Modal for Creating Director */}
         {showCreateModal && (
-          <DirectorModal onClose={() => setShowCreateModal(false)} />
+          <DirectorModal
+            onClose={() => {
+              invalidateDirectoresUgelCache(regionId)
+              setShowCreateModal(false)
+            }}
+          />
         )}
 
-        <div className={styles.header}>
-          <div className={styles.headerInfo}>
-            <h1 className={styles.pageTitle}>Directivos</h1>
-            <p className={styles.pageSubtitle}>Administra y registra a los directores de la institución</p>
-          </div>
-          <button
-            className={styles.addBtn}
-            onClick={() => setShowCreateModal(true)}
-          >
-            <RiAddLine size={24} />
-            <span>Registrar Director</span>
-          </button>
-        </div>
+        <DesempenoHeroBanner
+          routeKey="especialistas_agregar_directores"
+          paletteTargets={[
+            { key: 'especialistas_agregar_directores', label: 'Directores' },
+            { key: 'directores_agregar_profesores', label: 'Docentes' },
+            { key: 'admin_especialistas_ugel', label: 'Esp. UGEL' },
+            { key: 'admin_especialistas_regionales', label: 'Esp. Regional' },
+          ]}
+          title="GESTIÓN DE DIRECTIVOS"
+          subtitle="Administra, registra y gestiona el estado de los directores de tu jurisdicción"
+          badgeTema="Gestión de Directivos"
+          colegio={
+            currentUserData?.rol === 4
+              ? 'DRE Puno'
+              : currentUserData?.region
+              ? `UGEL ${regionTexto(String(currentUserData.region))}`
+              : 'UGEL'
+          }
+          metrics={
+            currentUserData?.rol === 1
+              ? [
+                  {
+                    id: 'ugel',
+                    label: 'En esta UGEL',
+                    value: totalRegion,
+                    colorTheme: 'emerald',
+                  },
+                ]
+              : [
+                  {
+                    id: 'ugel',
+                    label: 'En esta UGEL',
+                    value: totalRegion,
+                    colorTheme: 'emerald',
+                  },
+                  {
+                    id: 'global',
+                    label: 'Total Global',
+                    value: totalGlobal,
+                    colorTheme: 'blue',
+                  },
+                ]
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs sm:text-sm shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <RiAddLine size={18} />
+              <span>Registrar Director</span>
+            </button>
+          }
+        />
 
 
 
@@ -270,105 +361,118 @@ const AgregarDirectores = () => {
             </div>
           )}
 
-          {(currentUserData.rol === 1 || regionId !== undefined) && (
-            <div className={styles.filterGroup}>
-              <label htmlFor="searchInput" className={styles.filterLabel}>Buscar directivo:</label>
-              <div className={styles.searchWrapper}>
-                {isSearching ? (
-                  <RiLoader4Line className={`${styles.searchIcon} ${styles.spinner}`} />
-                ) : (
-                  <RiSearchLine className={styles.searchIcon} />
-                )}
-                <input
-                  id="searchInput"
-                  type="text"
-                  placeholder="Nombre, apellido, DNI o I.E..."
-                  className={styles.filterSelect}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-              </div>
-              {activePopup === 'search' && (
-                <div className={styles.popupContainerInline}>
-                  <div className={styles.tourArrow}></div>
-                  <div className={styles.tourCardCompact}>
-                    <div className={styles.tourContentCompact}>
-                      <p>🔍 <strong>¡Listo!</strong> Ahora puedes buscar por DNI, nombre, apellidos o institución.</p>
-                      <button className={styles.dontShowAgainBtn} onClick={disablePopupsPermanently}>
-                        No volver a mostrar
-                      </button>
-                    </div>
-                    <button className={styles.popupCloseBtn} onClick={closePopup}>&times;</button>
-                  </div>
-                </div>
+          <div className={styles.filterGroup} style={{ flex: '1 1 380px', maxWidth: '520px' }}>
+            <label htmlFor="searchInput" className={styles.filterLabel}>Buscar directivo:</label>
+            <div className={styles.searchWrapper} style={{ width: '100%' }}>
+              {isSearching && !regionId && currentUserData.rol !== 1 ? (
+                <RiLoader4Line className={`${styles.searchIcon} ${styles.spinner}`} />
+              ) : (
+                <RiSearchLine className={styles.searchIcon} />
               )}
+              <input
+                ref={searchInputRef}
+                id="searchInput"
+                type="text"
+                placeholder="Buscar por institución, nombre, apellido o DNI..."
+                className={styles.filterSelect}
+                style={{ width: '100%', paddingRight: searchTerm ? '5.25rem' : '4.5rem' }}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchTerm) {
+                    setSearchTerm('')
+                  }
+                }}
+              />
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('')
+                      searchInputRef.current?.focus()
+                    }}
+                    title="Limpiar búsqueda (Esc)"
+                    aria-label="Limpiar búsqueda"
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <RiCloseLine size={16} />
+                  </button>
+                )}
+                <kbd
+                  className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded-md select-none pointer-events-none"
+                  title="Presiona Ctrl + K para buscar"
+                >
+                  Ctrl K
+                </kbd>
+              </div>
             </div>
-          )}
+            {activePopup === 'search' && (
+              <div className={styles.popupContainerInline}>
+                <div className={styles.tourArrow}></div>
+                <div className={styles.tourCardCompact}>
+                  <div className={styles.tourContentCompact}>
+                    <p>🔍 <strong>¡Listo!</strong> Presiona <strong>Ctrl + K</strong> para buscar por institución, nombre, apellido o DNI.</p>
+                    <button className={styles.dontShowAgainBtn} onClick={disablePopupsPermanently}>
+                      No volver a mostrar
+                    </button>
+                  </div>
+                  <button className={styles.popupCloseBtn} onClick={closePopup}>&times;</button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className={styles.statsPillsContainer}>
             <div className={styles.statsPillUgel}>
               EN ESTA UGEL: <span className={styles.statsPillValue}>{totalRegion}</span>
             </div>
-            <div className={styles.statsPillGlobal}>
-              TOTAL GLOBAL: <span className={styles.statsPillValue}>{totalGlobal}</span>
-            </div>
-          </div>
-
-          <form className={styles.dniForm} onSubmit={handleSubmitDni}>
-            <div className={styles.dniFormGroup}>
-              <label className={styles.filterLabel}>Dni:</label>
-              <div className={styles.dniInputContainer}>
-                <input
-                  className={`${styles.dniInput} ${dniError ? styles.dniInputError : ''}`}
-                  type="text"
-                  placeholder="escribe el dni"
-                  value={dniUsuario}
-                  onChange={handleDniChange}
-                  maxLength={8}
-                />
-                <button type="submit" className={styles.dniSubmitBtn} disabled={isDniLoading}>
-                  {isDniLoading ? <RiLoader4Line className={styles.spinner} /> : 'Buscar'}
-                </button>
+            {currentUserData.rol !== 1 && (
+              <div className={styles.statsPillGlobal}>
+                TOTAL GLOBAL: <span className={styles.statsPillValue}>{totalGlobal}</span>
               </div>
-              {dniError && <span className={styles.dniErrorMessage}>{dniError}</span>}
-            </div>
-          </form>
+            )}
+          </div>
         </div>
 
         <div className={styles.mainContent}>
-          {isDniLoading ? (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '20px', marginBottom: '1.5rem' }}>
-              <RiLoader4Line className={styles.spinner} style={{ fontSize: '2rem' }} />
-            </div>
-          ) : Object.keys(resultadoBusquedaUsuario).length > 0 ? (
-            <div className={styles.resultadoBusqueda}>
-              <div className={styles.resultadoBusquedaHeader}>
-                <h3>Resultado de la búsqueda</h3>
-                <div className={styles.actions}>
-                  <MdEditSquare onClick={() => { setIdUsuario(resultadoBusquedaUsuario.dni || ""); setShowModal(true) }} className={styles.editButton} />
-                  <RiDeleteBinLine onClick={() => { setShowDeleteUsuario(true); setIdUsuario(resultadoBusquedaUsuario.dni || "") }} className={styles.deleteButton} />
-                </div>
-              </div>
-              <p><strong>DNI:</strong> {resultadoBusquedaUsuario.dni}</p>
-              <p><strong>Nombres:</strong> {resultadoBusquedaUsuario.nombres?.toLocaleUpperCase()}</p>
-              <p><strong>Apellidos:</strong> {resultadoBusquedaUsuario.apellidos?.toLocaleUpperCase()}</p>
-              <p><strong>UGEL:</strong> {regionTexto(String(resultadoBusquedaUsuario.region))}</p>
-            </div>
-          ) : warningDataDocente ? (
-            <div className={styles.warningText}>{warningDataDocente}</div>
-          ) : null}
-
           <TablaDirectores
             rol={2}
             docentesDeDirectores={docentesParaMostrar}
             isSearching={searchTerm.trim().length > 0 && !regionId && currentUserData.rol !== 1}
             isLoadingExternal={isSearching}
+            isLoadingInitial={isInitialLoading}
             isFiltered={regionId !== undefined || currentUserData.rol === 1}
             searchTerm={searchTerm}
             showGestionHelp={showPopupsHelp}
             onDisablePopupsPermanently={disablePopupsPermanently}
           />
         </div>
+
+        <CambiarEstadoUsuarioModal
+          isOpen={Boolean(selectedSearchUserForStatus)}
+          user={selectedSearchUserForStatus}
+          onClose={() => setSelectedSearchUserForStatus(null)}
+          onConfirm={async (dni, targetActivo, motivoBaja) => {
+            try {
+              await cambiarEstadoUsuario(dni, targetActivo, motivoBaja);
+              setSearchResultOverride({
+                dni,
+                activo: targetActivo,
+                motivoBaja: targetActivo ? '' : motivoBaja,
+              });
+              toast.success(
+                targetActivo
+                  ? 'Cuenta reactivada exitosamente.'
+                  : 'Cuenta dada de baja. Se conservó toda su información histórica.'
+              );
+            } catch (err: any) {
+              console.error('Error al cambiar estado de usuario:', err);
+              toast.error(err?.message || 'No se pudo actualizar el estado de la cuenta.');
+              throw err;
+            }
+          }}
+        />
 
         <div id="portal-modal" />
       </div>

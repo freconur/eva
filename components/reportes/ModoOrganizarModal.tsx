@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -25,9 +25,9 @@ import {
   MdRefresh,
   MdOutlineDashboard,
   MdOutlineSegment,
-  MdTableChart,
 } from 'react-icons/md';
 import { SortableItemCompact } from './SortableItemCompact';
+import ConfirmActionModal from './ConfirmActionModal';
 import styles from './ModoOrganizarModal.module.css';
 
 interface ModoOrganizarModalProps {
@@ -101,12 +101,25 @@ export const ModoOrganizarModal: React.FC<ModoOrganizarModalProps> = ({
   onVisibilityChange,
   defaultVisibility,
 }) => {
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );
+
+  useEffect(() => {
+    if (!isOpen || showResetConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, showResetConfirm, onClose]);
 
   if (!isOpen) return null;
 
@@ -115,6 +128,7 @@ export const ModoOrganizarModal: React.FC<ModoOrganizarModalProps> = ({
     if (active && over && active.id !== over.id) {
       const oldIndex = ordenGraficos.indexOf(active.id as string);
       const newIndex = ordenGraficos.indexOf(over.id as string);
+      if (oldIndex === -1 || newIndex === -1) return;
       const newOrder = arrayMove(ordenGraficos, oldIndex, newIndex);
       onOrderChange(newOrder);
     }
@@ -129,19 +143,28 @@ export const ModoOrganizarModal: React.FC<ModoOrganizarModalProps> = ({
   };
 
   const handleReset = () => {
-    if (window.confirm('¿Deseas restablecer el diseño por defecto de los gráficos y secciones?')) {
-      onOrderChange(defaultLayout);
-      onVisibilityChange(defaultVisibility);
-    }
+    setShowResetConfirm(true);
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
+    <div
+      className={styles.modalOverlay}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modo-organizar-modal-title"
+    >
       <div className={styles.modalContent} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '550px' }}>
         <div className={styles.modalHeader}>
-          <h2 className={styles.modalTitle}>Personalizar Reporte</h2>
-          <button className={styles.closeButton} onClick={onClose} title="Cerrar modal">
-            <MdClose />
+          <h2 id="modo-organizar-modal-title" className={styles.modalTitle}>Personalizar Reporte</h2>
+          <button
+            type="button"
+            className={styles.closeButton}
+            onClick={onClose}
+            title="Cerrar modal"
+            aria-label="Cerrar modal de personalización"
+          >
+            <MdClose aria-hidden="true" />
           </button>
         </div>
 
@@ -212,15 +235,29 @@ export const ModoOrganizarModal: React.FC<ModoOrganizarModalProps> = ({
         </div>
 
         <div className={styles.modalFooter}>
-          <button className={styles.resetButton} onClick={handleReset}>
-            <MdRefresh />
+          <button type="button" className={styles.resetButton} onClick={handleReset}>
+            <MdRefresh aria-hidden="true" />
             <span>Restablecer Diseño</span>
           </button>
-          <button className={styles.saveButton} onClick={onClose}>
-            Guardar y Cerrar
+          <button type="button" className={styles.saveButton} onClick={onClose}>
+            Listo
           </button>
         </div>
       </div>
+
+      <ConfirmActionModal
+        isOpen={showResetConfirm}
+        title="Restablecer diseño del reporte"
+        description="¿Deseas restablecer el orden y visibilidad por defecto de todos los gráficos y secciones?"
+        confirmLabel="Restablecer"
+        variant="warning"
+        onCancel={() => setShowResetConfirm(false)}
+        onConfirm={() => {
+          onOrderChange(defaultLayout);
+          onVisibilityChange(defaultVisibility);
+          setShowResetConfirm(false);
+        }}
+      />
     </div>
   );
 };

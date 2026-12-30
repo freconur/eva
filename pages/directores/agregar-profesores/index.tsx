@@ -9,14 +9,18 @@ import UsuariosByRol from '@/components/usuariosByRol'
 import { useAgregarEvaluaciones } from '@/features/hooks/useAgregarEvaluaciones'
 import DocenteModal from '@/components/modals/DocenteModal'
 import ReclamarDocenteModal from '@/components/modals/ReclamarDocenteModal'
+import DesempenoHeroBanner from '@/components/evaluaciones-desempeno/containers/DesempenoHeroBanner'
+import TableSkeleton from '@/components/common/TableSkeleton'
 import { User } from '@/features/types/types'
 import { toast } from 'react-toastify'
 
 const AgregarDirectores = () => {
   const [showModal, setShowModal] = useState(false)
   const [activeTab, setActiveTab] = useState<'asignados' | 'coincidentes'>('asignados')
+  const [isLoadingDocentes, setIsLoadingDocentes] = useState<boolean>(true)
   const [docentesCoincidentes, setDocentesCoincidentes] = useState<User[]>([])
-  const [loadingCoincidentes, setLoadingCoincidentes] = useState<boolean>(true)
+  const [loadingCoincidentes, setLoadingCoincidentes] = useState<boolean>(false)
+  const [coincidentesLoadedKey, setCoincidentesLoadedKey] = useState<string>('')
   const [selectedDocenteToReclamar, setSelectedDocenteToReclamar] = useState<User | null>(null)
 
   const { getUserData } = useUsuario()
@@ -31,9 +35,11 @@ const AgregarDirectores = () => {
 
   useEffect(() => {
     if (currentUserData?.dni) {
+      setIsLoadingDocentes(true)
       const unsubscribe = getDocentesByDniDirector(
         `${currentUserData.dni}`,
-        currentUserData.dniDirectorPredecesor
+        currentUserData.dniDirectorPredecesor,
+        () => setIsLoadingDocentes(false)
       );
       return () => {
         if (typeof unsubscribe === 'function') unsubscribe();
@@ -52,25 +58,37 @@ const AgregarDirectores = () => {
     (usuariosByRol || []).map(u => u.dni || `${u.nombres}-${u.apellidos}`)
   )
 
+  // Carga diferida (lazy-load): solo consultar coincidencias cuando el usuario abre esa pestaña
   useEffect(() => {
+    if (activeTab !== 'coincidentes') return
+    if (coincidentesLoadedKey === usuariosByRolKey) return
+
     if (usuariosByRol && usuariosByRol.length > 0) {
+      let isMounted = true
       setLoadingCoincidentes(true)
       getDocentesCoincidentesByNombreApellido(usuariosByRol)
         .then((data) => {
-          setDocentesCoincidentes(data)
+          if (isMounted) {
+            setDocentesCoincidentes(data)
+            setCoincidentesLoadedKey(usuariosByRolKey)
+          }
         })
         .catch((err) => {
           console.error("Error al buscar coincidencias por nombre y apellido:", err)
         })
         .finally(() => {
-          setLoadingCoincidentes(false)
+          if (isMounted) setLoadingCoincidentes(false)
         })
+      return () => {
+        isMounted = false
+      }
     } else {
       setDocentesCoincidentes([])
+      setCoincidentesLoadedKey(usuariosByRolKey)
       setLoadingCoincidentes(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usuariosByRolKey])
+  }, [activeTab, usuariosByRolKey, coincidentesLoadedKey])
 
   const handleConfirmReclamar = async () => {
     if (!selectedDocenteToReclamar || !selectedDocenteToReclamar.dni || !currentUserData?.dni) {
@@ -92,21 +110,55 @@ const AgregarDirectores = () => {
     }
   }
 
+  const totalDocentes = usuariosByRol?.length || 0
+  const docentesActivosCount = (usuariosByRol || []).filter((u) => u.activo !== false).length
+  const docentesInactivosCount = totalDocentes - docentesActivosCount
+
   return (
     <div className={styles.container}>
-      <div className={styles.header}>
-        <div className={styles.headerInfo}>
-          <h1 className={styles.pageTitle}>Gestión de Profesores</h1>
-          <p className={styles.pageSubtitle}>Administra y registra a los docentes de tu institución</p>
-        </div>
-        <button
-          className={styles.addBtn}
-          onClick={() => setShowModal(true)}
-        >
-          <RiAddLine size={24} />
-          <span>Registrar Profesor</span>
-        </button>
-      </div>
+      <DesempenoHeroBanner
+        routeKey="directores_agregar_profesores"
+        paletteTargets={[
+          { key: 'especialistas_agregar_directores', label: 'Directores' },
+          { key: 'directores_agregar_profesores', label: 'Docentes' },
+          { key: 'admin_especialistas_ugel', label: 'Esp. UGEL' },
+          { key: 'admin_especialistas_regionales', label: 'Esp. Regional' },
+        ]}
+        title="GESTIÓN DE PROFESORES"
+        subtitle="Administra, registra y gestiona el estado de los docentes de tu institución"
+        badgeTema="Gestión Docente"
+        colegio={currentUserData?.institucion || 'Institución Educativa'}
+        metrics={[
+          {
+            id: 'activos',
+            label: 'Activos',
+            value: docentesActivosCount,
+            colorTheme: 'emerald',
+          },
+          {
+            id: 'inactivos',
+            label: 'De baja',
+            value: docentesInactivosCount,
+            colorTheme: 'amber',
+          },
+          {
+            id: 'total',
+            label: 'Total',
+            value: totalDocentes,
+            colorTheme: 'blue',
+          },
+        ]}
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs sm:text-sm shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all cursor-pointer"
+          >
+            <RiAddLine size={18} />
+            <span>Registrar Profesor</span>
+          </button>
+        }
+      />
 
       <div className={styles.mainContent}>
         <div className={styles.tabsContainer}>
@@ -127,23 +179,27 @@ const AgregarDirectores = () => {
             <span className={styles.tabBadge}>
               {loadingCoincidentes ? (
                 <RiLoader4Line className={styles.badgeSpinner} title="Buscando coincidencias..." />
-              ) : (
+              ) : coincidentesLoadedKey ? (
                 docentesCoincidentes.length
+              ) : (
+                'Ver'
               )}
             </span>
           </button>
         </div>
 
         {activeTab === 'asignados' && (
-          <UsuariosByRol usuariosByRol={usuariosByRol} />
+          <UsuariosByRol usuariosByRol={usuariosByRol} isLoading={isLoadingDocentes} />
         )}
 
         {activeTab === 'coincidentes' && (
           loadingCoincidentes ? (
-            <div className={styles.loadingContainer}>
-              <div className={styles.spinner} />
-              <p>Buscando coincidencias por nombre y apellido en la base de datos...</p>
-            </div>
+            <TableSkeleton
+              columns={['Docente', 'DNI', 'Rol', 'UGEL', 'Provincia', 'Nivel', 'Área', 'Tipo', 'Gestión', 'Grados', 'Estudiantes', 'Secciones', 'Acciones']}
+              rows={5}
+              actionButtons={1}
+              showMobileCards
+            />
           ) : (
             <UsuariosByRol
               usuariosByRol={docentesCoincidentes}

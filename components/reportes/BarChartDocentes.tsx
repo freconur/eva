@@ -221,7 +221,8 @@ const BarChartDocentes = ({
             });
         });
 
-        const datasets = Array.from(uniqueLevels.values()).map(levelInfo => {
+        const orderedLevels = Array.from(uniqueLevels.values());
+        const datasets = orderedLevels.map((levelInfo, levelIdx) => {
             const colorData = getNivelColor(levelInfo.name);
             return {
                 label: levelInfo.name,
@@ -230,9 +231,21 @@ const BarChartDocentes = ({
                     return nivelData ? nivelData.cantidadDeEstudiantes : 0;
                 }),
                 backgroundColor: colorData.bg,
-                borderColor: colorData.border,
-                borderWidth: 1.5,
-                borderRadius: 8,
+                borderColor: '#ffffff',
+                borderWidth: { top: 0, bottom: 0, left: 0, right: 1.5 },
+                borderSkipped: false as const,
+                borderRadius: (ctx: any) => {
+                    const teacher = paginatedData[ctx.dataIndex];
+                    if (!teacher?.niveles) return 0;
+                    const hasLaterSegment = orderedLevels.slice(levelIdx + 1).some((later) => {
+                        const found = teacher.niveles?.find(n => n.nivel === later.name);
+                        return (Number(found?.cantidadDeEstudiantes) || 0) > 0;
+                    });
+                    if (!hasLaterSegment) {
+                        return { topLeft: 0, bottomLeft: 0, topRight: 6, bottomRight: 6 };
+                    }
+                    return 0;
+                },
                 barPercentage: 0.76,
                 categoryPercentage: 0.84,
             };
@@ -287,13 +300,17 @@ const BarChartDocentes = ({
                     bodyFont: { size: 12, weight: '500' as const },
                     callbacks: {
                         title: (context: any) => {
+                            if (!context?.[0]) return '';
                             const index = context[0].dataIndex;
                             const item = paginatedData[index];
+                            if (!item) return '';
                             return `${rankingOffset + index + 1}. ${item.nombres} ${item.apellidos}`;
                         },
                         beforeBody: (context: any) => {
+                            if (!context?.[0]) return '';
                             const index = context[0].dataIndex;
                             const item = paginatedData[index];
+                            if (!item) return '';
                             const impact = getImpactScore(item).toFixed(2);
                             let text = `🏫 Institución: ${item.institucion}\n🆔 DNI: ${item.dniDocente}\n🚀 Impacto: ${impact}\n📊 Promedio Global: ${item.promedioGlobal}\n🏆 Satisfactorio: ${item.porcentajeSatisfactorio}%\n👥 Total Estudiantes: ${item.totalEstudiantes}\n`;
 
@@ -301,7 +318,9 @@ const BarChartDocentes = ({
                                 text += '\n📌 Distribución de Estudiantes:';
                                 item.niveles?.forEach(n => {
                                     if (n.cantidadDeEstudiantes > 0) {
-                                        const perc = ((n.cantidadDeEstudiantes / item.totalEstudiantes) * 100).toFixed(1);
+                                        const perc = item.totalEstudiantes > 0
+                                            ? ((n.cantidadDeEstudiantes / item.totalEstudiantes) * 100).toFixed(1)
+                                            : '0.0';
                                         text += `\n  • ${n.nivel}: ${n.cantidadDeEstudiantes} (${perc}%)`;
                                     }
                                 });
@@ -315,6 +334,7 @@ const BarChartDocentes = ({
                             if (value === 0) return null;
                             const index = context.dataIndex;
                             const item = paginatedData[index];
+                            if (!item) return null;
                             const total = item.totalEstudiantes;
                             const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0';
                             return `  • ${datasetLabel}: ${value} (${percentage}%)`;
@@ -374,7 +394,7 @@ const BarChartDocentes = ({
                     const item = paginatedData[index];
                     if (!item) return;
 
-                    const text = `${item.institucion} - ${item.nombres} ${item.apellidos} - Promedio: ${item.promedioGlobal.toFixed(2)}`;
+                    const text = `${item.institucion} - ${item.nombres} ${item.apellidos} - Promedio: ${Number(item.promedioGlobal ?? 0).toFixed(2)}`;
                     const left = bar.base;
                     const lastBar = lastMeta.data[index];
                     const right = lastBar ? lastBar.x : bar.x;
@@ -453,21 +473,39 @@ const BarChartDocentes = ({
     if (!data || data.length === 0) return null;
 
     return (
-        <div className={styles.container}>
-            <div className={styles.header}>
-                <div className={styles.titleWrapper}>
-                    <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2">
-                            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600">
-                                <RiUserStarLine className="w-4 h-4" />
-                            </span>
-                            <h3 className={styles.title}>
-                                Desempeño por Docente (Distribución de Niveles)
-                            </h3>
-                        </div>
-                        <div className="flex items-center gap-2 mt-0.5">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                                {data.length.toLocaleString()} líderes educativos
+        <div className="w-full h-full bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow duration-200 flex flex-col overflow-hidden">
+            <div
+                className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3"
+                style={{
+                    background:
+                        'linear-gradient(180deg, rgba(var(--eva-50-rgb, 239, 246, 255), 0.7) 0%, #ffffff 100%)',
+                }}
+            >
+                <div className="flex items-start gap-3 min-w-0">
+                    <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+                        style={{
+                            backgroundColor: 'var(--eva-50, #eff6ff)',
+                            borderColor: 'var(--eva-200, #bfdbfe)',
+                            color: 'var(--eva-700, #1d4ed8)',
+                        }}
+                    >
+                        <RiUserStarLine className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="text-base font-bold text-slate-800 leading-snug">
+                            Desempeño por Docente (Distribución de Niveles)
+                        </h3>
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                                style={{
+                                    backgroundColor: 'var(--eva-50, #eff6ff)',
+                                    color: 'var(--eva-700, #1d4ed8)',
+                                    borderColor: 'var(--eva-200, #bfdbfe)',
+                                }}
+                            >
+                                {data.length.toLocaleString('es-PE')} docentes evaluadores
                             </span>
                             <span className="text-xs text-slate-400">•</span>
                             <span className="text-xs text-slate-500 font-medium">
@@ -475,33 +513,41 @@ const BarChartDocentes = ({
                             </span>
                         </div>
                     </div>
+                </div>
 
-                    <button 
-                        type="button"
-                        onClick={() => setIsExpanded(true)} 
-                        className={styles.fullscreenButton}
-                        title="Ver ranking completo y filtros avanzados"
-                        aria-label="Abrir vista completa del ranking"
-                    >
-                        <RiFullscreenLine style={{ fontSize: '1.25rem' }} />
-                    </button>
+                <button
+                    type="button"
+                    onClick={() => setIsExpanded(true)}
+                    style={{
+                        backgroundColor: 'var(--eva-50, #eff6ff)',
+                        color: 'var(--eva-700, #1d4ed8)',
+                        borderColor: 'var(--eva-200, #bfdbfe)',
+                    }}
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-xl border hover:brightness-95 transition-all cursor-pointer shrink-0"
+                    title="Ver ranking completo y filtros avanzados"
+                    aria-label="Abrir vista completa del ranking"
+                >
+                    <RiFullscreenLine style={{ fontSize: '1.15rem' }} />
+                </button>
+            </div>
+
+            <div className="p-4 sm:p-5 flex-1">
+                <div className="w-full relative" style={{ height: '450px' }}>
+                    <Bar data={chartData} options={customOptions as any} plugins={[drawLabelsInsideBarsPlugin]} key={`chart-docente-${sortBy}-${currentPage}-${itemsPerPage}-${selectedRegion}-${selectedLevel}-${minStudents}-${searchTerm}`} />
                 </div>
             </div>
 
-            <div className={styles.chartWrapper} style={{ height: '450px' }}>
-                <Bar data={chartData} options={customOptions as any} plugins={[drawLabelsInsideBarsPlugin]} key={`chart-docente-${sortBy}-${currentPage}-${itemsPerPage}-${selectedRegion}-${selectedLevel}-${minStudents}-${searchTerm}`} />
-            </div>
-
             {/* Footer informativo de la tarjeta normal */}
-            <div className={styles.normalCardFooter}>
-                <div className={styles.normalCardHint}>
-                    <RiInformationLine className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Mostrando Top 10 por promedio. Usa <strong>Vista Completa</strong> para filtrar por UGEL, cantidad de estudiantes o buscar.</span>
+            <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                    <RiInformationLine className="w-4 h-4 shrink-0" style={{ color: 'var(--eva-600, #2563eb)' }} />
+                    <span>Mostrando Top 10 por promedio. Usa <strong>Vista Completa</strong> para filtrar por UGEL, estudiantes o buscar.</span>
                 </div>
                 <button
                     type="button"
                     onClick={() => setIsExpanded(true)}
-                    className={styles.normalCardCta}
+                    style={{ backgroundColor: 'var(--eva-600, #2563eb)' }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:brightness-90 transition-all cursor-pointer shrink-0 shadow-2xs"
                 >
                     <span>Filtros y lista completa</span>
                     <RiArrowRightLine className="w-3.5 h-3.5" />
@@ -511,14 +557,14 @@ const BarChartDocentes = ({
             {isExpanded && mounted && typeof window !== 'undefined' && createPortal(
                 <>
                     <div className={styles.drawerBackdrop} onClick={() => setIsExpanded(false)} />
-                    <div className={styles.drawer}>
+                    <div className={styles.drawer} role="dialog" aria-modal="true" aria-label="Ranking de Docentes">
                         <div className={styles.drawerHeader}>
                             <div>
                                 <h2 className={styles.drawerTitle}>Ranking de Docentes (Vista Completa)</h2>
                                 <p className={styles.drawerSubtitle}>{sortedData.length} de {data.length} líderes educativos filtrados</p>
                             </div>
-                            <button className={styles.drawerClose} onClick={() => setIsExpanded(false)}>
-                                <RiCloseLine size={24} /> Cerrar
+                            <button type="button" className={styles.drawerClose} onClick={() => setIsExpanded(false)} aria-label="Cerrar ranking de docentes">
+                                <RiCloseLine size={24} aria-hidden="true" /> Cerrar
                             </button>
                         </div>
                         <div className={styles.drawerBody}>
@@ -582,7 +628,7 @@ const BarChartDocentes = ({
                                                     ))}
                                                 </select>
                                                 {selectedLevel && (
-                                                    <span style={{ fontSize: '0.8rem', color: '#84cc16', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                                                    <span style={{ fontSize: '0.8rem', color: '#4d7c0f', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
                                                         ({sortedData.length} {sortedData.length === 1 ? 'docente' : 'docentes'})
                                                     </span>
                                                 )}

@@ -392,9 +392,9 @@ input.filterSelect {
 }
 
 .statsPillUgel {
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background-color: var(--eva-50, #eff6ff);
+  border: 1px solid var(--eva-200, #bfdbfe);
+  color: var(--eva-700, #1d4ed8);
   padding: 0.5rem 1.25rem;
   border-radius: 2rem;
   font-size: 0.85rem;
@@ -466,7 +466,7 @@ input.filterSelect {
 }
 
 .dniSubmitBtn {
-  background-color: #2563eb;
+  background-color: var(--eva-600, #2563eb);
   color: white;
   padding: 0.75rem 1.5rem;
   border-radius: 0.5rem;
@@ -475,11 +475,11 @@ input.filterSelect {
   border: none;
   cursor: pointer;
   transition: background-color 0.2s;
-  box-shadow: 0 2px 4px rgba(37, 99, 235, 0.1);
+  box-shadow: 0 2px 4px rgba(var(--eva-600-rgb, 37, 99, 235), 0.18);
 }
 
 .dniSubmitBtn:hover {
-  background-color: #1d4ed8;
+  background-color: var(--eva-700, #1d4ed8);
 }
 
 .dniSubmitBtn:disabled {

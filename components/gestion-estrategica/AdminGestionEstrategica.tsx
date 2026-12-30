@@ -145,7 +145,15 @@ const formatCampanaFecha = (rawDate?: string): string => {
 };
 
 export const AdminGestionEstrategica: React.FC = () => {
-  const { categorias: contextCategorias } = useGlobalContext();
+  const { categorias: contextCategorias, currentUserData } = useGlobalContext();
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
+
+  const userRol = Number(currentUserData?.perfil?.rol ?? currentUserData?.rol);
+  const isDrepAdmin = isHydrated && userRol === 4;
   const {
     campanas,
     campanasVisiblesDirector,
@@ -238,7 +246,13 @@ export const AdminGestionEstrategica: React.FC = () => {
   }, [indicadoresPorCampana]);
 
   useEffect(() => {
-    if (activeAdminTab !== 'configuracion' || loading || typeof window === 'undefined') return;
+    if (!isDrepAdmin && activeAdminTab !== 'matriz') {
+      setActiveAdminTab('matriz');
+    }
+  }, [isDrepAdmin, activeAdminTab]);
+
+  useEffect(() => {
+    if (!isDrepAdmin || activeAdminTab !== 'configuracion' || loading || typeof window === 'undefined') return;
     try {
       const seen = window.localStorage.getItem(drepContinuoStorageKey);
       if (!seen && !isDrepTourOpen) {
@@ -894,63 +908,66 @@ export const AdminGestionEstrategica: React.FC = () => {
       </Head>
 
       <div className="bg-slate-50/60 min-h-screen">
-        {/* Barra superior de navegación DREP/Admin: Matriz Regional vs Configuración */}
-        <div className="px-4 sm:px-6 pt-4 max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          <div
-            role="tablist"
-            data-tour="tour-ge-admin-switcher"
-            aria-label="Vistas de Gestión Estratégica DREP"
-            className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs"
-          >
-            <button
-              type="button"
-              role="tab"
-              data-tour="tour-ge-admin-tab-matriz"
-              aria-selected={activeAdminTab === 'matriz'}
-              onClick={() => setActiveAdminTab('matriz')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                activeAdminTab === 'matriz'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-              }`}
+        {/* Barra superior de navegación exclusiva para DREP/Admin: Matriz Regional vs Configuración */}
+        {isDrepAdmin && (
+          <div className="px-4 sm:px-6 pt-4 max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div
+              role="tablist"
+              data-tour="tour-ge-admin-switcher"
+              aria-label="Vistas de Gestión Estratégica DREP"
+              className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs"
             >
-              <RiTableLine className="text-base" />
-              <span>Matriz Estratégica Regional (DREP)</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-tour="tour-ge-admin-tab-config"
-              aria-selected={activeAdminTab === 'configuracion'}
-              onClick={() => setActiveAdminTab('configuracion')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                activeAdminTab === 'configuracion'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-              }`}
-            >
-              <RiSettings3Line className="text-base" />
-              <span>Configuración de Campañas e Indicadores</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                data-tour="tour-ge-admin-tab-matriz"
+                aria-selected={activeAdminTab === 'matriz'}
+                onClick={() => setActiveAdminTab('matriz')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  activeAdminTab === 'matriz'
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                }`}
+              >
+                <RiTableLine className="text-base" />
+                <span>Matriz Estratégica Regional (DREP)</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-tour="tour-ge-admin-tab-config"
+                aria-selected={activeAdminTab === 'configuracion'}
+                onClick={() => setActiveAdminTab('configuracion')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  activeAdminTab === 'configuracion'
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                }`}
+              >
+                <RiSettings3Line className="text-base" />
+                <span>Configuración de Campañas e Indicadores</span>
+              </button>
+            </div>
+
+            {activeAdminTab === 'configuracion' && (
+              <button
+                type="button"
+                data-tour="tour-ge-cfg-guia-btn"
+                onClick={() => handleOpenDrepTour('configuracion')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 text-teal-700 text-xs font-bold hover:bg-teal-100 transition-colors cursor-pointer shrink-0"
+                title="Ver guía interactiva de Configuración de Campañas e Indicadores"
+              >
+                <MdHelpOutline className="text-base" />
+                <span>Guía</span>
+              </button>
+            )}
           </div>
+        )}
 
-          {activeAdminTab === 'configuracion' && (
-            <button
-              type="button"
-              data-tour="tour-ge-cfg-guia-btn"
-              onClick={() => handleOpenDrepTour('configuracion')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 text-teal-700 text-xs font-bold hover:bg-teal-100 transition-colors cursor-pointer shrink-0"
-              title="Ver guía interactiva de Configuración de Campañas e Indicadores"
-            >
-              <MdHelpOutline className="text-base" />
-              <span>Guía</span>
-            </button>
-          )}
-        </div>
-
-        {activeAdminTab === 'matriz' ? (
+        {!isDrepAdmin || activeAdminTab === 'matriz' ? (
           <DirectorMatrizFoda
             role="admin"
+            canCustomizeUi={isDrepAdmin}
             disableInternalTour={true}
             tourStorageKey={drepContinuoStorageKey}
             onOpenTour={() => handleOpenDrepTour('matriz')}
